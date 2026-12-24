@@ -54,7 +54,7 @@ Routes as in the code: `/api/settings/mail*`, `/api/backup/*`, `/api/system/upda
 
 # Tickets
 
-Everything in this part lives in `apps/rond`. "Staff" is everyone with at least one role (`fixer`, `lead` or `admin`).
+Everything in this part lives in `apps/rond`. "Staff" is everyone with at least one role (`fixer`, `lead` or `admin`). Server: `isStaff(user)`, `requireStaff(req)`. Web: `hasRole(user, "staff")`, also in `NavItem.role`, `NavGroup.role` and `AppRoute.role`.
 
 ## Who may do what
 
@@ -83,7 +83,7 @@ type TicketSummary = {
   reporter: Person | null;      // null: account was deleted
   assignee: Person | null; helpers: Person[];
   createdAt: string; updatedAt: string; closedAt: string | null;
-  unread: boolean;              // something new from someone else since you last opened it
+  unread: boolean;              // you reported it or are on it, and someone else added something since you last opened it
 };
 type Message = {
   id: number; kind: "reply" | "note" | "event";
@@ -146,5 +146,7 @@ Only when outgoing mail is turned on. In the language of the reader, with a link
 | Taken or assigned for the first time, reply, question, closed | The reporter |
 | Reply of the reporter, reopened | Assignee and helpers; nobody on it: as with a new report |
 | Note | Assignee and helpers |
+
+Every mail has a plain text and an HTML version (`apps/rond/server/mail/layout.ts`) and the header `Auto-Submitted: auto-generated`. It says that answers belong in Rond, because nobody reads replies yet. The link comes from the public address in the settings, never from the request.
 
 Mail waits in the database until the mail server takes it: tried again after 1, 5, 15 and 60 minutes and 6 hours, then dropped with a warning in the log.
