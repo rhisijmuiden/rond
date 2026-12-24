@@ -38,6 +38,13 @@ export interface Platform {
   updates: UpdateService;
   sso: SsoService;
   server: FastifyInstance;
+  /**
+   * `callback` runs when someone gets other roles or is deleted, in the same transaction, so it cannot be async.
+   * Somebody who is being deleted has no roles any more at that moment.
+   */
+  onPeopleChanged(callback: () => void): void;
+  /** The address people use, such as https://rond.example.com, or null when nobody filled it in (Microsoft sign-in). */
+  publicUrl(): string | null;
 }
 
 export async function createPlatform(opts: PlatformOptions): Promise<Platform> {
@@ -76,7 +83,8 @@ export async function createPlatform(opts: PlatformOptions): Promise<Platform> {
   await ensureFirstAdmin(ctx);
   const sso = new SsoService(ctx);
   registerAuth(server, ctx, sso);
-  registerUsers(server, ctx, sso);
+  const peopleChanged: (() => void)[] = [];
+  registerUsers(server, ctx, sso, () => peopleChanged.forEach((callback) => callback()));
 
   const mail = new MailService(ctx);
   registerMail(server, ctx, mail);
@@ -93,7 +101,16 @@ export async function createPlatform(opts: PlatformOptions): Promise<Platform> {
   const updates = new UpdateService(ctx);
   registerUpdate(server, ctx, updates);
 
-  const platform: Platform = { ctx, mail, backup, updates, sso, server };
+  const platform: Platform = {
+    ctx,
+    mail,
+    backup,
+    updates,
+    sso,
+    server,
+    onPeopleChanged: (callback) => void peopleChanged.push(callback),
+    publicUrl: () => sso.getConfig().publicUrl || null,
+  };
   await opts.register?.(server, platform);
 
   const webDir = opts.webDir && existsSync(opts.webDir) ? resolve(opts.webDir) : null;

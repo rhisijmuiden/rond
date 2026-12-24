@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createPlatform, type Platform } from "@rond/platform";
-import { APP, MIGRATIONS, greetingName, registerApp } from "../server/app.ts";
+import { PLATFORM_OPTIONS, greetingName } from "../server/app.ts";
 
 const root = mkdtempSync(join(tmpdir(), "rond-app-"));
 process.env.ROND_DATA_DIR = join(root, "data");
@@ -14,7 +14,7 @@ process.env.ROND_VERSION = "1.2.3";
 
 let p: Platform;
 test.before(async () => {
-  p = await createPlatform({ app: APP, migrations: MIGRATIONS, register: registerApp });
+  p = await createPlatform(PLATFORM_OPTIONS);
 });
 test.after(async () => {
   await p.server.close();

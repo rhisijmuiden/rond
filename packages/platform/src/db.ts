@@ -17,6 +17,23 @@ export class Db extends DatabaseSync {
     }
     return statement;
   }
+
+  /**
+   * All of it or nothing. `fn` cannot be async: other requests would write in the same transaction meanwhile.
+   * Inside another transaction it becomes a part of that one.
+   */
+  transaction<T>(fn: () => T extends PromiseLike<unknown> ? never : T): T {
+    if (this.isTransaction) return fn();
+    this.exec("BEGIN IMMEDIATE");
+    try {
+      const result = fn();
+      this.exec("COMMIT");
+      return result;
+    } catch (err) {
+      if (this.isTransaction) this.exec("ROLLBACK"); // SQLite already did it itself after some errors, like a full disk
+      throw err;
+    }
+  }
 }
 
 /** UTC, ISO 8601 with "Z", so browsers never read it as local time. */
@@ -94,15 +111,10 @@ export function migrate(db: Db, migrations: string[] = MIGRATIONS, scope = "plat
   );
   migrations.forEach((sql, idx) => {
     if (done.has(idx)) return;
-    db.exec("BEGIN");
-    try {
+    db.transaction(() => {
       db.exec(sql);
       db.prepare("INSERT INTO migrations (scope, idx) VALUES (?, ?)").run(scope, idx);
-      db.exec("COMMIT");
-    } catch (err) {
-      db.exec("ROLLBACK");
-      throw err;
-    }
+    });
   });
 }
 

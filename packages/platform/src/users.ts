@@ -14,7 +14,8 @@ const ADMIN_ONLY = [/^\/api\/settings(\/|$)/, /^\/api\/backup(\/|$)/, /^\/api\/u
 
 type Row = Record<string, unknown>;
 
-export function registerUsers(app: FastifyInstance, ctx: PlatformContext, sso: SsoService) {
+/** `changed` is called when someone gets other roles, or is about to be deleted; then the roles are already gone. */
+export function registerUsers(app: FastifyInstance, ctx: PlatformContext, sso: SsoService, changed: () => void = () => undefined) {
   app.addHook("preHandler", async (req) => {
     // Both the route pattern and the decoded path: "/api/%75sers" is the /api/users route.
     const { route, decoded } = requestPaths(req);
@@ -86,18 +87,21 @@ export function registerUsers(app: FastifyInstance, ctx: PlatformContext, sso: S
     const roles = serializeRoles(b.roles);
     const rolesChanged = roles !== serializeRoles(parseRoles(cur.roles));
     if (parseRoles(cur.roles).includes("admin") && !b.roles.includes("admin")) keepAnAdmin(id);
-    ctx.db
-      .prepare("UPDATE users SET display_name = ?, email = ?, roles = ?, language = ?, password_hash = ? WHERE id = ?")
-      .run(
-        b.displayName === undefined ? (cur.display_name as string | null) : b.displayName || null,
-        b.email === undefined ? (cur.email as string | null) : b.email,
-        roles,
-        b.language ?? String(cur.language),
-        hash ?? String(cur.password_hash),
-        id,
-      );
+    ctx.db.transaction(() => {
+      ctx.db
+        .prepare("UPDATE users SET display_name = ?, email = ?, roles = ?, language = ?, password_hash = ? WHERE id = ?")
+        .run(
+          b.displayName === undefined ? (cur.display_name as string | null) : b.displayName || null,
+          b.email === undefined ? (cur.email as string | null) : b.email,
+          roles,
+          b.language ?? String(cur.language),
+          hash ?? String(cur.password_hash),
+          id,
+        );
+      if (hash || rolesChanged) endSessionsOf(ctx.db, id, id === req.user!.id ? req.cookies[SESSION_COOKIE] : undefined);
+      if (rolesChanged) changed();
+    });
     if (hash) clearInitialPassword(ctx, id);
-    if (hash || rolesChanged) endSessionsOf(ctx.db, id, id === req.user!.id ? req.cookies[SESSION_COOKIE] : undefined);
     return pub(byId(id)!);
   });
 
@@ -107,7 +111,12 @@ export function registerUsers(app: FastifyInstance, ctx: PlatformContext, sso: S
     const cur = byId(id);
     if (!cur) throw new HttpError(404, "not_found");
     if (parseRoles(cur.roles).includes("admin")) keepAnAdmin(id);
-    ctx.db.prepare("DELETE FROM users WHERE id = ?").run(id);
+    ctx.db.transaction(() => {
+      // First somebody without roles, so the app lets go of their work in the same way as when an admin takes the roles away.
+      ctx.db.prepare("UPDATE users SET roles = '[]' WHERE id = ?").run(id);
+      changed();
+      ctx.db.prepare("DELETE FROM users WHERE id = ?").run(id);
+    });
     clearInitialPassword(ctx, id);
     return { ok: true };
   });

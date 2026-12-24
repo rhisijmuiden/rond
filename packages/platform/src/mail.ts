@@ -47,6 +47,10 @@ const SECRET_FIELDS = [
 export class MailService {
   constructor(private ctx: PlatformContext) {}
 
+  get isEnabled() {
+    return this.ctx.settings.get<{ enabled?: boolean }>(KEY, {}).enabled === true;
+  }
+
   getConfig(): MailConfig {
     const cfg = mailConfigSchema.parse(this.ctx.settings.get(KEY, {}));
     for (const [a, b] of SECRET_FIELDS) (cfg[a] as Record<string, string>)[b] = this.ctx.secrets.decrypt((cfg[a] as Record<string, string>)[b]!);
@@ -106,7 +110,7 @@ export class MailService {
     return nodemailer.createTransport(opts);
   }
 
-  async send(msg: { to: string | string[]; subject: string; text: string; html?: string }, cfg = this.getConfig()) {
+  async send(msg: { to: string | string[]; subject: string; text: string; html?: string; headers?: Record<string, string> }, cfg = this.getConfig()) {
     if (!cfg.enabled) throw new HttpError(400, "mail_disabled");
     const t = await this.transport(cfg);
     try {

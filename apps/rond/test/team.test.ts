@@ -1,0 +1,178 @@
+/** Categories, who gets which report, and what happens to the work of people who lose their role. */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { serializeRoles, type Role } from "@rond/platform";
+import type { Name } from "../server/categories.ts";
+import type { Person } from "../server/people.ts";
+import type { TicketSummary } from "../server/ticket-view.ts";
+import { ok, refused, report, somebody, startRond, type Somebody, type TestPlatform } from "./helpers.ts";
+
+interface Open {
+  categories: { id: number; name: Name; goesTo: Person[] }[];
+}
+interface Settings {
+  categories: { id: number; name: Name; fixerIds: number[]; archived: boolean; tickets: number }[];
+  staff: Person[];
+}
+interface Team {
+  people: { id: number; name: string; roles: Role[]; categoryIds: number[]; assigned: number; helping: number }[];
+  me: { mailNew: boolean };
+}
+
+let t: TestPlatform;
+let [jan, admin] = [] as unknown as Somebody[];
+test.beforeEach(async () => {
+  t = await startRond();
+  jan = somebody(t, "jan");
+  admin = somebody(t, "boss", ["admin"]);
+});
+test.afterEach(() => t.stop());
+
+const categories = async () => (await ok<Open>(jan("GET", "/api/categories"))).categories;
+const settings = () => ok<Settings>(admin("GET", "/api/settings/categories"));
+const save = (method: string, path: string, body?: unknown) => admin(method, `/api/settings/categories${path}`, body);
+/** The first administrator is made by the platform. */
+const FIRST = { id: 1, name: "admin" };
+
+test("a new installation has seven categories in two languages", async () => {
+  assert.deepEqual((await categories()).map((c) => c.name.en), ["Studio and broadcast", "Workplace and account", "Website and app", "Studio and building", "Software bug", "New idea", "Not sure"]);
+  for (const { name } of await categories()) assert.ok(name.nl && name.nl !== name.en);
+});
+
+test("who gets a report: the people of the category, or all fixers, or the administrators", async () => {
+  const goesTo = async () => (await categories())[0]!.goesTo.map((p) => p.name);
+  assert.deepEqual(await goesTo(), ["admin", "boss"]);
+  const lead = somebody(t, "lead", ["lead"]);
+  assert.deepEqual(await goesTo(), ["admin", "boss"], "a project lead does not get everything");
+  const [zoe, fixer] = [somebody(t, "Zoe", ["fixer"]), somebody(t, "fixer", ["fixer", "lead"])];
+  assert.deepEqual(await goesTo(), ["fixer", "Zoe"], "by name");
+  await ok(lead("PUT", "/api/team/me", { categoryIds: [1] }));
+  assert.deepEqual(await goesTo(), ["lead"]);
+  assert.deepEqual((await categories())[1]!.goesTo, [fixer.person, zoe.person]);
+  assert.deepEqual((await ok<{ goesTo: Person[] }>(jan("POST", "/api/tickets", { categoryId: 1, title: "Title", body: "x" }), 201)).goesTo, [lead.person]);
+});
+
+test("categories: add, change, order, archive, delete", async () => {
+  const fixer = somebody(t, "fixer", ["fixer"]);
+  let { categories: list, staff } = await ok<Settings>(save("POST", "", { name: { nl: "  Bus en  vervoer " }, fixerIds: [fixer.id, fixer.id] }));
+  const id = list.at(-1)!.id;
+  assert.deepEqual(list.at(-1), { id, name: { en: "Bus en vervoer", nl: "Bus en vervoer" }, fixerIds: [fixer.id], archived: false, tickets: 0 });
+  assert.deepEqual(staff, [FIRST, admin.person, fixer.person]);
+
+  await refused(save("POST", "", { name: { en: " " }, fixerIds: [] }), 400, "category_name_required");
+  await refused(save("POST", "", { name: { en: "STUDIO and broadcast" }, fixerIds: [] }), 409, "category_name_taken");
+  await refused(save("POST", "", { name: { en: "Travel" }, fixerIds: [jan.id] }), 400, "not_staff");
+  assert.equal((await settings()).categories.length, 8, "a refusal leaves nothing behind");
+  assert.equal((await save("POST", "", { name: { en: "x".repeat(61) }, fixerIds: [] })).status, 400);
+
+  const change = { name: { en: "Travel", nl: "Vervoer" }, fixerIds: [], archived: false };
+  list = (await ok<Settings>(save("PUT", `/${id}`, change))).categories;
+  assert.deepEqual([list.at(-1)!.name, list.at(-1)!.fixerIds], [change.name, []]);
+  await refused(save("PUT", `/${id}`, { ...change, name: { en: "Not sure" } }), 409, "category_name_taken");
+  assert.equal((await save("PUT", `/${id}`, { name: change.name })).status, 400, "what is not sent must not quietly change");
+  await refused(save("PUT", "/99", change), 404, "not_found");
+  await refused(save("DELETE", "/99"), 404, "not_found");
+
+  const order = [id, 7, 6, 5, 4, 3, 2, 1];
+  assert.deepEqual((await ok<Settings>(save("PUT", "/order", { ids: order }))).categories.map((c) => c.id), order);
+  assert.deepEqual((await categories()).map((c) => c.id), order);
+  for (const wrong of [order.slice(1), [...order, id], [...order.slice(1), 7], [...order.slice(1), 99]]) await refused(save("PUT", "/order", { ids: wrong }), 400, "validation_failed");
+
+  const ticket = await report(jan, { categoryId: id });
+  await refused(save("DELETE", `/${id}`), 409, "category_in_use");
+  assert.equal((await settings()).categories[0]!.tickets, 1);
+  await ok(save("PUT", `/${id}`, { ...change, archived: true }));
+  assert.ok(!(await categories()).some((c) => c.id === id));
+  await refused(jan("POST", "/api/tickets", { categoryId: id, title: "Title", body: "x" }), 400, "category_unknown");
+  assert.deepEqual((await ok(jan("GET", `/api/tickets/${ticket}`))).category, { id, name: change.name }, "the ticket keeps it");
+  assert.equal((await ok<Settings>(save("DELETE", "/7"))).categories.length, 7);
+});
+
+test("a category that a ticket passed through is part of its history", async () => {
+  const id = await report(jan);
+  for (const categoryId of [2, 3]) await ok(admin("PATCH", `/api/tickets/${id}`, { categoryId }));
+  await refused(save("DELETE", "/2"), 409, "category_in_use");
+  assert.equal((await ok<Settings>(save("DELETE", "/1"))).categories.length, 6, "the first one is not in the history");
+});
+
+test("one category stays open", async () => {
+  const { categories: list } = await settings();
+  const archive = (c: (typeof list)[number]) => save("PUT", `/${c.id}`, { name: c.name, fixerIds: [], archived: true });
+  for (const c of list.slice(1)) await ok(archive(c));
+  await refused(archive(list[0]!), 409, "last_category");
+  await refused(save("DELETE", `/${list[0]!.id}`), 409, "last_category");
+  await ok(archive(list[1]!));
+  await ok(save("DELETE", `/${list[1]!.id}`));
+});
+
+test("team: what everybody is good at and has to do", async () => {
+  const [fixer, helper] = [somebody(t, "fixer", ["fixer"]), somebody(t, "helper", ["fixer", "lead"])];
+  const [a, b, c] = [await report(jan), await report(jan), await report(jan)];
+  for (const id of [a, b, c]) await ok(fixer("POST", `/api/tickets/${id}/take`));
+  for (const id of [b, c]) await ok(fixer("POST", `/api/tickets/${id}/helpers`, { userId: helper.id }));
+  await ok(fixer("POST", `/api/tickets/${c}/close`));
+
+  let team = await ok<Team>(fixer("PUT", "/api/team/me", { categoryIds: [4, 1, 4] }));
+  assert.deepEqual(team, {
+    people: [
+      { ...FIRST, roles: ["admin"], categoryIds: [], assigned: 0, helping: 0 },
+      { ...admin.person, roles: ["admin"], categoryIds: [], assigned: 0, helping: 0 },
+      { ...fixer.person, roles: ["fixer"], categoryIds: [1, 4], assigned: 2, helping: 0 },
+      { ...helper.person, roles: ["fixer", "lead"], categoryIds: [], assigned: 0, helping: 1 },
+    ],
+    me: { mailNew: true },
+  });
+  team = await ok<Team>(fixer("PUT", "/api/team/me", { mailNew: false }));
+  assert.deepEqual([team.me.mailNew, team.people[2]!.categoryIds], [false, [1, 4]], "what is not sent stays");
+  assert.equal((await ok<Team>(helper("GET", "/api/team"))).me.mailNew, true);
+  assert.equal((await ok<Team>(fixer("PUT", "/api/team/me", { mailNew: true }))).me.mailNew, true);
+
+  // Somebody who does not see an archived category cannot throw away what was set there.
+  const { name } = (await settings()).categories[0]!;
+  const archived = (value: boolean) => ok(save("PUT", "/1", { name, fixerIds: [fixer.id], archived: value }));
+  await archived(true);
+  await refused(fixer("PUT", "/api/team/me", { categoryIds: [1] }), 400, "category_unknown");
+  team = await ok<Team>(fixer("PUT", "/api/team/me", { categoryIds: [5] }));
+  assert.deepEqual(team.people[2]!.categoryIds, [5]);
+  assert.deepEqual((await settings()).categories[0]!.fixerIds, [fixer.id]);
+});
+
+for (const how of ["loses the last role", "is deleted", "lost the role while Rond was not running"]) {
+  test(`somebody who ${how}: the work is free again`, async () => {
+    const [fixer, helper] = [somebody(t, "fixer", ["fixer", "lead"]), somebody(t, "helper", ["fixer"])];
+    const [open, done, helping] = [await report(jan), await report(jan), await report(jan)];
+    for (const id of [open, done]) await ok(fixer("POST", `/api/tickets/${id}/take`));
+    await ok(fixer("POST", `/api/tickets/${done}/close`));
+    await ok(helper("POST", `/api/tickets/${helping}/take`));
+    await ok(helper("POST", `/api/tickets/${helping}/helpers`, { userId: fixer.id }));
+    await ok(fixer("PUT", "/api/team/me", { categoryIds: [1, 2] }));
+
+    await ok(admin("PUT", `/api/users/${fixer.id}`, { roles: ["fixer"] }));
+    assert.equal((await ok(helper("GET", `/api/tickets/${open}`))).assignee?.name, "fixer", "another role is no reason");
+
+    if (how === "is deleted") await ok(admin("DELETE", `/api/users/${fixer.id}`));
+    else if (how === "loses the last role") await ok(admin("PUT", `/api/users/${fixer.id}`, { roles: [] }));
+    else {
+      t.p.ctx.db.prepare("UPDATE users SET roles = ? WHERE id = ?").run(serializeRoles([]), fixer.id);
+      await t.p.server.close();
+      t = { ...(await startRond(t.root)) };
+    }
+    const again = somebody(t, "later", ["fixer"]);
+    const read = (id: number) => ok(again("GET", `/api/tickets/${id}`));
+    const person = how === "is deleted" ? null : fixer.person;
+
+    let ticket = await read(open);
+    assert.deepEqual([ticket.status, ticket.assignee, ticket.messages.at(-1)!.event, ticket.messages.at(-1)!.author], ["new", null, { type: "released", person }, null]);
+    ticket = await read(helping);
+    assert.deepEqual([ticket.helpers, ticket.messages.at(-1)!.event], [[], { type: "helpEnded", person }]);
+    const { categories: list } = await ok<Open>(again("GET", "/api/categories"));
+    assert.deepEqual(list[0]!.goesTo.map((p) => p.name), ["helper", "later"]);
+
+    // What was done stays as it was, until it opens again.
+    assert.deepEqual((await read(done)).assignee, person);
+    ticket = await ok(again("POST", `/api/tickets/${done}/reopen`, { body: "Not solved" }));
+    assert.deepEqual([ticket.status, ticket.assignee], ["new", null]);
+    const { tickets } = await ok<{ tickets: TicketSummary[] }>(again("GET", "/api/tickets"));
+    assert.deepEqual(tickets.filter((x) => !x.assignee).map((x) => x.id), [open, done]);
+  });
+}
