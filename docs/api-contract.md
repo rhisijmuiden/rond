@@ -1,4 +1,4 @@
-# API contract, phase 1
+# API contract
 
 All routes are JSON under `/api`. Errors: `{ "error": "<code>", "message"?: string }`. Wrong input: 400 `{ "error": "validation_failed", "issues": [{ path, message }] }`.
 Everything except the sign-in routes and `GET /api/system/health` needs a session (401 `unauthorized`). Unknown routes answer 404 `not_found`.
@@ -51,3 +51,100 @@ Routes as in the code: `/api/settings/mail*`, `/api/backup/*`, `/api/system/upda
 - `GET /api/system/info` is open to every signed-in user, but returns only `{ app, version, channel }` to non-admins.
 - `GET /api/system/update` -> `{ settings, applying: boolean, lastCheck: UpdateCheck | null, state: { status: "installing" | "installed" | "failed", from?, to?, error?, at } | null }`. `POST .../check` -> `UpdateCheck = { current, channel, latest, available, isDowngrade, releaseName?, releaseNotes?, releaseUrl?, publishedAt?, canApply, reason?: "development_build", checkedAt }`.
 - Update settings: `{ channel: "production" | "test", autoCheck: boolean, repository }`. `repository` is read-only and comes from `ROND_UPDATE_REPOSITORY` (default `rhisijmuiden/rond`). No GitHub token, no other release source: the repository is public. Until someone picks a channel, a test build follows `test`.
+
+# Tickets
+
+Everything in this part lives in `apps/rond`. "Staff" is everyone with at least one role (`fixer`, `lead` or `admin`).
+
+## Who may do what
+
+| | Customer, own ticket | Fixer | Lead | Admin |
+|---|---|---|---|---|
+| Report, reply, close own ticket, say it is not solved | yes | yes | yes | yes |
+| See all tickets, write notes, take a free ticket, ask a colleague for help, change status and category, close | | yes | yes | yes |
+| Assign to someone, urgent | | | yes | yes |
+| Categories, delete a ticket | | | | yes |
+
+- A fixer can give back a ticket of their own. Somebody else's ticket changes hands through a lead.
+- Someone who asked for help stays the owner. A helper can do everything a fixer can.
+- A lead works on tickets like a fixer: both may take one. Only staff can be assignee or helper.
+- A ticket you may not see answers 404 `not_found`, the same as one that does not exist. A thing you may see but not do: 403 `forbidden`.
+
+## Types
+```ts
+type Name = { en: string; nl: string };            // both always filled; the server copies the other one when one is missing
+type Person = { id: number; name: string };         // displayName, or else username
+type Status = "new" | "busy" | "waiting" | "done"; // Nieuw, Mee bezig, Wacht op melder, Rond
+type Attachment = { id: string; name: string; type: "image/png" | "image/jpeg" | "image/webp"; size: number; width: number; height: number };
+
+type TicketSummary = {
+  id: number; title: string; category: { id: number; name: Name };
+  status: Status; urgent: boolean;
+  reporter: Person | null;      // null: account was deleted
+  assignee: Person | null; helpers: Person[];
+  createdAt: string; updatedAt: string; closedAt: string | null;
+  unread: boolean;              // something new from someone else since you last opened it
+};
+type Message = {
+  id: number; kind: "reply" | "note" | "event";
+  author: Person | null; body: string; createdAt: string; attachments: Attachment[];
+  event?: { type: "taken" | "assigned" | "released" | "help" | "helpEnded" | "status" | "category" | "urgent" | "closed" | "reopened";
+            person?: Person | null; status?: Status; category?: Name; urgent?: boolean };
+};
+type Ticket = TicketSummary & {
+  body: string; attachments: Attachment[]; messages: Message[];   // oldest first
+  can: { reply: boolean; note: boolean; take: boolean; release: boolean; assign: boolean; help: boolean;
+         status: boolean; category: boolean; urgent: boolean; close: boolean; reopen: boolean; delete: boolean };
+};
+```
+`can` is the only thing the web app looks at to show a button. A customer never gets notes, nor the events `help`, `helpEnded` and `urgent`, nor `urgent: true` and `helpers`: those are about how staff divide the work.
+
+## Categories
+- `GET /api/categories` (everybody) -> `{ categories: { id, name: Name, goesTo: Person[] }[] }` without archived ones, in order. `goesTo` is who gets the report: the fixers of that category; nobody there: all fixers; no fixers at all: the administrators.
+- `GET /api/settings/categories` (admin) -> `{ categories: { id, name: Name, fixerIds: number[], archived: boolean, tickets: number }[], staff: Person[] }`
+- `POST /api/settings/categories { name: { en?, nl? }, fixerIds }`, `PUT /api/settings/categories/:id { name, fixerIds, archived }`, `DELETE /api/settings/categories/:id` (409 `category_in_use` when it has tickets: archive it), `PUT /api/settings/categories/order { ids: number[] }` (all ids, once each). All answer the same as the GET.
+- 400 `category_name_required`, 409 `category_name_taken`, 409 `last_category` (one must stay open for reports).
+- A new installation starts with: Studio and broadcast, Workplace and account, Website and app, Studio and building, Software bug, New idea, Not sure.
+
+## Screenshots
+- `POST /api/attachments?name=<file name>` with the image as the raw body and its own `Content-Type` -> 201 `Attachment`. At most 10 MB (413 `attachment_too_large`), PNG, JPEG or WebP by content, not by name (415 `attachment_type`), at most 50 megapixels (400 `attachment_dimensions`). Someone can have 20 uploads that are not in a ticket yet (429 `too_many_uploads`); what is not used within 24 hours is deleted.
+- The browser makes the picture smaller first (longest side 2560 px) by drawing it again. That also removes the location that phones put in a photo.
+- `GET /api/attachments/:id` -> the image. Only for who uploaded it as long as it is not in a ticket; after that for who may read the message it belongs to.
+- `DELETE /api/attachments/:id`: your own, not yet used.
+- A report or message has at most 6 (`attachmentIds`). An unknown, used or someone else's id: 400 `attachment_unknown`.
+
+## Tickets
+- `POST /api/tickets { categoryId, title, body, attachmentIds? }` -> 201 `{ id, goesTo: Person[] }`. `title` 3 to 120 characters on one line, `body` 1 to 5000. 400 `category_unknown` (also archived). At most 20 reports an hour for one person: 429 `too_many_tickets`.
+- `GET /api/tickets/mine` -> `{ tickets: TicketSummary[] }`: what you reported, open ones first, then the 20 last closed.
+- `GET /api/tickets` (staff) -> `{ tickets: TicketSummary[] }`: all open ones, urgent first, then oldest first.
+- `GET /api/tickets/done?q=&before=` (staff) -> `{ tickets: TicketSummary[], more: boolean }`: 50 at a time, last closed first. `before` is the id of the last one you have. `q` looks in number, title and report.
+- `GET /api/tickets/counts` -> `{ mineUnread: number, open?: number, free?: number, assigned?: number, assignedUnread?: number }`; the last four for staff only (`assigned`: yours or asked for help).
+- `GET /api/tickets/:id` -> `Ticket`, and marks it as read for you.
+
+Every call below answers with the changed `Ticket`:
+- `POST /api/tickets/:id/messages { body, note?: boolean, waiting?: boolean, attachmentIds? }`. `note`: only staff sees it. `waiting`: staff asks the reporter something, status becomes `waiting`. A reply of the reporter on a waiting ticket sets it back to `busy` (or `new` without an assignee). A reply on a closed ticket leaves it closed: people say thank you.
+- `POST /api/tickets/:id/take`: 409 `already_taken` when someone else has it. `POST .../release`: the assignee gives it back, status `new`.
+- `PUT /api/tickets/:id/assignee { userId: number | null }` (lead): 400 `not_staff`.
+- `POST /api/tickets/:id/helpers { userId, body? }` (`body` becomes a note), `DELETE /api/tickets/:id/helpers/:userId`. 400 `not_staff`, 409 `already_on_it`.
+- `PATCH /api/tickets/:id { status?: "busy" | "waiting", categoryId?, urgent? }`. `status` needs an assignee (409 `no_assignee`).
+- `POST /api/tickets/:id/close { body? }` (`body` becomes a reply). `POST .../reopen { body }`: back to `busy`, or `new` without an assignee.
+- A closed ticket has to be reopened first for anything but a message: 409 `ticket_closed`.
+- `DELETE /api/tickets/:id` (admin) -> `{ ok: true }`: with all messages and screenshots, for good.
+
+## Team
+- `GET /api/team` (staff) -> `{ people: { id, name, roles: Role[], categoryIds: number[], assigned: number, helping: number }[], me: { mailNew: boolean } }`. Counts are open tickets.
+- `PUT /api/team/me { categoryIds?, mailNew? }` (staff): what you are good at, and whether you get mail about new reports.
+- When someone loses all roles or is deleted, their open tickets become free again and they leave all categories.
+
+## Mail
+Only when outgoing mail is turned on. In the language of the reader, with a link when the public address is set up (Microsoft sign-in). Nobody gets mail about what they did themselves.
+
+| When | To |
+|---|---|
+| New report, or given back | `goesTo` of the category, those with `mailNew` on |
+| Assigned to you by someone else, asked for help | That person |
+| Taken or assigned for the first time, reply, question, closed | The reporter |
+| Reply of the reporter, reopened | Assignee and helpers; nobody on it: as with a new report |
+| Note | Assignee and helpers |
+
+Mail waits in the database until the mail server takes it: tried again after 1, 5, 15 and 60 minutes and 6 hours, then dropped with a warning in the log.
