@@ -266,7 +266,7 @@
     "pickDay": "Pick at least one day.",
     "customMoment": "This moment was set outside this page.",
     "pickMoment": "Pick days and time",
-    "sameMoment": "Only one backup can run at a time. Pick another day or time for one of the two.",
+    "sameMoment": "When both fall at the same moment, only the full backup is made.",
     "timeZone": "The times are in the time zone of the server: {{zone}}.",
     "retention": "Full backups to keep",
     "retentionHint": "One more and the oldest goes, with the incremental backups that belong to it.",

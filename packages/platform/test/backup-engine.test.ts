@@ -126,6 +126,17 @@ test("the schedule skips locations that are off or deleted", async () => {
   assert.deepEqual(mails, []);
 });
 
+test("schedule: no incremental backup at the moment of the full one", () => {
+  const scheduler = new BackupScheduler(t.p.ctx, t.p.backup, t.p.mail);
+  // Sunday 27 December 2026, 3:00 in Amsterdam.
+  const sunday = Date.parse("2026-12-27T02:00:00Z");
+  assert.equal(scheduler.isMomentOf("0 3 * * 0", sunday), true);
+  assert.equal(scheduler.isMomentOf("0 3 * * 0", sunday + 59_000), true);
+  assert.equal(scheduler.isMomentOf("0 3 * * 0", sunday + 60_000), false);
+  assert.equal(scheduler.isMomentOf("0 3 * * 0", sunday - 1000), false);
+  assert.equal(scheduler.isMomentOf("0 3 * * 0", sunday + 24 * 3600_000), false);
+});
+
 test("schedule: a wrong moment is refused, times are in the configured zone", async () => {
   const good = { enabled: true, targetIds: [], fullCron: "0 3 * * 0", incrementalCron: "30 2 * * 1-6" };
   const saved = await admin("PUT", "/api/backup/schedule", { ...good, timeZone: "America/New_York", nextRuns: [] });
@@ -270,4 +281,16 @@ test("retention only deletes the archive that the description belongs to", async
   editMeta(first.remoteName, { archive: first.remoteName });
   await t.p.backup.run(id, "full");
   assert.deepEqual(removed.sort(), [first, second].flatMap((b) => [b.remoteName, `${b.remoteName}.json`]).sort());
+});
+
+test("retention leaves the backups of another installation in the same folder alone", async () => {
+  const id = addTarget();
+  await admin("PUT", "/api/backup/schedule", { targetIds: [], retentionFull: 1 });
+  const other = await t.p.backup.run(id, "full");
+  editMeta(other.remoteName, { host: "another-machine" });
+  const mine = await t.p.backup.run(id, "full");
+  await t.p.backup.run(id, "full");
+  const names = (await t.p.backup.listRemote(id)).map((b) => b.archive);
+  assert.equal(names.length, 2);
+  assert.ok(names.includes(other.remoteName) && !names.includes(mine.remoteName));
 });

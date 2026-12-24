@@ -303,7 +303,8 @@ export class BackupEngine {
     const keep = this.ctx.settings.get<{ retentionFull?: number }>("backup.schedule", {}).retentionFull ?? 4;
     if (keep < 1) return;
     const remote = await this.listRemote(row.id);
-    const fulls = remote.filter((m) => m.kind === "full" && m.app === this.ctx.config.app.id);
+    // Another installation can use the same folder: its backups are not ours to delete.
+    const fulls = remote.filter((m) => m.kind === "full" && m.app === this.ctx.config.app.id && m.host === this.ctx.config.hostname);
     const expiredBases = new Set(fulls.slice(keep).map((m) => m.id));
     if (expiredBases.size === 0) return;
     const target = this.target(row);

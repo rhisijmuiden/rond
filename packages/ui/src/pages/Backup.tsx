@@ -70,7 +70,6 @@ function ScheduleCard({ targets }: { targets: Target[] }) {
   const full = s && parseCron(s.fullCron);
   const incremental = s && parseCron(s.incrementalCron);
   const dayMissing = [full, incremental].some((m) => m?.days.length === 0);
-  // Backups run one at a time, so the second one would fail.
   const sameMoment = full && incremental && full.time === incremental.time && full.days.some((d) => incremental.days.includes(d));
   return (
     <Card className={cx(PAD, "space-y-5")}>
@@ -98,7 +97,7 @@ function ScheduleCard({ targets }: { targets: Target[] }) {
           {s.enabled && !targets.some((tg) => s.targetIds.includes(tg.id!)) && <Alert tone="warn">{t("backup.noTargetChosen")}</Alert>}
           <WeeklyPicker label={t("backup.fullCron")} value={s.fullCron} fallback={FULL_CRON} hint={next(0)} onChange={(fullCron) => change({ fullCron })} />
           <WeeklyPicker label={t("backup.incrementalCron")} value={s.incrementalCron} fallback={INCREMENTAL_CRON} hint={next(1)} onChange={(incrementalCron) => change({ incrementalCron })} />
-          {sameMoment && <Alert tone="warn">{t("backup.sameMoment")}</Alert>}
+          {sameMoment && <p className="text-[13px] text-muted">{t("backup.sameMoment")}</p>}
           {s.timeZone !== Intl.DateTimeFormat().resolvedOptions().timeZone && <p className="text-[13px] text-muted">{t("backup.timeZone", { zone: s.timeZone })}</p>}
           <Field label={t("backup.retention")} hint={t("backup.retentionHint")}>
             {(f) => <Input {...f} type="number" min={1} max={365} className="max-w-28" value={s.retentionFull} onChange={(e) => change({ retentionFull: Number(e.target.value) })} />}

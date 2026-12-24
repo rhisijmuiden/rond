@@ -1,0 +1,7 @@
+{
+  "apps": ["platform"],
+  "changes": [
+    { "kind": "improved", "en": "A full and an incremental backup may now fall at the same moment: only the full one is made.", "nl": "Een volledige en een aanvullende back-up mogen nu op hetzelfde moment vallen: alleen de volledige wordt gemaakt." },
+    { "kind": "fixed", "en": "Clearing up old backups no longer touches backups of another installation in the same folder.", "nl": "Het opruimen van oude back-ups raakt geen back-ups meer van een andere installatie in dezelfde map." }
+  ]
+}
