@@ -1,0 +1,108 @@
+# Every push to `main` (production) or `test` publishes a GitHub release with the Rond package.
+#   main -> v<version>            (normal release, once per version in package.json)
+#   test -> v<version>-test.<run> (pre-release)
+# An installed Rond finds these under Info -> Check for updates, depending on its channel.
+# Actions are pinned to a commit; the comment says which version that is.
+name: Release
+on:
+  push:
+    branches: [main, test]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # A manual run on another branch must not publish anything.
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/test'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      skip: ${{ steps.v.outputs.skip }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Determine version
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(jq -r .version package.json)
+          [ "$GITHUB_REF_NAME" = "main" ] || VERSION="$VERSION-test.$GITHUB_RUN_NUMBER"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "::notice::Release v$VERSION already exists. Raise the version in package.json to publish a new one."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # pnpm version: "packageManager" in package.json.
+      - if: steps.v.outputs.skip != 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      # No dependency cache here: a release never uses files an earlier run left behind.
+      - if: steps.v.outputs.skip != 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install, check and test
+        if: steps.v.outputs.skip != 'true'
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm test
+
+      - name: Build package
+        if: steps.v.outputs.skip != 'true'
+        env:
+          ROND_VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          pnpm --filter @rond/app build
+          packaging/debian/build-deb.sh "$ROND_VERSION" build
+          node scripts/changelog-notes.mts "$ROND_VERSION" > build/NOTES.md
+          cd build
+          sha256sum -- *.deb > SHA256SUMS
+          cat SHA256SUMS
+
+      - if: steps.v.outputs.skip != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: |
+            build/*.deb
+            build/SHA256SUMS
+            build/NOTES.md
+          if-no-files-found: error
+          retention-days: 7
+
+  # The only job that may write, and it runs no code from the repository or its dependencies.
+  publish:
+    needs: build
+    if: needs.build.outputs.skip != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: build
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          KIND=--prerelease
+          [ "$GITHUB_REF_NAME" != "main" ] || KIND=--latest
+          gh release create "v$VERSION" build/*.deb build/SHA256SUMS \
+            --target "$GITHUB_SHA" --title "Rond $VERSION" --notes-file build/NOTES.md --generate-notes "$KIND"

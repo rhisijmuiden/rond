@@ -1,0 +1,59 @@
+#!/bin/sh
+# Installs an update of Rond. Called by the rond service, runs as root via sudo (see /etc/sudoers.d/rond).
+#
+# The service is not trusted here, or anyone who breaks into it could install any package as root. So the file is copied to
+# a folder the service cannot write to, and its checksum must be the one published with that release in the repository
+# named in /etc/rond/env, which belongs to root. Nothing reads the package before that. Every run has a folder of its own:
+# with a shared one, a second run could swap the file of the first after its check.
+set -eu
+umask 022
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+DROP=/var/lib/rond/updates
+CACHE=/var/cache/rond-update
+
+refuse() { echo "refusing to install: $1" >&2; exit 2; }
+
+NAME="${1#"$DROP"/}"
+[ "$1" = "$DROP/$NAME" ] || refuse "not in $DROP"
+case "$NAME" in *[!A-Za-z0-9._]*) refuse "unexpected file name" ;; rond_*.deb) ;; *) refuse "unexpected file name" ;; esac
+[ -f "$1" ] && [ ! -L "$1" ] || refuse "no such file"
+
+REPO=$(sed -n 's/^[[:space:]]*ROND_UPDATE_REPOSITORY=//p' /etc/rond/env 2>/dev/null | tail -n 1 | tr -d "\"' \t\r")
+REPO="${REPO:-rhisijmuiden/rond}"
+case "$REPO" in *[!A-Za-z0-9._/-]* | */*/* | */. | */.. | /* | */ | .* | -*) refuse "ROND_UPDATE_REPOSITORY is not owner/name" ;; */*) ;; *) refuse "ROND_UPDATE_REPOSITORY is not owner/name" ;; esac
+
+# 0.2.0~test.5 is release v0.2.0-test.5, published as rond_0.2.0.test.5_<arch>.deb.
+VERSION=$(echo "$NAME" | sed -nE "s/^rond_([0-9]+\.[0-9]+\.[0-9]+)(\.(test\.[0-9]+))?_$(dpkg --print-architecture)\.deb\$/\1~\3/p")
+VERSION="${VERSION%"~"}"
+[ -n "$VERSION" ] || refuse "unexpected file name"
+TAG="v$(echo "$VERSION" | tr '~' '-')"
+github() { curl -fsSL --proto '=https' --max-time 60 "$@"; }
+
+# Older versions can have holes that were fixed since. Only the way back from a test version to production is open.
+INSTALLED=$(dpkg-query -W -f '${Version}' rond)
+if dpkg --compare-versions "$VERSION" lt "$INSTALLED"; then
+  LATEST=$(github -I -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest") || refuse "cannot find the latest release of $REPO"
+  [ "${LATEST##*/}" = "$TAG" ] || refuse "$TAG is older than the installed version and not the latest release"
+fi
+
+mkdir -p -m 0755 "$CACHE"
+find "$CACHE" -mindepth 1 -maxdepth 1 -mmin +60 -exec rm -rf {} + # left behind by an installation that failed
+STAGE=$(mktemp -d "$CACHE/XXXXXXXXXX")
+trap 'rm -rf "$STAGE"' EXIT
+cp "$1" "$STAGE/$NAME"
+
+github -o "$STAGE/SHA256SUMS" "https://github.com/$REPO/releases/download/$TAG/SHA256SUMS" || refuse "no checksums for $TAG in $REPO"
+EXPECTED=$(awk -v name="$NAME" '$2 == name || $2 == "*" name { print $1; exit }' "$STAGE/SHA256SUMS")
+ACTUAL=$(sha256sum "$STAGE/$NAME" | cut -d ' ' -f 1)
+[ -n "$EXPECTED" ] && [ "$EXPECTED" = "$ACTUAL" ] || refuse "checksum does not match release $TAG"
+[ "$(dpkg-deb -f "$STAGE/$NAME" Package) $(dpkg-deb -f "$STAGE/$NAME" Version)" = "rond $VERSION" ] || refuse "not the rond package of $TAG"
+
+chmod 0755 "$STAGE" # apt reads it as user _apt. Not before the check: a link in $DROP can point to any file.
+
+# apt runs in its own systemd unit, so it survives the restart of the service that started this. The package removes $CACHE.
+# It waits for a system update that is busy with the packages (the lock), instead of giving up at once.
+systemd-run --unit="rond-update-$(date +%s)" --collect --quiet \
+  /usr/bin/env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get install -y --allow-downgrades \
+  -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$STAGE/$NAME"
+trap - EXIT

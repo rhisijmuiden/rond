@@ -1,0 +1,34 @@
+{
+  "app": {
+    "everyone": "Voor iedereen",
+    "home": "Start"
+  },
+  "home": {
+    "greeting": "Hoi {{name}}",
+    "intro": "Rond is de plek waar je straks vragen, storingen, bugs en ideeën kwijt kunt, en ziet wie ermee bezig is.",
+    "stepsTitle": "Wat eraan komt",
+    "stepsIntro": "We bouwen Rond in vijf stappen. Na de laatste is de ring dicht.",
+    "progress": "Stap {{current}} van {{total}}",
+    "now": "Dit staat er nu",
+    "next": "Hierna",
+    "steps": {
+      "foundation": { "name": "De basis", "text": "Inloggen met Microsoft, rollen, mail, back-up en updates." },
+      "tickets": { "name": "Melden en tickets", "text": "Stel je vraag met een screenshot erbij. Rondmakers pakken hem op." },
+      "mailbox": { "name": "Mailbox", "text": "Een mail naar het vaste adres wordt vanzelf een melding." },
+      "projects": { "name": "Projecten", "text": "Een bord en een tijdlijn, zodat iedereen ziet wat voorgaat." },
+      "software": { "name": "Software en ideeën", "text": "Meld een bug, stuur een idee in en stem mee." }
+    },
+    "nothingToDo": "Je hoeft nu nog niets te doen. Zodra je kunt melden, staat dat hier in het menu.",
+    "setupTitle": "Rond klaarzetten",
+    "setupReady": "Rond staat klaar",
+    "setupProgress": "{{done}} van {{total}} gedaan",
+    "done": "Gedaan",
+    "todo": "Nog doen",
+    "setup": {
+      "sso": { "name": "Inloggen met Microsoft", "text": "Zodat iedereen erin kan met het eigen account." },
+      "mail": { "name": "Mailserver", "text": "Zodat Rond berichten kan versturen." },
+      "backup": { "name": "Back-up", "text": "Elke nacht een kopie, bijvoorbeeld op je NAS." },
+      "people": { "name": "Wie mag wat", "text": "Geef minstens één collega een rol." }
+    }
+  }
+}

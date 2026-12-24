@@ -1,0 +1,125 @@
+import cookie from "@fastify/cookie";
+import fastifyStatic from "@fastify/static";
+import Fastify, { type FastifyInstance } from "fastify";
+import { existsSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
+import { ZodError } from "zod";
+import { registerAuth } from "./auth.js";
+import { BackupEngine, applyPendingRestore, type BackupSources } from "./backup/engine.js";
+import { BackupScheduler, registerBackup } from "./backup/routes.js";
+import { loadRuntimeConfig, type AppIdentity } from "./config.js";
+import { HttpError, isUnder, type PlatformContext } from "./context.js";
+import { SecretBox } from "./crypto.js";
+import { Settings, migrate, openDb } from "./db.js";
+import { registerSecurityHeaders } from "./headers.js";
+import { ensureFirstAdmin } from "./initial-password.js";
+import { MailService, registerMail } from "./mail.js";
+import { hasRole } from "./roles.js";
+import { SsoService } from "./sso.js";
+import { UpdateService, registerUpdate } from "./update.js";
+import { registerUsers } from "./users.js";
+
+export interface PlatformOptions {
+  app: AppIdentity;
+  /** Directory with the built web UI (index.html). */
+  webDir?: string;
+  /** App-specific migrations (scope = app id). */
+  migrations?: string[];
+  /** Extra directories to include in backups. */
+  backupSources?: (ctx: PlatformContext) => BackupSources;
+  /** Register app-specific routes. */
+  register?: (app: FastifyInstance, platform: Platform) => Promise<void> | void;
+}
+
+export interface Platform {
+  ctx: PlatformContext;
+  mail: MailService;
+  backup: BackupEngine;
+  updates: UpdateService;
+  sso: SsoService;
+  server: FastifyInstance;
+}
+
+export async function createPlatform(opts: PlatformOptions): Promise<Platform> {
+  const config = loadRuntimeConfig(opts.app);
+  applyPendingRestore(config.dataDir, config.confDir);
+
+  const db = openDb(config.dataDir);
+  migrate(db);
+  if (opts.migrations) migrate(db, opts.migrations, opts.app.id);
+
+  const server = Fastify({
+    logger: {
+      level: process.env.ROND_LOG_LEVEL ?? "info",
+      // Without the query string: Microsoft puts a sign-in code in it.
+      serializers: { req: (req) => ({ method: req.method, url: req.url.split("?")[0], host: req.host, remoteAddress: req.ip }) },
+    },
+    trustProxy: config.trustProxy,
+    bodyLimit: 5 * 1024 * 1024,
+    // For receiving a request, not for answering it. Without this, slow senders keep connections open forever.
+    requestTimeout: 5 * 60_000,
+  });
+  const ctx: PlatformContext = { config, db, settings: new Settings(db), secrets: new SecretBox(config.confDir), log: server.log, backupPaths: [] };
+
+  server.setErrorHandler((err, req, reply) => {
+    if (err instanceof ZodError) return reply.status(400).send({ error: "validation_failed", issues: err.issues });
+    if (err instanceof HttpError) return reply.status(err.statusCode).send({ error: err.code, message: err.message });
+    const status = (err as { statusCode?: number }).statusCode ?? 500;
+    if (status >= 500) server.log.error(err);
+    // Unexpected errors can name files or tables: only administrators get the text (it is in the log as well).
+    const message = status < 500 || hasRole(req.user, "admin") ? (err as Error).message : undefined;
+    return reply.status(status).send({ error: "error", message });
+  });
+
+  registerSecurityHeaders(server);
+  await server.register(cookie);
+  await ensureFirstAdmin(ctx);
+  const sso = new SsoService(ctx);
+  registerAuth(server, ctx, sso);
+  registerUsers(server, ctx, sso);
+
+  const mail = new MailService(ctx);
+  registerMail(server, ctx, mail);
+
+  const backup = new BackupEngine(ctx, () => opts.backupSources?.(ctx) ?? {});
+  const scheduler = new BackupScheduler(ctx, backup, mail);
+  scheduler.reload();
+  const restart = () => {
+    server.log.warn("restarting to apply restore");
+    server.close().finally(() => process.exit(0));
+  };
+  registerBackup(server, ctx, backup, scheduler, restart);
+
+  const updates = new UpdateService(ctx);
+  registerUpdate(server, ctx, updates);
+
+  const platform: Platform = { ctx, mail, backup, updates, sso, server };
+  await opts.register?.(server, platform);
+
+  const webDir = opts.webDir && existsSync(opts.webDir) ? resolve(opts.webDir) : null;
+  if (webDir) {
+    const hashed = join(webDir, "assets") + sep; // Vite puts a hash of the content in these names
+    await server.register(fastifyStatic, {
+      root: webDir,
+      wildcard: false,
+      preCompressed: true, // .br and .gz made by the build (apps/rond/vite.config.ts)
+      globIgnore: ["**/*.{br,gz}"],
+      cacheControl: false,
+      setHeaders: (reply, path) => reply.header("Cache-Control", path.startsWith(hashed) ? "public, max-age=31536000, immutable" : "no-cache"),
+    });
+  }
+  server.setNotFoundHandler((req, reply) => {
+    const isPage = (req.method === "GET" || req.method === "HEAD") && !isUnder(req, "/api/") && !isUnder(req, "/assets/");
+    if (!webDir || !isPage) return reply.status(404).send({ error: "not_found" });
+    return reply.sendFile("index.html"); // the web app has its own routes
+  });
+
+  return platform;
+}
+
+export async function startPlatform(opts: PlatformOptions) {
+  const p = await createPlatform(opts);
+  await p.server.listen({ port: p.ctx.config.port, host: p.ctx.config.host });
+  for (const sig of ["SIGINT", "SIGTERM"] as const) process.once(sig, () => p.server.close().finally(() => process.exit(0)));
+  return p;
+}

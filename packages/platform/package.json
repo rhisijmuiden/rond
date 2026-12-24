@@ -1,0 +1,37 @@
+{
+  "name": "@rond/platform",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./semver": "./src/semver.ts",
+    "./releases": "./src/releases.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "ROND_LOG_LEVEL=silent node --import tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.0.2",
+    "@fastify/static": "^10.1.10",
+    "basic-ftp": "^6.2.6",
+    "croner": "^9.1.0",
+    "fastify": "^5.12.10",
+    "nodemailer": "^10.5.0",
+    "openid-client": "^6.8.8",
+    "ssh2": "^1.17.0",
+    "tar": "^8.1.10",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@types/node": "^22.18.0",
+    "@types/nodemailer": "^8.0.2",
+    "@types/ssh2": "^1.15.5",
+    "jose": "^6.2.14",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3"
+  }
+}

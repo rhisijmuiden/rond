@@ -1,0 +1,13 @@
+#!/bin/sh
+# Rond from the command line, for root on this machine. For example when nobody can sign in any more:
+#   rond-admin reset-password [username]
+# Runs as user rond, with the same settings as the service. Rond can stay on.
+# setsid: without it a process of user rond could type commands in the terminal of root.
+set -eu
+[ "$(id -u)" -eq 0 ] || { echo "Run this as root: sudo rond-admin $*" >&2; exit 1; }
+umask 077
+cd /
+# A trace of who did this, never the password.
+logger -t rond-admin -- "${SUDO_USER:-root} ran: $*" || true
+exec setsid -w runuser -u rond -- env -i ROND_PACKAGED=1 NODE_ENV=production \
+  /usr/lib/rond/node --env-file-if-exists=/etc/rond/env --disable-warning=ExperimentalWarning /usr/lib/rond/server.mjs admin "$@"

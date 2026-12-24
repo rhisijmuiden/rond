@@ -1,0 +1,34 @@
+{
+  "app": {
+    "everyone": "For everyone",
+    "home": "Home"
+  },
+  "home": {
+    "greeting": "Hi {{name}}",
+    "intro": "Rond is where you will soon drop your questions, faults, bugs and ideas, and see who is on it.",
+    "stepsTitle": "What is coming",
+    "stepsIntro": "We are building Rond in five steps. After the last one the ring is closed.",
+    "progress": "Step {{current}} of {{total}}",
+    "now": "This is here now",
+    "next": "Up next",
+    "steps": {
+      "foundation": { "name": "The foundation", "text": "Microsoft sign-in, roles, mail, backup and updates." },
+      "tickets": { "name": "Reports and tickets", "text": "Ask your question with a screenshot. Fixers pick it up." },
+      "mailbox": { "name": "Mailbox", "text": "A mail to one fixed address becomes a report by itself." },
+      "projects": { "name": "Projects", "text": "A board and a timeline, so everyone sees what comes first." },
+      "software": { "name": "Software and ideas", "text": "Report a bug, send in an idea and vote." }
+    },
+    "nothingToDo": "There is nothing you need to do yet. As soon as you can report something, it shows up in the menu here.",
+    "setupTitle": "Get Rond ready",
+    "setupReady": "Rond is ready",
+    "setupProgress": "{{done}} of {{total}} done",
+    "done": "Done",
+    "todo": "To do",
+    "setup": {
+      "sso": { "name": "Microsoft sign-in", "text": "So everyone gets in with their own account." },
+      "mail": { "name": "Mail server", "text": "So Rond can send messages." },
+      "backup": { "name": "Backup", "text": "A copy every night, for example on your NAS." },
+      "people": { "name": "Who can do what", "text": "Give at least one colleague a role." }
+    }
+  }
+}

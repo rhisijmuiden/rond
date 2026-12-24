@@ -1,0 +1,17 @@
+{
+  "name": "rond",
+  "private": true,
+  "version": "0.1.0",
+  "license": "MIT",
+  "description": "Rond: simple tickets, projects and ideas for teams",
+  "packageManager": "pnpm@10.34.10",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @rond/app dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test"
+  }
+}

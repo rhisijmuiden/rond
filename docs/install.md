@@ -1,0 +1,125 @@
+# Installing Rond
+
+About half an hour. You need:
+
+- a Debian 13 machine or container
+- a name for it, such as `rond.example.com`, and a reverse proxy with a certificate
+- someone who may add an app registration in Microsoft Entra ID
+
+## 1. Container
+
+A small LXC container is enough: Debian 13, unprivileged, 1 core, 1 GB memory, 8 GB disk. On Proxmox, leave **nesting** on, because systemd in Debian 13 needs it. Give it a fixed address.
+
+## 2. Install
+
+As root in the container:
+
+```sh
+apt update && apt install -y curl
+curl -fsSL https://raw.githubusercontent.com/rhisijmuiden/rond/main/packaging/install.sh -o install.sh
+bash install.sh
+```
+
+Add `--channel test` for the newest test version. Without internet: download the package and run `bash install.sh --file rond_<version>_amd64.deb`.
+
+Rond now runs on port 8080. The first administrator is `admin` and its password is in a file:
+
+```sh
+cat /var/lib/rond/conf/initial-password
+```
+
+Settings such as the port are in `/etc/rond/env`. After a change: `systemctl restart rond`. The log: `journalctl -u rond`.
+
+## 3. Reverse proxy
+
+Microsoft only sends people back to an `https` address, so put a proxy in front.
+
+Caddy:
+
+```
+rond.example.com {
+    reverse_proxy 10.0.0.10:8080
+}
+```
+
+nginx:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name rond.example.com;
+    # ssl_certificate ...; ssl_certificate_key ...;
+    client_max_body_size 10m;
+    location / {
+        proxy_pass http://10.0.0.10:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $remote_addr;
+    }
+}
+```
+
+Rond believes the forwarded headers of any proxy in a private network. It is better to name yours: put `ROND_TRUST_PROXY=10.0.0.2` (the address of the proxy) in `/etc/rond/env`, and let only the proxy reach port 8080. That port has no encryption, and any other machine that reaches it can pretend to be someone else in the log and the sign-in limit.
+
+**Cloudflare in front of the proxy?** Then add the [address ranges of Cloudflare](https://www.cloudflare.com/ips/), separated by commas: `ROND_TRUST_PROXY=10.0.0.2,173.245.48.0/20,...`. Without them Rond sees the address of Cloudflare for every visitor.
+
+## 4. First sign-in
+
+Open `https://rond.example.com`, sign in as `admin` and change the password. The file with the first password is then removed. Keep this account: it is the way in when Microsoft sign-in does not work.
+
+**Lost the password of `admin`?** As root on the machine:
+
+```sh
+rond-admin reset-password
+```
+
+This shows a new password once, removes the old one and signs `admin` out everywhere. If somebody deleted `admin` or took its rights away, the account comes back as administrator. `rond-admin reset-password <username>` does the same for another account with a password, without changing its rights. Rond keeps running. After ten wrong attempts a user name is blocked for 15 minutes, also for the new password; `systemctl restart rond` ends that.
+
+## 5. App registration in Microsoft Entra
+
+In the [Entra admin center](https://entra.microsoft.com), under **App registrations**, choose **New registration**:
+
+1. Name: `Rond`.
+2. Supported account types: **Accounts in this organizational directory only** (single tenant).
+3. Redirect URI: type **Web**, address `https://rond.example.com/api/auth/sso/callback`.
+
+Then in the new registration:
+
+4. **Overview**: copy the *Application (client) ID* and the *Directory (tenant) ID*.
+5. **Certificates & secrets**: make a new client secret and copy its *Value*. It is shown once. Put the end date in your calendar, because nobody can sign in with Microsoft after that day.
+6. **API permissions**: only the delegated Microsoft Graph permissions `openid`, `profile` and `email`. Remove the rest and choose **Grant admin consent**.
+7. **Token configuration** (recommended): add the optional claim `acct` to the ID token. Rond then always recognises guests, who may not sign in.
+
+In Rond, on the page for Microsoft sign-in, fill in both IDs, the secret, the address `https://rond.example.com` and your mail domain, for example `example.com`. Test the connection, turn it on and save.
+
+Only sign-in names in your domains get in. Everybody who signs in for the first time is a customer, who can report things but not manage anything.
+
+## 6. People
+
+Add your team on the page with people: use their Microsoft sign-in address and pick the roles. They do not have to have signed in before. Make at least one of them administrator, so you do not depend on the `admin` account.
+
+## 7. Backup to a NAS
+
+On the NAS, make a shared folder just for this, for example `rond-backup`, and a user who may only write there. In Rond, on the backup page:
+
+1. Add a location of type SMB: address of the NAS, share `rond-backup`, a folder if you want one, user and password. Turn on encryption if the NAS supports SMB3 encryption.
+2. Test the connection and save.
+3. Turn on the schedule. The default is a full backup on Sunday and the changes on the other nights, at 3:00. Times are in the zone Europe/Amsterdam; for another one, put for example `TZ=Europe/Brussels` in `/etc/rond/env` and restart.
+4. Make a backup right away and check that it is in the list.
+
+A backup holds everything, including the key that protects stored passwords. Let only administrators read the shared folder.
+
+**Restoring on a new machine:** install Rond, sign in as `admin` with the new first password, add the same location, choose the backup and restore it. Rond restarts, everybody has to sign in again, and from then on the accounts from the backup apply. `/etc/rond/env` is not in the backup.
+
+## 8. Updates
+
+Rond checks for new versions by itself. An administrator installs them with one click; Rond is away for a few seconds.
+
+- **Production**: finished versions.
+- **Test**: every change, for trying things out. Do not use it for your real team.
+
+By hand: run `install.sh` again. If an update from Rond fails, `journalctl -u 'rond-update-*'` tells why.
+
+## Removing
+
+`apt remove rond` keeps your data. `apt purge rond` deletes everything in `/var/lib/rond` and `/etc/rond`.

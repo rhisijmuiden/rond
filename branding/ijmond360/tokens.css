@@ -1,0 +1,49 @@
+/* IJmond360 design tokens (brand "ijmond360"), taken from ijmond360.nl. Source of truth: tokens.json. Every brand defines the same variables. */
+:root {
+  --brand-primary: #713C80;
+  --brand-primary-light: #8E55A0;
+  --brand-primary-dark: #5A2E66;
+  --brand-on-air: #E92E7F;
+  --brand-accent: #E92E7F;
+  --brand-ink: #2A1430;
+
+  --brand-success: #1DB97A;
+  --brand-warning: #F5A524;
+  --brand-danger: #DC2F45;
+  --brand-info: #2FA6DF;
+
+  --brand-bg: #F7F5F9;
+  --brand-surface: #FFFFFF;
+  --brand-surface-2: #F0ECF3;
+  --brand-border: #E3DCE8;
+  --brand-text: #1B1320;
+  --brand-text-muted: #6B5F72;
+  --brand-sidebar: #2A1430;
+  --brand-sidebar-text: #DCCFE2;
+
+  --brand-font-sans: "Inter Variable", Inter, system-ui, sans-serif;
+  --brand-font-display: "Epilogue Variable", Epilogue, "Inter Variable", Inter, system-ui, sans-serif;
+  --brand-font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+
+  --brand-radius-sm: 4px;
+  --brand-radius-md: 8px;
+  --brand-radius-lg: 12px;
+  --brand-radius-xl: 16px;
+  --brand-shadow-card: 0 1px 2px rgb(42 20 48 / 0.06), 0 4px 16px rgb(42 20 48 / 0.06);
+}
+
+:root[data-theme="dark"] {
+  /* The brand purple is too dark on a dark background, so the dark theme uses a lighter tint. */
+  --brand-primary: #9A5BAE;
+  --brand-primary-light: #B57FC6;
+  --brand-primary-dark: #713C80;
+
+  --brand-bg: #0E0911;
+  --brand-surface: #18101C;
+  --brand-surface-2: #221727;
+  --brand-border: #352840;
+  --brand-text: #EFE9F2;
+  --brand-text-muted: #A396AA;
+  --brand-sidebar: #120A15;
+  --brand-shadow-card: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px rgb(0 0 0 / 0.3);
+}

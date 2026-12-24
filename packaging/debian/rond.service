@@ -1,0 +1,28 @@
+[Unit]
+Description=Rond
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rond
+Group=rond
+Environment=ROND_PACKAGED=1
+Environment=NODE_ENV=production
+EnvironmentFile=-/etc/rond/env
+ExecStart=/usr/lib/rond/node --disable-warning=ExperimentalWarning /usr/lib/rond/server.mjs
+Restart=always
+RestartSec=2
+# Database, secret key, first password: /var/lib/rond. /usr and /etc are read-only for the service.
+StateDirectory=rond
+StateDirectoryMode=0750
+UMask=0077
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+# NoNewPrivileges stays off: installing an update goes through sudo (one command, see /etc/sudoers.d/rond).
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
