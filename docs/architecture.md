@@ -1,0 +1,65 @@
+# How Rond fits together
+
+One Node process serves the API and the built web app on port 8080, with one SQLite file. A reverse proxy in front does https.
+
+| Part | What it does |
+|---|---|
+| `packages/platform` | Accounts, Microsoft sign-in, roles, mail, backup, updates. Knows nothing about tickets. |
+| `packages/ui` | The shell of the web app and the system pages. |
+| `apps/rond` | The app: `server/app.ts` adds routes and database migrations, `web/` adds pages. |
+| `packaging` | The Debian package, the installer, the update helper. |
+
+## Access
+
+- `packages/platform/src/auth.ts` checks the session for everything under `/api`. `users.ts` keeps the system routes for administrators. App routes call `requireRole(req, role)` themselves.
+- Both checks look at the route that was matched, not at the text of the address, so `/%61pi/users` is no way around them.
+- Sessions (`sessions.ts`): the browser has a random token, the database only its SHA-256. A session ends after 12 hours without use and always 7 days after signing in (administrators: 24 hours). A restore ends all sessions.
+- `test/access.test.ts` walks through all routes with every role. A new platform route is refused by default there: put it on a list on purpose.
+
+## Files on the server
+
+| Path | Owner | What |
+|---|---|---|
+| `/etc/rond/env` | root, readable for `rond` | Settings: port, proxy, update repository |
+| `/var/lib/rond/app.db` | `rond` | Database |
+| `/var/lib/rond/conf/secret.key` | `rond` | Key that encrypts stored passwords and client secrets |
+| `/var/lib/rond/conf/initial-password` | `rond` | First password of `admin`, gone after it is changed, never in a backup |
+| `/var/lib/rond/updates` | `rond` | Downloaded package, emptied at every start |
+
+A backup holds the database and the secret key, because one is useless without the other. Whoever can read the backup can read everything.
+
+## Command line
+
+`rond-admin` (root only, `packaging/debian/rond-admin`) runs the same `server.mjs` with `admin` in front, as user `rond`, next to the running service. The commands are in `packages/platform/src/admin-cli.ts`.
+
+## Database
+
+One connection for the whole process, and SQLite calls are synchronous, so keep queries small. `db.prepare(sql)` keeps statements: write it where you need it, with values as parameters. WAL mode with `synchronous = NORMAL`: a crash of Rond loses nothing, a power cut at most the last seconds.
+
+## Backup
+
+The database is copied with `VACUUM INTO`, everything else is read where it is. The archive is packed and compressed as a stream, so memory does not grow with the data. While it runs, `/var/lib/rond` needs free space for one archive and one copy of the database. An incremental backup builds on the last backup of the same location; after a change to the settings of a location the next one is full.
+
+A restore does not trust the location: it unpacks files and folders only, never links, and stops when the disk would get too full. But a backup is not signed, so whoever can write to the location can prepare one with other accounts in it. Use a location that only Rond and its administrators can write to.
+
+## Web files
+
+`vite build` puts a `.br` and `.gz` next to each text file, and the server sends those. Files in `assets/` have a hash in their name and are cached for a year; all others are checked at every visit.
+
+## Updates
+
+The app downloads the package from the GitHub release and compares the checksum. Then `sudo /usr/lib/rond/apply-update` does the installation as root. That helper does not trust the app: it copies the file to a folder of root, takes the repository from `/etc/rond/env`, fetches `SHA256SUMS` of that release itself and compares again. Every run has a folder of its own, so nothing can change the file after the check. An older version is refused, unless it is the latest production release (the way back from the test channel). So someone who breaks into the app can install a newer real release at most, not a package of their own.
+
+The checksums come from the same place as the package. So whoever can publish a release in the GitHub repository is root on every server that installs it: protect that account and the branches `test` and `main`.
+
+## Environment
+
+| Variable | Default | |
+|---|---|---|
+| `ROND_PORT`, `ROND_HOST` | `8080`, `0.0.0.0` | |
+| `ROND_TRUST_PROXY` | `loopback, linklocal, uniquelocal` | Proxies whose `X-Forwarded-*` headers count: addresses, ranges or `off` |
+| `ROND_UPDATE_REPOSITORY` | `rhisijmuiden/rond` | Where releases come from |
+| `ROND_LOG_LEVEL` | `info` | |
+| `TZ` | `Europe/Amsterdam` | Time zone of the backup schedule |
+| `ROND_DATA_DIR`, `ROND_CONF_DIR`, `ROND_WEB_DIR` | | For development; data goes to `.data/` |
+| `ROND_DEFAULT_ADMIN` | | `user:password` for development and tests, ignored in the package |

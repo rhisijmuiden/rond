@@ -1,0 +1,41 @@
+#!/bin/sh
+set -e
+if [ "$1" = "configure" ]; then
+  if ! getent passwd rond >/dev/null; then
+    adduser --system --group --home /var/lib/rond --no-create-home --disabled-password rond >/dev/null
+  fi
+  # /etc/rond belongs to root: the service can read its settings but never change them (the source of updates, for example).
+  install -d -o root -g rond -m 0750 /etc/rond
+  # Only the top folder. The service makes the rest itself; as root we stay out of folders it can put symlinks in.
+  install -d -o rond -g rond -m 0750 /var/lib/rond
+  if [ ! -f /etc/rond/env ]; then
+    cat > /etc/rond/env <<'ENV'
+# Settings of Rond. After a change: systemctl restart rond
+#ROND_PORT=8080
+#ROND_HOST=0.0.0.0
+# Address of the reverse proxy (default: every proxy on this machine or in a private network, "off" for none).
+#ROND_TRUST_PROXY=10.0.0.2
+# GitHub repository updates come from.
+#ROND_UPDATE_REPOSITORY=rhisijmuiden/rond
+# Time zone of the backup schedule.
+#TZ=Europe/Amsterdam
+ENV
+  fi
+  chown root:rond /etc/rond/env
+  chmod 0640 /etc/rond/env
+  visudo -cf /etc/sudoers.d/rond >/dev/null
+  rm -rf /var/cache/rond-update
+  if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+    systemctl enable rond.service >/dev/null 2>&1 || true
+    systemctl restart rond.service
+  fi
+  if [ -z "$2" ]; then
+    IP=$(hostname -I 2>/dev/null | awk '{print $1}')
+    echo "Rond is running: http://${IP:-localhost}:8080"
+    echo "Sign in as 'admin'. Read the password with: sudo cat /var/lib/rond/conf/initial-password"
+    echo "Change it after signing in; the file is then removed."
+    echo "Lost it later? Get a new one with: sudo rond-admin reset-password"
+  fi
+fi
+exit 0

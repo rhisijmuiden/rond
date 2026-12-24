@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "jsx": "react-jsx", "lib": ["ES2023", "DOM", "DOM.Iterable", "DOM.AsyncIterable"], "types": ["node", "vite/client"] },
+  "include": ["server", "web", "test", "../../packages/ui/src/env.d.ts"]
+}
