@@ -41,9 +41,9 @@ Server: `requireRole(req, role)` (403 `forbidden`), `hasRole(user, role)`. Web: 
 - Failure returns to `/?sso_error=<code>`: `disabled, provider_unreachable, access_denied, provider_error, flow_expired, token_invalid, missing_claims, domain_not_allowed, guest_not_allowed, account_conflict`.
 
 ## Mail, backup, updates (admin only)
-Routes as in the code: `/api/settings/mail*`, `/api/backup/*`, `/api/system/update*`. All of them are admin only, reading included. When the incremental backup falls at the moment of the full one, only the full one runs.
+Routes as in the code: `/api/settings/mail*`, `/api/backup/*`, `/api/system/update*`. All of them are admin only, reading included.
 - `GET /api/backup/schedule` -> `{ enabled, targetIds, fullCron, incrementalCron, retentionFull, notifyOnFailure, notifyOnSuccess, timeZone, nextRuns: (string | null)[] }`. `timeZone` (such as `Europe/Amsterdam`) is the zone of both cron lines. It comes from the server (`TZ`), so together with `nextRuns` it is read-only: `PUT` ignores them. `PUT` with a wrong cron line: 400 `cron_invalid`.
-- The schedule skips locations with `enabled: false`; starting a backup by hand still works for those.
+- The schedule skips locations with `enabled: false`; starting a backup by hand still works for those. When the incremental backup falls at the moment of the full one, only the full one runs.
 - `POST /api/backup/run`: 404 `not_found` (location deleted), 409 `backup_running`.
 - `GET /api/backup/remote/:targetId`: 404 `not_found`, 502 `target_unreachable` (`message` has what the location said, in English).
 - `POST /api/backup/restore`: `not_found`, `backup_running` and `target_unreachable` as above, 409 `backup_incomplete` (the full backup it builds on is gone), 422 `backup_damaged` (cannot be read, has no database or secret key, holds anything but files and folders, or does not fit on the disk; `message` has the detail). After any error the current data is untouched.
