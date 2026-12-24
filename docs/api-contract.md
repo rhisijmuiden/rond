@@ -41,7 +41,7 @@ Server: `requireRole(req, role)` (403 `forbidden`), `hasRole(user, role)`. Web: 
 - Failure returns to `/?sso_error=<code>`: `disabled, provider_unreachable, access_denied, provider_error, flow_expired, token_invalid, missing_claims, domain_not_allowed, guest_not_allowed, account_conflict`.
 
 ## Mail, backup, updates (admin only)
-Routes as in the code: `/api/settings/mail*`, `/api/backup/*`, `/api/system/update*`. All of them are admin only, reading included.
+Routes as in the code: `/api/settings/mail*`, `/api/backup/*`, `/api/system/update*`. All of them are admin only, reading included. When the incremental backup falls at the moment of the full one, only the full one runs.
 - `GET /api/backup/schedule` -> `{ enabled, targetIds, fullCron, incrementalCron, retentionFull, notifyOnFailure, notifyOnSuccess, timeZone, nextRuns: (string | null)[] }`. `timeZone` (such as `Europe/Amsterdam`) is the zone of both cron lines. It comes from the server (`TZ`), so together with `nextRuns` it is read-only: `PUT` ignores them. `PUT` with a wrong cron line: 400 `cron_invalid`.
 - The schedule skips locations with `enabled: false`; starting a backup by hand still works for those.
 - `POST /api/backup/run`: 404 `not_found` (location deleted), 409 `backup_running`.

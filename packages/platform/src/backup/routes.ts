@@ -81,7 +81,17 @@ export class BackupScheduler {
     this.stop();
     const s = this.schedule;
     if (!s.enabled) return;
-    this.jobs = [this.cron(s.fullCron, () => this.runAll("full")), this.cron(s.incrementalCron, () => this.runAll("incremental"))];
+    this.jobs = [
+      this.cron(s.fullCron, () => this.runAll("full")),
+      // At the moment of a full backup there is nothing left to add, and two at a time is not possible.
+      this.cron(s.incrementalCron, async () => (this.isMomentOf(s.fullCron) ? undefined : this.runAll("incremental"))),
+    ];
+  }
+
+  /** Whether a cron line has a run in this minute. */
+  isMomentOf(pattern: string, now = Date.now()) {
+    const minute = Math.floor(now / 60_000) * 60_000;
+    return this.cron(pattern).nextRun(new Date(minute - 1000))?.getTime() === minute;
   }
 
   async runAll(kind: "full" | "incremental") {

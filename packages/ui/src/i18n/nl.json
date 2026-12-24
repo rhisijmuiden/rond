@@ -266,7 +266,7 @@
     "pickDay": "Kies minstens één dag.",
     "customMoment": "Dit moment is buiten dit scherm ingesteld.",
     "pickMoment": "Kies dagen en tijd",
-    "sameMoment": "Er kan maar één back-up tegelijk lopen. Kies voor een van de twee een andere dag of tijd.",
+    "sameMoment": "Vallen beide op hetzelfde moment, dan wordt alleen de volledige back-up gemaakt.",
     "timeZone": "De tijden zijn in de tijdzone van de server: {{zone}}.",
     "retention": "Volledige back-ups bewaren",
     "retentionHint": "Komt er een bij, dan gaat de oudste weg, samen met de aanvullende back-ups die erbij horen.",
