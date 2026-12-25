@@ -85,6 +85,8 @@ After a restore, for an update and when systemd asks for it, Rond takes no new c
 
 The app downloads the package from the GitHub release and compares the checksum. Then `sudo /usr/lib/rond/apply-update` does the installation as root. That helper does not trust the app: it copies the file to a folder of root, takes the repository from `/etc/rond/env`, fetches `SHA256SUMS` of that release itself and compares again. Every run has a folder of its own, so nothing can change the file after the check. An older version is refused, unless it is the latest production release (the way back from the test channel). So someone who breaks into the app can install a newer real release at most, not a package of their own.
 
+Nobody gets a package that was not tried first: `packaging/test/try-package.sh` installs it on a Debian 13 container with systemd, new and over the newest releases, and checks that Rond starts and that the data is still there. It runs for every pull request and again before a release is published.
+
 The checksums come from the same place as the package. So whoever can publish a release in the GitHub repository is root on every server that installs it: protect that account and the branches `test` and `main`.
 
 ## Environment
