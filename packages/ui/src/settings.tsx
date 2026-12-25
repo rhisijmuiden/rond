@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { get, put } from "./api";
 import { Alert, Button, LoadFailed, Loading, cx, type Tone } from "./components/ui";
@@ -63,23 +63,34 @@ export function useSettingsForm<T extends object>(url: string, { toPayload = (d)
   };
   const dirty = JSON.stringify(saved) !== JSON.stringify(draft);
   const placeholder: ReactNode = failed ? <LoadFailed onRetry={load} /> : <Loading />;
-  return { draft, change, dirty, busy, result, run, save, payload: () => toPayload(draft!), placeholder };
+  return { saved, draft, change, dirty, busy, result, run, save, payload: () => toPayload(draft!), placeholder };
 }
 
 /** Stays at the bottom of the window, so Save and what came of it are always in sight. */
 export function SaveBar({ form, children }: { form: Pick<ReturnType<typeof useSettingsForm>, "dirty" | "busy" | "result" | "save">; /** Other buttons, e.g. a test. */ children?: ReactNode }) {
   const { t } = useTranslation();
   const { dirty, busy, result, save } = form;
+  const ref = useRef<HTMLDivElement>(null);
+  // The browser scrolls the field with the focus into sight. Without the height of the bar, that field can end up behind it.
+  useEffect(() => {
+    const bar = ref.current!;
+    const page = document.documentElement.style;
+    const observer = new ResizeObserver(() => page.setProperty("--save-bar", `${bar.offsetHeight + 24}px`)); // and the space around it
+    observer.observe(bar);
+    return () => {
+      observer.disconnect();
+      page.removeProperty("--save-bar");
+    };
+  }, []);
   return (
-    <div className="sticky bottom-3 z-10 mt-5 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg border border-line bg-surface p-3 shadow-[0_8px_30px_rgb(14_9_17/0.18)] md:pl-5">
+    <div ref={ref} className="sticky bottom-3 z-10 mt-5 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg border border-line bg-surface p-3 shadow-[0_8px_30px_rgb(14_9_17/0.18)] md:pl-5">
       <div className={cx("min-w-0 flex-1 max-md:basis-full", !dirty && !result && "max-md:hidden")} aria-live="polite">
-        {result ? (
+        {result && (
           <Alert tone={result.tone} className="py-2">
             {result.text}
           </Alert>
-        ) : (
-          <p className="text-small text-muted max-md:px-1">{t(dirty ? "common.unsaved" : "common.allSaved")}</p>
         )}
+        {(dirty || !result) && <p className={cx("text-small text-muted max-md:px-1", result && "mt-1.5")}>{t(dirty ? "common.unsaved" : "common.allSaved")}</p>}
       </div>
       <div className="flex flex-wrap gap-2.5 max-md:w-full max-md:*:flex-1">
         {children}

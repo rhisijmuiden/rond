@@ -2,6 +2,7 @@ import { createWriteStream, statSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { authority } from "../../sso.js";
 import type { BackupTarget, OneDriveConfig, RemoteFile, TargetHooks } from "./types.js";
 
 /**
@@ -11,8 +12,7 @@ import type { BackupTarget, OneDriveConfig, RemoteFile, TargetHooks } from "./ty
  */
 
 export const ONEDRIVE_SCOPES = "Files.ReadWrite offline_access User.Read";
-const loginBase = () => (process.env.ROND_SSO_AUTHORITY ?? "https://login.microsoftonline.com").replace(/\/+$/, "");
-const graphBase = () => (process.env.ROND_GRAPH_URL ?? "https://graph.microsoft.com/v1.0").replace(/\/+$/, "");
+export const graphBase = () => (process.env.ROND_GRAPH_URL ?? "https://graph.microsoft.com/v1.0").replace(/\/+$/, "");
 /** Graph upload sessions want chunks in multiples of 320 KiB; 10 MiB = 32 x 320 KiB. */
 export const CHUNK = 320 * 1024 * 32;
 const SIMPLE_MAX = 4 * 1024 * 1024;
@@ -44,7 +44,7 @@ interface TokenSet {
 }
 
 async function tokenRequest(tenant: string, body: Record<string, string>) {
-  const res = await fetch(`${loginBase()}/${encodeURIComponent(tenant)}/oauth2/v2.0/token`, {
+  const res = await fetch(`${authority()}/${encodeURIComponent(tenant)}/oauth2/v2.0/token`, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(body),
@@ -65,7 +65,7 @@ export interface DeviceCodeStart {
 }
 
 export async function startDeviceCode(tenant: string, clientId: string): Promise<DeviceCodeStart> {
-  const res = await fetch(`${loginBase()}/${encodeURIComponent(tenant)}/oauth2/v2.0/devicecode`, {
+  const res = await fetch(`${authority()}/${encodeURIComponent(tenant)}/oauth2/v2.0/devicecode`, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ client_id: clientId, scope: ONEDRIVE_SCOPES }),

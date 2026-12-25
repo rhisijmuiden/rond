@@ -1,0 +1,9 @@
+{
+  "apps": ["platform"],
+  "changes": [
+    { "kind": "added", "en": "Send mail from a mailbox in Microsoft 365, with the app that everyone signs in with. No mail server and no password needed, and the page Mail shows step by step how to give permission for just that mailbox.", "nl": "Verstuur mail vanuit een mailbox in Microsoft 365, met de app waarmee iedereen inlogt. Zonder mailserver en zonder wachtwoord, en op de pagina Mail staat stap voor stap hoe je toestemming geeft voor alleen die mailbox." },
+    { "kind": "fixed", "en": "The button to copy something also works without https.", "nl": "De knop om iets te kopiëren werkt ook zonder https." },
+    { "kind": "fixed", "en": "After a test, a settings page still says that something is not saved yet.", "nl": "Na een test staat er op een instellingenpagina nog steeds bij dat iets niet is opgeslagen." },
+    { "kind": "fixed", "en": "With the Tab key you no longer end up in a field behind the bar with Save.", "nl": "Met de Tab-toets kom je niet meer in een veld dat achter de balk met Opslaan staat." }
+  ]
+}

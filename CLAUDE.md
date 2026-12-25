@@ -4,7 +4,7 @@ Simple tickets, projects and ideas for a team of volunteers. Not ITSM: no SLA, n
 Monorepo (pnpm workspaces, TypeScript, Node 24, Fastify + node:sqlite, React 19, Tailwind 4, i18next).
 
 - `branding/`: house styles, `branding/active-brand` picks one, imported as `@brand/...`. Colours and fonts only from `tokens.css` (`--brand-*`).
-- `packages/platform` (`@rond/platform`): auth, Microsoft sign-in, roles, SMTP mail, backup/restore, self-update.
+- `packages/platform` (`@rond/platform`): auth, Microsoft sign-in, roles, mail (SMTP or Microsoft 365), backup/restore, self-update.
 - `packages/ui` (`@rond/ui`): React shell, left sidebar, Info dialog, system pages. Apps call `mountPlatformApp`.
 - `apps/rond`: the app itself (server + web). Migrations are append-only.
 - `packaging/`: Debian 13 package `rond` (own Node runtime, user `rond`) and `install.sh`.

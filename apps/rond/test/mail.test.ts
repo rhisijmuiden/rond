@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { serializeRoles, type MailMessage, type Platform } from "@rond/platform";
+import { startGraphMock } from "../../../packages/platform/test/graph-mock.ts";
 import { startTestPlatform } from "../../../packages/platform/test/helpers.ts";
 import { smtpMockConfig, startSmtpMock } from "../../../packages/platform/test/smtp-mock.ts";
 import { Outbox } from "../server/mail/outbox.ts";
@@ -264,7 +265,7 @@ test("what is in it", async () => {
       "--\nYou get this mail because new reports in this category come to you. You can turn that off in Rond. Please answer in Rond: nobody reads replies to this mail.\n",
     ].join("\n\n"),
     html: forFixer.html,
-    headers: { "Auto-Submitted": "auto-generated" },
+    headers: { "Auto-Submitted": "auto-generated", "X-Auto-Response-Suppress": "OOF, AutoReply" },
     id: forFixer.id,
     date: new Date((t.p.ctx.db.prepare("SELECT created_at FROM tickets").get() as { created_at: string }).created_at),
   });
@@ -378,7 +379,7 @@ test("an attempt is written down before the mail goes out", () =>
     add(0);
     await outbox.run();
     assert.deepEqual(during.splice(0), [[{ attempts: 1, next: "2026-01-01T00:01:00.000Z" }]]);
-    add(5);
+    add(8);
     await outbox.run();
     assert.deepEqual([during.splice(0), rows()], [[[]], []], "the last attempt is not made again when Rond stops halfway");
 
@@ -412,7 +413,34 @@ test("mail that is turned off, or another mail server, counts from the next mail
     }
   }));
 
-test("tried again after 1, 5, 15 and 60 minutes and 6 hours, then dropped", () =>
+test("through Microsoft 365: only an address that it refuses is dropped, a permission that is not there yet is waited for", () =>
+  withClock(async ({ p }, outbox, clock) => {
+    const graph = await startGraphMock();
+    try {
+      Object.assign(process.env, { ROND_SSO_AUTHORITY: `${graph.base}/login`, ROND_GRAPH_URL: `${graph.base}/graph/v1.0` });
+      p.sso.saveConfig({ tenantId: "11111111-2222-3333-4444-555555555555", clientId: "app", clientSecret: "secret" });
+      p.mail.saveConfig({ enabled: true, via: "microsoft", mailbox: "support@example.com" });
+      const round = async (status: number, code: string) => {
+        graph.mailSays = [status, { error: { code } }];
+        await outbox.run();
+        return waiting(p);
+      };
+      outbox.add(1, null, null, ["new", ["a", "b", "c"].map((name) => somebody({ p } as TestPlatform, name, ["fixer"]).id)]);
+      assert.equal(await round(403, "ErrorAccessDenied"), 3);
+      graph.mailSays = null;
+      clock.minutes = 1;
+      await outbox.run();
+      assert.deepEqual([graph.mails.map(({ mailbox, raw }) => [mailbox, /^To: (.*)\r$/m.exec(raw)![1]]), waiting(p)], [["c", "a", "b"].map((name) => ["support@example.com", `${name}@example.com`]), 0]);
+      for (const header of [/^Auto-Submitted: auto-generated\r$/m, /^X-Auto-Response-Suppress: OOF, AutoReply\r$/m, /^Message-ID: <[0-9a-f]{32}@example\.com>\r$/m]) assert.match(graph.mails[0]!.raw, header);
+
+      outbox.add(1, null, null, ["new", [somebody({ p } as TestPlatform, "gone", ["fixer"]).id]]);
+      assert.equal(await round(400, "ErrorInvalidRecipients"), 0);
+    } finally {
+      await graph.close();
+    }
+  }));
+
+test("tried again after 1, 5, 15 and 60 minutes and 6, 12, 24 and 24 hours, then dropped", () =>
   withClock(async (bare, outbox, clock) => {
     const { db, log } = bare.p.ctx;
     const [reader, author] = [somebody(bare, "reader", ["fixer"]), somebody(bare, "author", ["fixer"])];
@@ -428,8 +456,8 @@ test("tried again after 1, 5, 15 and 60 minutes and 6 hours, then dropped", () =
       throw new Error("no answer");
     });
     outbox.add(1, note, author.id, ["note", [reader.id, author.id, null, reader.id]]);
-    for (; clock.minutes <= 500; clock.minutes++) await outbox.run();
-    assert.deepEqual(tries, [0, 1, 6, 21, 81, 441]);
+    for (; clock.minutes <= 4100; clock.minutes++) await outbox.run();
+    assert.deepEqual(tries, [0, 1, 6, 21, 81, 441, 1161, 2601, 4041], "almost three days, so it is still there after a weekend");
     assert.equal(copies.size, 1, "mail systems can see that it is the same mail");
     assert.deepEqual([waiting(bare.p), warnings.length], [0, 1]);
 
@@ -449,6 +477,35 @@ test("tried again after 1, 5, 15 and 60 minutes and 6 hours, then dropped", () =
     await outbox.run();
     assert.deepEqual([got, waiting(bare.p)], [[], 0], "turned off: what was waiting is gone");
   }));
+
+test("after a repair everything that waits goes at once: other settings, or a test mail that arrived", async () => {
+  let broken = true;
+  mailServer(t.p, (mail) => {
+    if (broken) throw new Error("no answer");
+    sent.push(mail);
+  });
+  const settings = (url: string) => async () => admin("PUT", url, await ok<object>(admin("GET", url)));
+  const testMail = () => admin("POST", "/api/settings/mail/test", { to: "boss@example.com" });
+  /** What waits, after everything that was due had its turn. */
+  const left = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return t.p.ctx.db.prepare("SELECT attempts, next_at AS next FROM mail_outbox").all().map((r) => ({ ...r }));
+  };
+  for (const repair of [settings("/api/settings/mail"), settings("/api/settings/sso"), testMail]) {
+    [broken, sent] = [true, []];
+    await report(jan);
+    await left();
+    t.p.ctx.db.prepare("UPDATE mail_outbox SET attempts = 8, next_at = '2999-01-01T00:00:00.000Z'").run();
+    assert.equal((await ok<{ ok: boolean }>(testMail())).ok, false);
+    assert.deepEqual(await left(), Array(2).fill({ attempts: 8, next: "2999-01-01T00:00:00.000Z" }), "a test mail that was refused is no repair");
+    await ok(settings("/api/settings/mail")());
+    assert.deepEqual((await left()).map((r) => r.attempts), [1, 1], "it still does not work, but that was not the last attempt");
+    broken = false;
+    await ok(repair());
+    for (let i = 0; i < 100 && waiting(); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.deepEqual(sent.map((m) => m.to).filter((to) => to !== "boss@example.com"), ["fixer@example.com", "helper@example.com"]);
+  }
+});
 
 test("stopping waits for the mail that is on its way, and starts no other", async () => {
   let go = () => {};
@@ -482,7 +539,7 @@ test("mail that was waiting when Rond stopped goes out after the start, unless t
     for (let i = 0; i < 200 && waiting(); i++) await new Promise((resolve) => setTimeout(resolve, 10));
     assert.deepEqual([smtp.mails.map((m) => m.to), smtp.connections], [[["fixer@example.com"], ["helper@example.com"]], 1]);
     const { raw } = smtp.mails[0]!;
-    for (const part of [/^Auto-Submitted: auto-generated\r$/m, /^Subject: \[#1\] No sound\r$/m, /^From: Rond <rond@example\.com>\r$/m, /^Content-Type: multipart\/alternative/m, /^Content-Type: text\/plain/m, /^Content-Type: text\/html/m]) assert.match(raw, part);
+    for (const part of [/^Auto-Submitted: auto-generated\r$/m, /^X-Auto-Response-Suppress: OOF, AutoReply\r$/m, /^Subject: \[#1\] No sound\r$/m, /^From: Rond <rond@example\.com>\r$/m, /^Content-Type: multipart\/alternative/m, /^Content-Type: text\/plain/m, /^Content-Type: text\/html/m]) assert.match(raw, part);
   } finally {
     await smtp.close();
   }

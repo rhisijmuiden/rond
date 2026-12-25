@@ -3,8 +3,8 @@ import type { FastifyInstance } from "fastify";
 import { mailAddress } from "../people.js";
 import { renderMail, type MailKind } from "./render.js";
 
-/** Minutes from one attempt to the next. After the last one the mail is dropped. */
-const RETRY_AFTER = [1, 5, 15, 60, 6 * 60];
+/** Minutes from one attempt to the next. After the last one the mail is dropped: almost three days, so a weekend is not too long. */
+const RETRY_AFTER = [1, 5, 15, 60, 6 * 60, 12 * 60, 24 * 60, 24 * 60];
 /** After an old backup was put back, or when Rond was off for days: nobody needs that mail any more. */
 const TOO_LATE_MINUTES = 3 * 24 * 60;
 const CHECK_EVERY_MS = 30_000;
@@ -59,6 +59,12 @@ export class Outbox {
 
   private wake() {
     if (!this.sending) this.run().catch((err) => this.platform.ctx.log.error({ err }, "sending mail failed"));
+  }
+
+  /** After a repair. The next attempt can be a day away, so what waits starts again. */
+  private retry() {
+    this.db.prepare("UPDATE mail_outbox SET attempts = 0, next_at = ?").run(this.time());
+    this.wake();
   }
 
   /** Sends everything that is due. While that is going on already, it waits for the same. */
@@ -118,7 +124,9 @@ export class Outbox {
     else this.drop(row);
     try {
       const mail = renderMail(this.db, row.kind, { userId: row.user_id, ticketId: row.ticket_id, messageId: row.message_id }, this.platform.publicUrl());
-      if (mail) await send({ ...mail, id: row.uid, headers: { "Auto-Submitted": "auto-generated" } });
+      // No holiday reply, please. The second one is for Exchange, and the only one that is left after Microsoft Graph. Not
+      // `All`: then nobody hears that a mail did not arrive either.
+      if (mail) await send({ ...mail, id: row.uid, headers: { "Auto-Submitted": "auto-generated", "X-Auto-Response-Suppress": "OOF, AutoReply" } });
     } catch (err) {
       const failure = mailFailure(err);
       const about = { err, kind: row.kind, ticket: row.ticket_id, user: row.user_id };
@@ -135,6 +143,7 @@ export class Outbox {
 
   start(server: FastifyInstance) {
     this.wake(); // what was still waiting when Rond stopped
+    this.platform.mail.onRepaired = () => this.retry();
     const timer = setInterval(() => this.wake(), CHECK_EVERY_MS).unref();
     // Stopping: no next mail, also while a request is still busy. The one that is on its way may finish, or it goes out twice.
     server.addHook("preClose", async () => {

@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, ChevronDown, CircleAlert, Info, Loader2 } from "lucide-react";
+import { AlertTriangle, Check, CheckCircle2, ChevronDown, CircleAlert, Copy, Info, Loader2 } from "lucide-react";
 import { useEffect, useId, useState, type ButtonHTMLAttributes, type ComponentProps, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useSession } from "../session";
@@ -214,10 +214,10 @@ export function Switch({ checked, onChange, label, description, disabled }: { ch
 }
 
 /** A tick box as a row of its own, large enough for a thumb. */
-export function Tick({ checked, onChange, label, description, icon }: { checked: boolean; onChange: (v: boolean) => void; label: ReactNode; description?: ReactNode; /** Shown before the label. */ icon?: ReactNode }) {
+export function Tick({ checked, onChange, label, description, icon, group }: { checked: boolean; onChange: (v: boolean) => void; label: ReactNode; description?: ReactNode; /** Shown before the label. */ icon?: ReactNode; /** One out of a few: the name that they share. */ group?: string }) {
   return (
     <label className={cx("flex cursor-pointer items-start gap-3 rounded-md border px-3.5 py-3 transition-colors", checked ? "border-brand bg-brand-soft" : "border-line hover:border-brand-light")}>
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 size-[18px] shrink-0 accent-brand" />
+      <input type={group ? "radio" : "checkbox"} name={group} checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 size-[18px] shrink-0 accent-brand" />
       {icon}
       <span className="min-w-0 [overflow-wrap:anywhere]">
         <span className="block font-semibold">{label}</span>
@@ -285,3 +285,35 @@ export function LoadFailed({ onRetry }: { onRetry: () => void }) {
 }
 
 export const Mono = ({ children, className }: { children: ReactNode; className?: string }) => <span className={cx("font-mono text-xs", className)}>{children}</span>;
+
+/** Something to use elsewhere, such as commands: one on each line, with an indent where a long one goes on. */
+export function CopyValue({ value, label }: { value: string; label: string }) {
+  const { t } = useTranslation();
+  const [done, setDone] = useState(false);
+  const copy = async (text: Element) => {
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch {
+      // Without https there is no clipboard, but a browser still does what Ctrl+C does. If not, the text is selected for that.
+      getSelection()!.selectAllChildren(text);
+      if (!document.execCommand("copy")) return;
+    }
+    setDone(true);
+    setTimeout(() => setDone(false), 1500);
+  };
+  return (
+    <div className="flex items-start gap-2 rounded-md bg-surface-2 py-0.5 pr-0.5 pl-3">
+      <Mono className="min-w-0 flex-1 space-y-1 self-center py-2.5 [overflow-wrap:anywhere]">
+        {value.split("\n").map((line) => (
+          <span key={line} className="block pl-4 -indent-4 *:inline-block *:indent-0">
+            {/* Word by word, or a line also ends after the hyphen of "-Name". */}
+            {line.split(" ").flatMap((word, i) => [" ", <span key={i}>{word}</span>])}
+          </span>
+        ))}
+      </Mono>
+      <IconButton label={done ? t("common.copied") : `${t("common.copy")}: ${label}`} onClick={(e) => void copy(e.currentTarget.previousElementSibling!)}>
+        {done ? <Check className="size-4 text-ok" aria-hidden /> : <Copy className="size-4" aria-hidden />}
+      </IconButton>
+    </div>
+  );
+}

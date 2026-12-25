@@ -1,9 +1,9 @@
-import { Check, Copy, PlugZap } from "lucide-react";
-import { useState } from "react";
+import { PlugZap } from "lucide-react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { post } from "../api";
+import { get, post } from "../api";
 import { Ring } from "../components/Ring";
-import { Alert, Button, Field, IconButton, Input, ListInput, Mono, PageHeader, SettingsCard, Switch } from "../components/ui";
+import { Alert, Button, CopyValue, Field, Input, ListInput, PageHeader, SettingsCard, Switch } from "../components/ui";
 import { useSession } from "../session";
 import { SaveBar, useSettingsForm } from "../settings";
 
@@ -21,33 +21,16 @@ interface SsoConfig {
 
 const toPayload = ({ redirectUri: _r, callbackPath: _c, ...config }: SsoConfig) => config;
 
-function CopyValue({ value, label }: { value: string; label: string }) {
-  const { t } = useTranslation();
-  const [done, setDone] = useState(false);
-  return (
-    <div className="flex items-center gap-2 rounded-md bg-surface-2 py-0.5 pr-0.5 pl-3">
-      <Mono className="min-w-0 flex-1 break-all">{value}</Mono>
-      <IconButton
-        label={done ? t("common.copied") : `${t("common.copy")}: ${label}`}
-        onClick={() =>
-          void navigator.clipboard?.writeText(value).then(() => {
-            setDone(true);
-            setTimeout(() => setDone(false), 1500);
-          })
-        }
-      >
-        {done ? <Check className="size-4 text-ok" aria-hidden /> : <Copy className="size-4" aria-hidden />}
-      </IconButton>
-    </div>
-  );
-}
-
 export function SsoPage() {
   const { t } = useTranslation();
   const { refresh } = useSession();
   // The People page and the start page follow this setting.
   const form = useSettingsForm<SsoConfig>("/api/settings/sso", { toPayload, onSaved: refresh });
   const { draft: cfg, change, busy, run, payload } = form;
+  const [alsoMail, setAlsoMail] = useState(false);
+  useEffect(() => {
+    get<{ via: string }>("/api/settings/mail").then((mail) => setAlsoMail(mail.via === "microsoft"), () => undefined);
+  }, []);
 
   if (!cfg)
     return (
@@ -96,7 +79,7 @@ export function SsoPage() {
             <Field label={t("sso.tenantId")}>
               {(f) => <Input {...f} className="font-mono pointer-fine:text-small!" spellCheck={false} value={cfg.tenantId} onChange={(e) => change({ tenantId: e.target.value })} placeholder="00000000-0000-0000-0000-000000000000" />}
             </Field>
-            <Field label={t("sso.clientId")}>
+            <Field label={t("sso.clientId")} hint={alsoMail && t("sso.alsoMail")}>
               {(f) => <Input {...f} className="font-mono pointer-fine:text-small!" spellCheck={false} value={cfg.clientId} onChange={(e) => change({ clientId: e.target.value })} placeholder="00000000-0000-0000-0000-000000000000" />}
             </Field>
             <Field label={t("sso.clientSecret")} hint={t("sso.clientSecretHint")}>
