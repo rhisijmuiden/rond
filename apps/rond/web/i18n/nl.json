@@ -88,7 +88,7 @@
       "sso": { "name": "Inloggen met Microsoft", "text": "Zodat iedereen erin kan met het eigen account." },
       "people": { "name": "Wie mag wat", "text": "Geef minstens één collega een rol." },
       "categories": { "name": "Categorieën", "text": "Zet erbij wie er verstand van heeft." },
-      "mail": { "name": "Mailserver", "text": "Zodat Rond berichten kan versturen." },
+      "mail": { "name": "Mail", "text": "Zodat Rond berichten kan versturen." },
       "backup": { "name": "Back-up", "text": "Elke nacht een kopie, bijvoorbeeld op je NAS." }
     }
   },

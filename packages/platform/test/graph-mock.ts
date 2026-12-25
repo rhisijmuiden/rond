@@ -1,9 +1,13 @@
 /**
  * Tiny stand-in for Microsoft login + Graph OneDrive, enough for the backup target:
  * device code + refresh token (rotating), folders, simple upload, upload sessions, download via redirect, list, delete.
+ * And for mail: an app that signs in as itself (client credentials), and sendMail.
  */
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+
+/** The status and what is in it: text, or anything else as JSON. Without a status there is no answer at all. */
+type Answer = [status?: number, body?: unknown];
 
 export interface GraphMock {
   base: string;
@@ -20,6 +24,20 @@ export interface GraphMock {
   busyChunks: number;
   /** Fault injection: cut the next N downloads short. */
   truncateDownloads: number;
+  /** Tenant, client id and secret, every time that an app signed in as itself. */
+  signIns: string[][];
+  /** What the login says to an app instead of giving a token. */
+  loginSays: Answer | null;
+  /** What is in the token of an app, such as its permissions. Null: nobody can read it. */
+  claims: object | null;
+  /** Access tokens that are still accepted. */
+  validAccess: Set<string>;
+  /** What Graph says to any other token. */
+  oldTokenSays: Answer;
+  /** The mails that an app sent. */
+  mails: { mailbox: string; type?: string; raw: string }[];
+  /** What sendMail says instead of taking the mail. */
+  mailSays: Answer | null;
   close(): Promise<void>;
 }
 
@@ -33,9 +51,8 @@ const body = (req: IncomingMessage) =>
 export async function startGraphMock(): Promise<GraphMock> {
   let devicePolls = 0;
   let tokenN = 0;
-  const access = new Set<string>();
   const sessions = new Map<string, { path: string; parts: Buffer[]; size: number }>();
-  const state = {
+  const state: Omit<GraphMock, "base" | "close"> = {
     files: new Map<string, Buffer>(),
     folders: new Set<string>([""]),
     refreshes: 0,
@@ -44,12 +61,19 @@ export async function startGraphMock(): Promise<GraphMock> {
     dropChunks: 0,
     busyChunks: 0,
     truncateDownloads: 0,
+    signIns: [],
+    loginSays: null,
+    claims: {},
+    validAccess: new Set<string>(),
+    oldTokenSays: [401, { error: { code: "InvalidAuthenticationToken", message: "Access token is empty." } }],
+    mails: [],
+    mailSays: null,
   };
   const issue = () => {
     tokenN++;
     const at = `at-${tokenN}`;
     const rt = `rt-${tokenN}`;
-    access.add(at);
+    state.validAccess.add(at);
     state.validRefresh.add(rt);
     return { access_token: at, refresh_token: rt, expires_in: 3600, token_type: "Bearer" };
   };
@@ -60,6 +84,7 @@ export async function startGraphMock(): Promise<GraphMock> {
       res.writeHead(status, { ...(json !== undefined ? { "content-type": "application/json" } : {}), ...headers });
       res.end(json !== undefined ? JSON.stringify(json) : undefined);
     };
+    const say = ([status, content]: Answer) => void (status && (typeof content === "string" ? res.writeHead(status).end(content) : send(status, content)));
     const raw = await body(req);
 
     // ---- login ----
@@ -78,6 +103,14 @@ export async function startGraphMock(): Promise<GraphMock> {
         state.validRefresh.delete(rt); // strict rotation: an old token never works twice
         state.refreshes++;
         return send(200, issue());
+      }
+      if (f.get("grant_type") === "client_credentials" && f.get("scope") === "https://graph.microsoft.com/.default") {
+        state.signIns.push([url.pathname.split("/")[2]!, f.get("client_id")!, f.get("client_secret")!]);
+        if (state.loginSays) return say(state.loginSays);
+        const part = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
+        const token = `${state.claims ? `${part({ typ: "JWT" })}.${part(state.claims)}` : "opaque"}.signature-${++tokenN}`;
+        state.validAccess.add(token);
+        return send(200, { token_type: "Bearer", expires_in: 3600, access_token: token });
       }
       return send(400, { error: "unsupported_grant_type" });
     }
@@ -124,8 +157,14 @@ export async function startGraphMock(): Promise<GraphMock> {
 
     // ---- Graph ----
     const tok = String(req.headers.authorization ?? "").replace(/^Bearer /, "");
-    if (!access.has(tok)) return send(401, { error: { code: "InvalidAuthenticationToken", message: "Access token is empty." } });
+    if (!state.validAccess.has(tok)) return say(state.oldTokenSays);
     const g = url.pathname.replace(/^\/graph\/v1\.0/, "");
+    const mailbox = req.method === "POST" && /^\/users\/([^/]+)\/sendMail$/.exec(g)?.[1];
+    if (mailbox) {
+      if (state.mailSays) return say(state.mailSays);
+      state.mails.push({ mailbox: decodeURIComponent(mailbox), type: req.headers["content-type"], raw: Buffer.from(raw.toString(), "base64").toString() });
+      return send(202);
+    }
     if (g === "/me") return send(200, { mail: "backup@example.com", userPrincipalName: "backup@example.com", displayName: "Backup" });
     if (g === "/me/drive") return send(200, { driveType: "business", owner: { user: { displayName: "Backup" } }, quota: { remaining: 512 * 1024 ** 3 } });
 
@@ -195,7 +234,11 @@ export async function startGraphMock(): Promise<GraphMock> {
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const mock: GraphMock = Object.assign(state, {
     base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
-    close: () => new Promise<void>((r) => server.close(() => r())),
+    close: () =>
+      new Promise<void>((r) => {
+        server.close(() => r());
+        server.closeAllConnections(); // who still waits for an answer
+      }),
   });
   return mock;
 }

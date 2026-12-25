@@ -13,6 +13,7 @@ import { SecretBox } from "./crypto.js";
 import { Settings, migrate, openDb } from "./db.js";
 import { registerSecurityHeaders } from "./headers.js";
 import { ensureFirstAdmin } from "./initial-password.js";
+import { GraphMail } from "./mail-graph.js";
 import { MailService, registerMail } from "./mail.js";
 import { hasRole } from "./roles.js";
 import { SsoService } from "./sso.js";
@@ -95,8 +96,9 @@ export async function createPlatform(opts: PlatformOptions): Promise<Platform> {
   const peopleChanged: (() => void)[] = [];
   registerUsers(server, ctx, sso, () => peopleChanged.forEach((callback) => callback()));
 
-  const mail = new MailService(ctx);
+  const mail = new MailService(ctx, new GraphMail(sso));
   registerMail(server, ctx, mail);
+  sso.setHooks({ onSave: () => mail.onRepaired?.() }); // mail can go through the same app
 
   const backup = new BackupEngine(ctx, () => opts.backupSources?.(ctx) ?? {});
   const scheduler = new BackupScheduler(ctx, backup, mail);

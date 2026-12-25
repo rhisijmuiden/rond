@@ -88,6 +88,8 @@
     font-family: var(--brand-font-display);
     font-weight: 700;
   }
+  /* Room for the save bar (settings.tsx) while the focus is in the page. Not while it is in the menu: that stands still. */
+  html:has(main :focus) { scroll-padding-bottom: var(--save-bar, 0px); }
   button, [role="switch"], select, summary { cursor: pointer; }
   button:disabled, button[aria-busy="true"], select:disabled { cursor: not-allowed; }
   :focus-visible {

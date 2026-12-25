@@ -20,7 +20,7 @@ export const SSO_CALLBACK_PATH = "/api/auth/sso/callback";
 export const SSO_PUBLIC_PATHS = ["/api/auth/sso/login", SSO_CALLBACK_PATH];
 
 /** Base URL of the Microsoft identity platform (overridable for tests or sovereign clouds). */
-const authority = () => (process.env.ROND_SSO_AUTHORITY ?? "https://login.microsoftonline.com").replace(/\/+$/, "");
+export const authority = () => (process.env.ROND_SSO_AUTHORITY ?? "https://login.microsoftonline.com").replace(/\/+$/, "");
 
 /** Lower case, without the "@" people tend to type in front of a domain. */
 const domain = z
@@ -92,6 +92,8 @@ export interface SsoClaims {
 export interface SsoHooks {
   scopes?: () => string[];
   onSignIn?: (userId: number, tokens: { access_token?: string; refresh_token?: string; expires_in?: number; scope?: string }, claims: SsoClaims) => void | Promise<void>;
+  /** Somebody saved the settings. */
+  onSave?: () => void;
 }
 
 const isGuest = (c: SsoClaims) =>
@@ -342,6 +344,7 @@ export function registerSso(app: FastifyInstance, ctx: PlatformContext, sso: Sso
   }));
   app.put("/api/settings/sso", async (req) => {
     sso.saveConfig(req.body);
+    sso.hooks.onSave?.();
     return { ...sso.getPublicConfig(), redirectUri: sso.redirectUri(req), callbackPath: SSO_CALLBACK_PATH };
   });
   app.post("/api/settings/sso/test", async (req) => {

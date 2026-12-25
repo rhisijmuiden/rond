@@ -1,16 +1,21 @@
 import type { FastifyInstance } from "fastify";
+import type { Mail } from "nodemailer";
 import type SMTPPool from "nodemailer/lib/smtp-pool/index.js";
 import * as z from "zod";
 import type { PlatformContext } from "./context.js";
 import { HttpError } from "./context.js";
+import type { GraphMail } from "./mail-graph.js";
 
 const KEY = "mail";
 const MASK = "********";
 /** One mail gets this long, however busy the mail server keeps the connection; the text of `mail_timeout` names it. In the background it can be longer: see `open`. */
 const SEND_TIMEOUT_MS = 30_000;
 
-export const mailConfigSchema = z.object({
+const fields = z.object({
   enabled: z.boolean().default(false),
+  /** microsoft: from `mailbox` in Microsoft 365. Server, sign-in, `fromAddress` and DKIM are not used then, but they stay for who goes back. */
+  via: z.enum(["smtp", "microsoft"]).default("smtp"),
+  mailbox: z.string().trim().default(""),
   host: z.string().trim().default(""),
   port: z.number().int().min(1).max(65535).default(587),
   /** starttls: plain connect then upgrade (587). tls: implicit TLS (465). none: no encryption (lab only). */
@@ -37,6 +42,7 @@ export const mailConfigSchema = z.object({
   /** Recipients for system alerts (backup failures, node offline, updates). */
   alertRecipients: z.array(z.email()).default([]),
 });
+export const mailConfigSchema = fields.refine((cfg) => cfg.via === "smtp" || z.email().safeParse(cfg.mailbox).success, { path: ["mailbox"], message: "mail_needs_mailbox" });
 export type MailConfig = z.infer<typeof mailConfigSchema>;
 
 export interface MailMessage {
@@ -66,7 +72,7 @@ export function mailFailure(err: unknown): "address" | "mail" | "server" {
 }
 
 /** What `fetch` ran into. On its own it only says "fetch failed", and without a connection the cause can be a code only. */
-const reason = ({ message, cause }: Error) => (cause as Error | undefined)?.message || (cause as { code?: string } | undefined)?.code || message;
+export const reason = ({ message, cause }: Error) => (cause as Error | undefined)?.message || (cause as { code?: string } | undefined)?.code || message;
 
 const SECRET_FIELDS = [
   ["auth", "password"],
@@ -76,11 +82,13 @@ const SECRET_FIELDS = [
 ] as const;
 
 export class MailService {
+  /** For who has mail waiting: it may work now. Somebody saved other settings, here or for Microsoft, or a test mail arrived. */
+  onRepaired?: () => void;
   /** Goes up with every save, so an open connection knows when it is outdated. */
   private saves = 0;
   /** The access token of the last sign-in with OAuth 2.0. One is good for about an hour. */
   private access: { signIn: string; token: string; expires: number } | null = null;
-  constructor(private ctx: PlatformContext) {}
+  constructor(private ctx: PlatformContext, readonly graph: GraphMail) {}
 
   get isEnabled() {
     return this.ctx.settings.get<{ enabled?: boolean }>(KEY, {}).enabled === true;
@@ -114,7 +122,9 @@ export class MailService {
     this.saves++;
   }
 
-  private async transport(cfg: MailConfig, timeoutMs = SEND_TIMEOUT_MS) {
+  private async transport(cfg: MailConfig, timeoutMs = SEND_TIMEOUT_MS): Promise<Mail> {
+    const { default: nodemailer } = await import("nodemailer"); // only when it is used: large
+    if (cfg.via === "microsoft") return nodemailer.createTransport(this.graph.transport(cfg.mailbox));
     if (!cfg.host) throw new HttpError(400, "mail_not_configured");
     const opts: SMTPPool.Options = {
       pool: true,
@@ -145,7 +155,6 @@ export class MailService {
     if (cfg.dkim.enabled && cfg.dkim.privateKey) {
       opts.dkim = { domainName: cfg.dkim.domain, keySelector: cfg.dkim.selector, privateKey: cfg.dkim.privateKey };
     }
-    const { default: nodemailer } = await import("nodemailer"); // only when it is used: large
     return nodemailer.createTransport(opts);
   }
 
@@ -199,7 +208,7 @@ export class MailService {
     const { saves } = this;
     const isOutdated = () => this.saves !== saves;
     const t = await this.transport(cfg, timeoutMs);
-    const from = { name: cfg.fromName, address: cfg.fromAddress || cfg.auth.username };
+    const from = { name: cfg.fromName, address: cfg.via === "microsoft" ? cfg.mailbox : cfg.fromAddress || cfg.auth.username };
     return {
       get outdated() {
         return isOutdated();
@@ -255,8 +264,10 @@ export function registerMail(app: FastifyInstance, ctx: PlatformContext, mail: M
   app.get("/api/settings/mail", async () => mail.getPublicConfig());
   app.put("/api/settings/mail", async (req) => {
     mail.saveConfig(req.body);
+    mail.onRepaired?.();
     return mail.getPublicConfig();
   });
+  app.get("/api/settings/mail/microsoft", () => mail.graph.app());
   app.post("/api/settings/mail/verify", async (req) => {
     const { config } = (req.body ?? {}) as { config?: unknown };
     const cfg = config ? mail.merge(config) : mail.getConfig();
@@ -279,8 +290,10 @@ export function registerMail(app: FastifyInstance, ctx: PlatformContext, mail: M
         },
         { ...cfg, enabled: true },
       );
+      mail.onRepaired?.();
       return { ok: true, messageId: info.messageId, response: info.response };
     } catch (err) {
+      ctx.log.info({ err }, "test mail not sent"); // with what is behind a code
       const { code, message } = err as Error & { code?: string };
       return { ok: false, error: code === "EABORT" ? "mail_timeout" : message }; // SEND_TIMEOUT_MS was not enough
     }

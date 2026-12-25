@@ -16,7 +16,7 @@ type Done = Record<(typeof STEPS)[number]["key"], boolean>;
 async function whatIsDone(myId: number): Promise<Done> {
   const [sso, mail, schedule, people, { categories }] = await Promise.all([
     get<{ enabled: boolean }>("/api/settings/sso"),
-    get<{ enabled: boolean; host: string }>("/api/settings/mail"),
+    get<{ enabled: boolean; via: "smtp" | "microsoft"; host: string }>("/api/settings/mail"),
     get<{ enabled: boolean; targetIds: number[] }>("/api/backup/schedule"),
     get<{ users: { id: number; roles: string[] }[] }>("/api/users"),
     get<CategoriesAdmin>("/api/settings/categories"),
@@ -25,7 +25,7 @@ async function whatIsDone(myId: number): Promise<Done> {
     sso: sso.enabled,
     people: people.users.some((u) => u.id !== myId && u.roles.length > 0),
     categories: categories.some((c) => !c.archived && c.fixerIds.length > 0),
-    mail: mail.enabled && !!mail.host,
+    mail: mail.enabled && (mail.via === "microsoft" || !!mail.host),
     backup: schedule.enabled && schedule.targetIds.length > 0,
   };
 }

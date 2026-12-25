@@ -88,7 +88,7 @@
       "sso": { "name": "Microsoft sign-in", "text": "So everyone gets in with their own account." },
       "people": { "name": "Who can do what", "text": "Give at least one colleague a role." },
       "categories": { "name": "Categories", "text": "Add who knows about them." },
-      "mail": { "name": "Mail server", "text": "So Rond can send messages." },
+      "mail": { "name": "Mail", "text": "So Rond can send messages." },
       "backup": { "name": "Backup", "text": "A copy every night, for example on your NAS." }
     }
   },
