@@ -59,7 +59,7 @@ export function useListOf() {
 }
 
 /** A few faces that overlap a little. Decorative: say who they are in text as well. */
-export function Faces({ people, max = 4, className = "size-8 text-[11px]" }: { people: Person[]; max?: number; className?: string }) {
+export function Faces({ people, max = 4, className = "size-8 text-[0.6875rem]" }: { people: Person[]; max?: number; className?: string }) {
   return (
     <span className="flex shrink-0 -space-x-0.5" aria-hidden>
       {people.slice(0, max).map((p) => (

@@ -27,7 +27,7 @@ export function UpdatePanel({ updater }: { updater: ReturnType<typeof useUpdater
             </Pill>
           ))}
         </div>
-        <p className="mt-2 text-[13px] text-muted">{t(`updates.channelHints.${settings.channel}`)}</p>
+        <p className="mt-2 text-small text-muted">{t(`updates.channelHints.${settings.channel}`)}</p>
       </div>
 
       {busy === "install" ? (
@@ -39,8 +39,8 @@ export function UpdatePanel({ updater }: { updater: ReturnType<typeof useUpdater
           {!error && lastCheck && (
             <Alert tone={available ? "brand" : "ok"}>
               <p className="font-semibold">{available ? t(lastCheck.isDowngrade ? "updates.downgrade" : "updates.available", { version: lastCheck.latest }) : t("updates.upToDate")}</p>
-              <p className="text-[13px]">{t("updates.checkedAt", { time: formatDateTime(lastCheck.checkedAt, i18n.language) })}</p>
-              {available && !lastCheck.canApply && <p className="mt-1 text-[13px]">{t("updates.developmentBuild")}</p>}
+              <p className="text-small">{t("updates.checkedAt", { time: formatDateTime(lastCheck.checkedAt, i18n.language) })}</p>
+              {available && !lastCheck.canApply && <p className="mt-1 text-small">{t("updates.developmentBuild")}</p>}
             </Alert>
           )}
         </>

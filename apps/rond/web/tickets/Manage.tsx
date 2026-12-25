@@ -130,7 +130,7 @@ export function Manage({ ticket }: { ticket: Ticket }) {
             ))}
           </div>
           {mayAsk && (
-            <p id={waitingHint} className="mt-2 text-[13px] text-muted">
+            <p id={waitingHint} className="mt-2 text-small text-muted">
               {t("ticket.waitingHint")}
             </p>
           )}

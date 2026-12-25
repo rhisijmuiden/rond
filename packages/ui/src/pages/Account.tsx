@@ -118,11 +118,11 @@ export function AccountPage() {
           ) : (
             <dl className="grid gap-5 md:grid-cols-2">
               <div>
-                <dt className="text-[13px] text-muted">{t("account.name")}</dt>
+                <dt className="text-small text-muted">{t("account.name")}</dt>
                 <dd className="font-semibold break-words">{user.displayName ?? user.username}</dd>
               </div>
               <div>
-                <dt className="text-[13px] text-muted">{t("account.email")}</dt>
+                <dt className="text-small text-muted">{t("account.email")}</dt>
                 <dd className="font-semibold break-words">{user.email ?? user.username}</dd>
               </div>
             </dl>

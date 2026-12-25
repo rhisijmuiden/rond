@@ -17,7 +17,8 @@ const VARIANTS: Record<Variant, string> = {
 export const buttonClass = (variant: Variant = "primary", size: "sm" | "md" = "md") =>
   cx(
     "inline-flex items-center justify-center gap-2 rounded-md font-semibold whitespace-nowrap transition-colors disabled:opacity-50 aria-busy:opacity-50",
-    size === "sm" ? "min-h-10 px-3.5 text-[13px]" : "min-h-11 px-4.5",
+    "max-[19rem]:max-w-full max-[19rem]:whitespace-normal", // a phone with very large letters
+    size === "sm" ? "min-h-10 px-3.5 text-small" : "min-h-11 px-4.5",
     VARIANTS[variant],
   );
 
@@ -43,7 +44,7 @@ export function IconButton({ label, className, children, ...rest }: ButtonHTMLAt
 /** One choice out of a few, side by side. Dark on the aubergine menu, neutral on a page. */
 export function Segmented<T extends string>({ label, value, options, onChange, className }: { label: string; value: T; options: { value: T; label: string; /** Read aloud after a short label such as "NL". */ title?: string }[]; onChange: (v: T) => void; className?: string }) {
   return (
-    <div role="group" aria-label={label} className={cx("grid auto-cols-fr grid-flow-col gap-[3px] rounded-[9px] bg-white/8 p-[3px]", className)}>
+    <div role="group" aria-label={label} className={cx("grid auto-cols-[minmax(max-content,1fr)] grid-flow-col gap-[3px] rounded-[9px] bg-white/8 p-[3px]", className)}>
       {options.map((o) => (
         <button
           key={o.value}
@@ -51,7 +52,7 @@ export function Segmented<T extends string>({ label, value, options, onChange, c
           aria-pressed={o.value === value}
           aria-label={o.title && `${o.label}, ${o.title}`}
           onClick={() => onChange(o.value)}
-          className={cx("min-h-9 rounded-[7px] px-1 text-[13px] font-semibold transition-colors", o.value === value ? "bg-white text-ink" : "text-sidebar-fg hover:bg-white/8 hover:text-white")}
+          className={cx("min-h-9 rounded-[7px] px-1 text-small font-semibold transition-colors", o.value === value ? "bg-white text-ink" : "text-sidebar-fg hover:bg-white/8 hover:text-white")}
         >
           {o.label}
         </button>
@@ -67,7 +68,7 @@ export function Pill({ on, className, ...rest }: ButtonHTMLAttributes<HTMLButton
       type="button"
       {...rest}
       aria-pressed={on}
-      className={cx("min-h-10 rounded-md border px-3.5 py-1.5 text-left text-[13px] font-semibold [overflow-wrap:anywhere] transition-colors", on ? "border-ink bg-ink text-white dark:border-fg dark:bg-fg dark:text-ink" : "border-line bg-surface hover:border-brand-light", className)}
+      className={cx("min-h-10 rounded-md border px-3.5 py-1.5 text-left text-small font-semibold [overflow-wrap:anywhere] transition-colors", on ? "border-ink bg-ink text-white dark:border-fg dark:bg-fg dark:text-ink" : "border-line bg-surface hover:border-brand-light", className)}
     />
   );
 }
@@ -79,7 +80,7 @@ export function CardTitle({ title, description, actions }: { title: ReactNode; d
     <header className="flex items-start justify-between gap-x-5 gap-y-3 max-md:flex-col">
       <div className="min-w-0 md:flex-1">
         <h2 className="text-lg leading-snug tracking-tight">{title}</h2>
-        {description && <p className="mt-1 max-w-prose text-[13px] text-muted">{description}</p>}
+        {description && <p className="mt-1 max-w-prose text-small text-muted">{description}</p>}
       </div>
       {actions}
     </header>
@@ -94,7 +95,7 @@ export function SettingsCard({ title, description, icon, children }: { title: Re
         {icon}
         <div className="min-w-0">
           <h2 className="text-lg leading-snug tracking-tight">{title}</h2>
-          {description && <p className="mt-1 max-w-prose text-[13px] text-muted">{description}</p>}
+          {description && <p className="mt-1 max-w-prose text-small text-muted">{description}</p>}
         </div>
       </div>
       <div className="min-w-0">{children}</div>
@@ -113,7 +114,7 @@ export function PageHeader({ title, description, actions }: { title: string; des
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-5">
       <div className="max-w-[720px] min-w-0 [overflow-wrap:anywhere]">
-        <h1 className="text-[27px] leading-[1.15] tracking-[-0.02em] text-balance md:text-[34px]">{title}</h1>
+        <h1 className="text-[1.6875rem] leading-[1.15] tracking-[-0.02em] text-balance md:text-[2.125rem]">{title}</h1>
         {description && <p className="mt-1.5 text-muted">{description}</p>}
       </div>
       {actions}
@@ -139,7 +140,7 @@ export function Field({ label, hint, error, optional, children, className }: { l
       </label>
       {children({ id, "aria-describedby": below ? `${id}-hint` : undefined, "aria-invalid": error ? true : undefined })}
       {below && (
-        <p id={`${id}-hint`} className={cx("text-[13px]", error ? "font-semibold text-bad" : "text-muted")}>
+        <p id={`${id}-hint`} className={cx("text-small", error ? "font-semibold text-bad" : "text-muted")}>
           {below}
         </p>
       )}
@@ -196,14 +197,14 @@ export function Switch({ checked, onChange, label, description, disabled }: { ch
         onClick={() => onChange(!checked)}
         className={cx("relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50", checked ? "bg-brand" : "bg-control")}
       >
-        <span className={cx("absolute top-[3px] left-[3px] size-[18px] rounded-full bg-white transition-transform", checked && "translate-x-5")} />
+        <span className={cx("absolute top-0.75 left-0.75 size-4.5 rounded-full bg-white transition-transform", checked && "translate-x-5")} />
       </button>
       <div className="min-w-0">
         <label htmlFor={id} className={cx("block leading-6 font-semibold", !disabled && "cursor-pointer")}>
           {label}
         </label>
         {description && (
-          <p id={`${id}-hint`} className="text-[13px] text-muted">
+          <p id={`${id}-hint`} className="text-small text-muted">
             {description}
           </p>
         )}
@@ -220,7 +221,7 @@ export function Tick({ checked, onChange, label, description, icon }: { checked:
       {icon}
       <span className="min-w-0 [overflow-wrap:anywhere]">
         <span className="block font-semibold">{label}</span>
-        {description && <span className="block text-[13px] text-muted">{description}</span>}
+        {description && <span className="block text-small text-muted">{description}</span>}
       </span>
     </label>
   );

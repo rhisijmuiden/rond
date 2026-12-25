@@ -47,7 +47,7 @@ export function Setup({ myId }: { myId: number }) {
         <Ring value={count / STEPS.length} size={52} />
         <div>
           <h2 className="text-lg leading-snug tracking-tight">{t("setup.title")}</h2>
-          <p className="text-[13px] text-muted">{t("setup.progress", { done: count, total: STEPS.length })}</p>
+          <p className="text-small text-muted">{t("setup.progress", { done: count, total: STEPS.length })}</p>
         </div>
       </header>
       <ul className="mt-4 grid gap-2 md:grid-cols-2 xl:grid-cols-5">
@@ -57,7 +57,7 @@ export function Setup({ myId }: { myId: number }) {
               <Ring value={done[key] ? 1 : 0} size={20} className="mt-px" />
               <span className="min-w-0">
                 <span className={cx("block font-semibold", !done[key] && "text-link")}>{t(`setup.steps.${key}.name`)}</span>
-                <span className="block text-[13px] text-muted">{done[key] ? t("setup.done") : t(`setup.steps.${key}.text`)}</span>
+                <span className="block text-small text-muted">{done[key] ? t("setup.done") : t(`setup.steps.${key}.text`)}</span>
               </span>
             </Link>
           </li>

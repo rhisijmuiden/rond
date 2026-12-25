@@ -20,7 +20,7 @@ export function UpdatesPage() {
             <h2 className="text-lg tracking-tight">{t("updates.installed")}</h2>
             <p className="mt-1 font-mono text-2xl font-semibold">v{info.version}</p>
             {info.hostname && (
-              <p className="mt-1 text-[13px] text-muted">
+              <p className="mt-1 text-small text-muted">
                 {info.hostname}, {info.os}
               </p>
             )}
@@ -35,7 +35,7 @@ export function UpdatesPage() {
         <SettingsCard title={t("updates.autoTitle")} description={t("updates.autoIntro")}>
           <div className="space-y-5">
             <Switch checked={update.settings.autoCheck} disabled={!!busy} onChange={(v) => void setAutoCheck(v)} label={t("updates.autoCheck")} />
-            <p className="text-[13px] text-muted">
+            <p className="text-small text-muted">
               {t("updates.source")}{" "}
               <a href={repositoryUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-link underline underline-offset-3">
                 {update.settings.repository}

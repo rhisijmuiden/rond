@@ -129,7 +129,7 @@ function OneDriveConnect({ config, onConnected }: { config: Target["config"]; on
               {t(copied ? "common.copied" : "common.copy")}
             </Button>
           </div>
-          <p className="text-[13px] text-muted">{t("backup.onedrive.waiting")}</p>
+          <p className="text-small text-muted">{t("backup.onedrive.waiting")}</p>
         </div>
       )}
       {error && <Alert tone="bad">{error}</Alert>}
@@ -268,7 +268,7 @@ export function TargetDialog({ initial, onClose, onSaved }: { /** null: a new lo
             {field("folder", { wide: true, hint: t("backup.folderHint") })}
             <details className="rounded-md border border-line px-4 py-3 md:col-span-2" open={!c.clientId || undefined}>
               <summary className="font-semibold">{t("backup.onedrive.registration")}</summary>
-              <p className="mt-2 text-[13px] text-muted">{t("backup.onedrive.registrationHint")}</p>
+              <p className="mt-2 text-small text-muted">{t("backup.onedrive.registrationHint")}</p>
               <div className="mt-4 grid gap-5 md:grid-cols-2">
                 {field("tenant", { placeholder: "common" })}
                 {field("clientId")}

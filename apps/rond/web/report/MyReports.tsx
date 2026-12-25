@@ -20,7 +20,7 @@ function Report({ ticket }: { ticket: TicketSummary }) {
         <StatusRing status={ticket.status} />
         <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
           <span className="line-clamp-2 leading-snug font-semibold">{ticket.title}</span>
-          <span className="flex flex-wrap gap-x-3 text-[13px] text-muted">
+          <span className="flex flex-wrap gap-x-3 text-small text-muted">
             <span className={cx(ticket.status === "waiting" && "font-semibold text-warn")}>{t(`mine.line.${ticket.status}`, { name })}</span>
             {ticket.unread && <News />}
           </span>
@@ -81,7 +81,7 @@ export function Answered() {
           <Link to={`/tickets/${ticket.id}`} className="flex items-center gap-3 rounded-lg border border-brand bg-brand-soft px-4 py-3">
             <StatusRing status={ticket.status} size={32} />
             <span className="min-w-0 flex-1">
-              <span className="block text-[13px] text-link">{t("mine.news")}</span>
+              <span className="block text-small text-link">{t("mine.news")}</span>
               <span className="block truncate font-semibold">{ticket.title}</span>
             </span>
             <ChevronRight className="size-5 shrink-0 text-link" aria-hidden />

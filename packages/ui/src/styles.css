@@ -70,6 +70,7 @@
   --font-sans: var(--brand-font-sans);
   --font-display: var(--brand-font-display);
   --font-mono: var(--brand-font-mono);
+  --text-small: 0.8125rem; /* 13 px; letter sizes are in rem, so they follow the setting of the browser */
   --radius-sm: var(--brand-radius-sm);
   --radius-md: var(--brand-radius-md);
   --radius-lg: var(--brand-radius-lg);
@@ -92,7 +93,7 @@
   body {
     background: var(--brand-bg);
     color: var(--brand-text);
-    font: 400 14px/1.5 var(--brand-font-sans);
+    font: 400 0.875rem/1.5 var(--brand-font-sans);
     -webkit-font-smoothing: antialiased;
   }
   h1, h2 {

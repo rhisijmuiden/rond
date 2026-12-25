@@ -90,10 +90,10 @@ export function LoginPage() {
   const [localOpen, setLocalOpen] = useState(!sso);
   const returnTo = window.location.pathname;
   return (
-    <main className="on-dark relative grid min-h-dvh items-center overflow-hidden bg-ink text-white md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+    <main className="on-dark relative grid min-h-dvh grid-cols-[minmax(0,1fr)] items-center overflow-hidden bg-ink text-white md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
       <div className="relative z-10 flex flex-col items-start gap-[26px] px-6 py-9 md:py-14 md:pl-[72px]">
         <Wordmark className="h-[59px] md:h-[85px]" />
-        <h1 className="max-w-[16em] text-2xl leading-[1.3] font-semibold tracking-[-0.02em] md:text-[30px]">{t("auth.tagline")}</h1>
+        <h1 className="max-w-[16em] text-[min(1.5rem,7.5vw)] leading-[1.3] font-semibold tracking-[-0.02em] md:text-[1.875rem]">{t("auth.tagline")}</h1>
         <p className="max-w-[36em] text-sidebar-fg">{t("auth.intro")}</p>
         {ssoError && <Problem>{t(i18n.exists(`auth.ssoErrors.${ssoError}`) ? `auth.ssoErrors.${ssoError}` : "auth.ssoErrors.generic")}</Problem>}
         {sso && (
@@ -102,7 +102,7 @@ export function LoginPage() {
               <MicrosoftLogo />
               {sso.label || t("auth.signInMicrosoft")}
             </a>
-            <p className="-mt-2 text-[13px] text-sidebar-fg">{t("auth.orgOnly")}</p>
+            <p className="-mt-2 text-small text-sidebar-fg">{t("auth.orgOnly")}</p>
           </>
         )}
         {localOpen && <LocalLogin primary={!sso} />}
@@ -110,7 +110,7 @@ export function LoginPage() {
           <img src={brandLogoOnDark} alt={brandName} className="block h-10" />
           <LanguageSwitch onPick={setPendingLanguage} className="w-[150px]" />
           {!localOpen && (
-            <button type="button" onClick={() => setLocalOpen(true)} className="min-h-11 rounded-md text-[13px] text-sidebar-fg underline decoration-sidebar-fg/40 underline-offset-4 hover:text-white hover:decoration-white">
+            <button type="button" onClick={() => setLocalOpen(true)} className="min-h-11 rounded-md text-small text-sidebar-fg underline decoration-sidebar-fg/40 underline-offset-4 hover:text-white hover:decoration-white">
               {t("auth.useLocalAccount")}
             </button>
           )}

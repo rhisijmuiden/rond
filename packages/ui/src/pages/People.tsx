@@ -35,7 +35,7 @@ function RolePicker({ value, onChange }: { value: Role[]; onChange: (roles: Role
           <Tick key={r} checked={value.includes(r)} onChange={(on) => onChange(ROLES.filter((x) => (x === r ? on : value.includes(x))))} label={t(`roles.${r}.name`)} description={t(`roles.${r}.hint`)} />
         ))}
       </div>
-      <p className="mt-1.5 text-[13px] text-muted">{t("people.rolesHint")}</p>
+      <p className="mt-1.5 text-small text-muted">{t("people.rolesHint")}</p>
     </fieldset>
   );
 }
@@ -118,7 +118,7 @@ function PersonDialog({ person, onClose, onSaved }: { /** null: add someone. */ 
         )}
         <RolePicker value={roles} onChange={setRoles} />
         {!person && (
-          <button type="button" onClick={() => setLocal(!local)} className="min-h-6 text-left text-[13px] font-semibold text-link underline underline-offset-3">
+          <button type="button" onClick={() => setLocal(!local)} className="min-h-6 text-left text-small font-semibold text-link underline underline-offset-3">
             {t(local ? "people.useMicrosoft" : "people.useLocal")}
           </button>
         )}
@@ -209,17 +209,18 @@ export function PeoplePage() {
                     <tr key={p.id} className="group">
                       <td className={TD}>
                         <div className="flex items-start gap-3 md:items-center">
-                          <Avatar id={p.id} name={name} />
+                          {/* Very large letters leave no room for it on a phone. */}
+                          <Avatar id={p.id} name={name} className="size-9 text-xs max-[16rem]:hidden" />
                           <div className="min-w-0 [overflow-wrap:anywhere]">
                             <p className="font-semibold">
                               {name}
                               {p.id === me?.id && <span className="font-normal text-muted"> ({t("people.you")})</span>}
                             </p>
-                            {p.displayName && <p className="text-[13px] text-muted">{p.username}</p>}
+                            {p.displayName && <p className="text-small text-muted">{p.username}</p>}
                             <div className="mt-2 md:hidden">
                               <RoleChips roles={p.roles} />
                             </div>
-                            <p className="mt-1.5 text-[13px] text-muted lg:hidden">{signIn(p)}</p>
+                            <p className="mt-1.5 text-small text-muted lg:hidden">{signIn(p)}</p>
                           </div>
                         </div>
                       </td>

@@ -163,7 +163,7 @@ function Sidebar({ nav, onInfo }: { nav: NavGroup[]; onInfo: () => void }) {
   return (
     <header
       className={cx(
-        "on-dark flex flex-col gap-2.5 bg-sidebar p-3.5 text-sidebar-fg md:sticky md:top-0 md:h-dvh md:w-[236px] md:shrink-0 md:gap-[22px] md:overflow-y-auto md:pt-[26px] md:pb-4",
+        "on-dark flex flex-col gap-2.5 bg-sidebar p-3.5 text-sidebar-fg md:sticky md:top-0 md:h-dvh md:w-[14.75rem] md:shrink-0 md:gap-[22px] md:overflow-y-auto md:pt-[26px] md:pb-4",
         "md:[scrollbar-color:rgb(255_255_255/0.35)_transparent] md:[scrollbar-width:thin]",
       )}
     >
@@ -172,7 +172,7 @@ function Sidebar({ nav, onInfo }: { nav: NavGroup[]; onInfo: () => void }) {
         <Byline />
       </div>
       <Navigation nav={nav} />
-      <div className="flex gap-2 md:flex-col">
+      <div className="flex justify-end gap-2 max-md:flex-wrap md:flex-col">
         <div className="max-md:order-last md:border-t md:border-white/10 md:pt-3">
           <Account />
         </div>
