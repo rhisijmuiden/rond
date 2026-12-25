@@ -1,6 +1,6 @@
-import { Alert, Button, Card, ConfirmDialog, Field, Pill, Select, Switch, del, patch, put, refreshLive, useErrorText, useInOrder, useLive } from "@rond/ui";
+import { Alert, Button, Card, ConfirmDialog, Field, Pill, Select, Switch, del, patch, put, refreshLive, useErrorText, useInOrder, useLive, useSession } from "@rond/ui";
 import { Trash2 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import type { Category, Ticket } from "../contract";
@@ -72,7 +72,11 @@ export function Manage({ ticket }: { ticket: Ticket }) {
   const nameOf = useNameOf();
   const errorText = useErrorText();
   const inOrder = useInOrder();
-  const { can, assignee, category } = ticket;
+  const { user } = useSession();
+  const { can, assignee, category, reporter } = ticket;
+  const waitingHint = useId();
+  /** Only then the reply box can ask something: not when the reporter is gone, and not on your own report. */
+  const mayAsk = !!reporter && reporter.id !== user!.id;
   const [problem, setProblem] = useState<string | null>(null);
   /** Shown right away, also when the line is slow. */
   const [next, setNext] = useState<Partial<Pick<Ticket, "status" | "urgent">>>({});
@@ -120,11 +124,16 @@ export function Manage({ ticket }: { ticket: Ticket }) {
           <legend className="mb-1.5 font-semibold">{t("ticket.progress")}</legend>
           <div className="flex flex-wrap gap-2">
             {(["busy", "waiting"] as const).map((s) => (
-              <Pill key={s} on={status === s} onClick={() => status !== s && void flip({ status: s })}>
+              <Pill key={s} on={status === s} onClick={() => status !== s && void flip({ status: s })} aria-describedby={mayAsk && s === "waiting" ? waitingHint : undefined}>
                 {t(`status.${s}`)}
               </Pill>
             ))}
           </div>
+          {mayAsk && (
+            <p id={waitingHint} className="mt-2 text-[13px] text-muted">
+              {t("ticket.waitingHint")}
+            </p>
+          )}
         </fieldset>
       )}
       {can.urgent && <Switch checked={urgent} onChange={(on) => void flip({ urgent: on })} label={t("status.urgent")} description={t("ticket.urgentHint")} />}

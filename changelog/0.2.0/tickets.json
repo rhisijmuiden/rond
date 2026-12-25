@@ -2,7 +2,7 @@
   "apps": ["rond"],
   "changes": [
     { "kind": "added", "en": "Report something in under a minute: pick a category, ask your question, done. On a phone too, with a photo.", "nl": "Meld iets binnen een minuut: kies een categorie, stel je vraag, klaar. Ook op je telefoon, met een foto erbij." },
-    { "kind": "added", "en": "My reports: a ring for each report that closes as it gets done, and a mark when there is a new message.", "nl": "Mijn meldingen: bij elke melding een ring die steeds verder dichtgaat, en een teken als er een nieuw bericht is." },
+    { "kind": "added", "en": "My reports: a ring for each report that closes as it gets done, and a mark when there is news.", "nl": "Mijn meldingen: bij elke melding een ring die steeds verder dichtgaat, en een teken als er nieuws is." },
     { "kind": "added", "en": "Fixers see all open tickets and who is on them, take one with a single click and ask each other for help.", "nl": "Rondmakers zien alle open tickets en wie ermee bezig is, pakken er een op met één klik en vragen elkaar om hulp." },
     { "kind": "added", "en": "All around us: a picture of everything that is open. The closer to the centre, the closer to done.", "nl": "Rondom ons: een plaatje van alles wat openstaat. Hoe dichter bij het midden, hoe dichter bij rond." },
     { "kind": "added", "en": "Reply to who reported it, or write a note that only fixers can read.", "nl": "Antwoord aan de melder, of schrijf een notitie die alleen Rondmakers kunnen lezen." },

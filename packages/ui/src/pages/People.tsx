@@ -269,7 +269,7 @@ export function PeoplePage() {
             load();
           }}
         >
-          {t(removing.authProvider === "entra" ? "people.removeHint" : "people.removeLocalHint")}
+          {t(removing.authProvider === "entra" ? "people.removeHint" : "people.removeLocalHint")} {removing.roles.length > 0 && t("people.removeWork")}
         </ConfirmDialog>
       )}
     </>

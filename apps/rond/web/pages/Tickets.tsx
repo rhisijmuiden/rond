@@ -11,10 +11,10 @@ import { peopleIn, shortNames } from "../tickets/names";
 import { Orbit } from "../tickets/Orbit";
 import { COLUMNS, TicketRow } from "../tickets/TicketRow";
 
-/** The tickets that came in while the page was open. */
+/** The last tickets that came in while the page was open. */
 function useArrivals(tickets: TicketSummary[] | undefined) {
   const known = useRef<Set<number> | null>(null);
-  const [arrived, setArrived] = useState<number[]>([]);
+  const [arrived, setArrived] = useState<TicketSummary[]>([]);
   useEffect(() => {
     if (!tickets) return;
     const fresh = arrivals(known.current, tickets);
@@ -51,7 +51,8 @@ function OpenList({ tickets, filter, person }: { tickets: TicketSummary[]; filte
     <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px] min-[87rem]:grid-cols-[minmax(0,1fr)_420px]">
       <div className="min-w-0">
         {outcome && (
-          <Alert tone={outcome.tone} className="mb-4">
+          // Far down in a long list nobody sees what is at the top, so what went wrong comes along.
+          <Alert tone={outcome.tone} className={cx("mb-4", outcome.tone !== "ok" && "sticky top-3 z-2 shadow-card")}>
             {outcome.text}{" "}
             <Link to={`/tickets/${outcome.id}`} className="font-semibold whitespace-nowrap underline underline-offset-3">
               {t("tickets.view")}
@@ -68,7 +69,7 @@ function OpenList({ tickets, filter, person }: { tickets: TicketSummary[]; filte
               </div>
               <ul>
                 {shown.map((ticket) => (
-                  <TicketRow key={ticket.id} ticket={ticket} names={names} arrived={arrived.includes(ticket.id)} onTake={() => takeOne(ticket)} onPoint={setPointed} />
+                  <TicketRow key={ticket.id} ticket={ticket} names={names} arrived={arrived.some(({ id }) => id === ticket.id)} onTake={() => takeOne(ticket)} onPoint={setPointed} />
                 ))}
               </ul>
             </>
@@ -77,7 +78,8 @@ function OpenList({ tickets, filter, person }: { tickets: TicketSummary[]; filte
           )}
         </Card>
         <p aria-live="polite" className="sr-only">
-          {arrived.length > 0 && t("tickets.arrived", { count: arrived.length })}
+          {/* A new element every time: the same words in the same element are not read aloud again. */}
+          {arrived[0] && <span key={arrived[0].id}>{t("tickets.arrived", { count: arrived.length, title: arrived[0].title })}</span>}
         </p>
       </div>
       <div className="max-md:hidden xl:sticky xl:top-6">

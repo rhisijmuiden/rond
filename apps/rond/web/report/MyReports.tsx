@@ -8,7 +8,7 @@ import { firstName } from "../tickets/names";
 import { News, StatusRing } from "../tickets/parts";
 
 const useMine = () => useLive<TicketList>("/api/tickets/mine");
-/** More than this only on request: the form next to it matters more. */
+/** More than this only on request, except when there is news: the form next to it matters more. */
 const FEW = 6;
 
 function Report({ ticket }: { ticket: TicketSummary }) {
@@ -36,6 +36,7 @@ export function MyReports() {
   const { t } = useTranslation();
   const { data, error, refresh } = useMine();
   const [all, setAll] = useState(false);
+  const shown = data?.tickets.filter((ticket, i) => all || i < FEW || ticket.unread) ?? [];
   return (
     <Card className="p-5 md:p-[22px]">
       <h2 className="pb-2 text-lg leading-snug tracking-tight">{t("mine.title")}</h2>
@@ -53,11 +54,11 @@ export function MyReports() {
       ) : (
         <>
           <ul>
-            {(all ? data.tickets : data.tickets.slice(0, FEW)).map((ticket) => (
+            {shown.map((ticket) => (
               <Report key={ticket.id} ticket={ticket} />
             ))}
           </ul>
-          {!all && data.tickets.length > FEW && (
+          {shown.length < data.tickets.length && (
             <Button variant="ghost" size="sm" className="-ml-3.5" onClick={() => setAll(true)}>
               {t("mine.all", { total: data.tickets.length })}
             </Button>

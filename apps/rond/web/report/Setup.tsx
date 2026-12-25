@@ -18,12 +18,13 @@ async function whatIsDone(myId: number): Promise<Done> {
     get<{ enabled: boolean }>("/api/settings/sso"),
     get<{ enabled: boolean; host: string }>("/api/settings/mail"),
     get<{ enabled: boolean; targetIds: number[] }>("/api/backup/schedule"),
-    get<{ users: { id: number; roles: string[] }[] }>("/api/users"),
+    get<{ users: { id: number; roles: string[]; authProvider: string }[] }>("/api/users"),
     get<CategoriesAdmin>("/api/settings/categories"),
   ]);
   return {
     sso: sso.enabled,
-    people: people.users.some((u) => u.id !== myId && u.roles.length > 0),
+    // The local account of the installation is an administrator as well, but not a colleague.
+    people: people.users.some((u) => u.id !== myId && (u.roles.some((r) => r !== "admin") || (u.roles.length > 0 && u.authProvider === "entra"))),
     categories: categories.some((c) => !c.archived && c.fixerIds.length > 0),
     mail: mail.enabled && !!mail.host,
     backup: schedule.enabled && schedule.targetIds.length > 0,

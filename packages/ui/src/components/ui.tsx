@@ -147,13 +147,13 @@ export function Field({ label, hint, error, optional, children, className }: { l
   );
 }
 
-/* 16px on a phone: below that iOS zooms in when a field gets the focus. */
-const CONTROL = "w-full rounded-md border border-control bg-bg px-3 text-base text-fg transition-colors placeholder:text-muted hover:border-muted disabled:opacity-60 aria-invalid:border-bad md:text-sm";
+/* 16px for a finger, also on a phone on its side: below that iOS zooms in when a field gets the focus. */
+const CONTROL = "w-full rounded-md border border-control bg-bg px-3 text-base text-fg transition-colors placeholder:text-muted hover:border-muted disabled:opacity-60 aria-invalid:border-bad md:pointer-fine:text-sm";
 export const Input = ({ className, ...p }: ComponentProps<"input">) => <input {...p} className={cx(CONTROL, "h-[46px]", className)} />;
 /** Grows along with the text, where the browser can do that. */
 export const Textarea = ({ className, ...p }: ComponentProps<"textarea">) => <textarea {...p} className={cx(CONTROL, "field-sizing-content max-h-[60dvh] min-h-28 py-2.5", className)} />;
 /** For keys and certificates. */
-export const CodeArea = (p: ComponentProps<"textarea">) => <Textarea spellCheck={false} {...p} className="font-mono text-xs!" />;
+export const CodeArea = (p: ComponentProps<"textarea">) => <Textarea spellCheck={false} {...p} className="font-mono pointer-fine:text-xs!" />;
 
 const parseList = (text: string) => text.split(/[,;\s]+/).filter(Boolean);
 /** A few short values in one field, separated by commas or spaces. */

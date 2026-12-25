@@ -7,8 +7,8 @@
     "team": "Team",
     "categories": "Categorieën",
     "open": "{{count}} open",
-    "answers_one": "{{count}} nieuw bericht",
-    "answers_other": "{{count}} nieuwe berichten"
+    "answers_one": "{{count}} melding met nieuws",
+    "answers_other": "{{count}} meldingen met nieuws"
   },
   "status": {
     "new": "Nieuw",
@@ -17,7 +17,7 @@
     "waitingForYou": "Wacht op jou",
     "done": "Rond",
     "urgent": "Spoed",
-    "news": "Nieuw bericht"
+    "news": "Nieuws"
   },
   "who": {
     "nobody": "Niemand",
@@ -71,7 +71,7 @@
   "mine": {
     "title": "Mijn meldingen",
     "empty": "Je hebt nog niets gemeld. Wat je meldt, zie je hier terug, met een ring die dichtgaat als het klaar is.",
-    "news": "Nieuw bericht over",
+    "news": "Nieuws over",
     "all": "Toon alle {{total}}",
     "line": {
       "new": "Nog niet opgepakt",
@@ -108,7 +108,7 @@
     "title": "Open tickets",
     "intro": "Wat speelt er, en wie is ermee bezig.",
     "doneTitle": "Wat rond is",
-    "doneIntro": "Het laatst afgerond staat bovenaan.",
+    "doneIntro": "Het laatst afgeronde staat bovenaan.",
     "new": "Nieuwe melding",
     "filter": "Welke tickets",
     "filters": { "all": "Alles", "free": "Nog niemand", "mine": "Van mij", "urgent": "Spoed", "done": "Rond" },
@@ -121,7 +121,7 @@
     "withHelp": "met hulp van {{names}}",
     "clearPerson": "Tickets van {{name}}, toon alles weer",
     "somebody": "Deze Rondmaker",
-    "arrived_one": "Er is een ticket bij gekomen.",
+    "arrived_one": "Nieuw ticket: {{title}}",
     "arrived_other": "Er zijn {{count}} tickets bij gekomen.",
     "stale": "Bijwerken lukt nu niet. Je ziet hoe het eerder was.",
     "empty": {
@@ -183,7 +183,7 @@
     "helpWhatHint": "Alleen Rondmakers zien dit.",
     "helpSend": "Vraag hulp",
     "pickPerson": "Kies iemand",
-    "knowsAbout": "Weet van {{category}}",
+    "knowsAbout": "Weet iets van {{category}}",
     "otherPeople": "Anderen",
     "manage": "Regelen",
     "assign": "Toewijzen aan",
@@ -192,6 +192,7 @@
     "category": "Categorie",
     "categorySave": "Verplaats",
     "progress": "Hoe staat het ervoor?",
+    "waitingHint": "De melder krijgt hier geen mail over. Wil je iets weten? Schrijf een antwoord en kies Ik vraag iets.",
     "urgentHint": "Komt bovenaan in de lijst.",
     "delete": "Verwijder ticket",
     "deleteTitle": "Ticket {{id}} verwijderen",
@@ -243,10 +244,10 @@
     "helping_other": "helpt mee bij {{count}}",
     "nothing": "Geen open tickets",
     "skills": "Waar ben je goed in?",
-    "skillsHint": "Nieuwe meldingen in deze categorieën komen bij jou.",
+    "skillsHint": "Nieuwe meldingen in deze categorieën komen bij jou. Staat er bij een categorie nog niemand, dan komen ze bij alle Rondmakers.",
     "noSkills": "Nog geen categorie gekozen.",
     "mail": "Mail bij nieuwe meldingen",
-    "mailHint": "Alleen over jouw categorieën. Mail over je eigen tickets krijg je altijd.",
+    "mailHint": "Over jouw categorieën, en over categorieën waar nog niemand bij staat. Mail over je eigen tickets krijg je altijd.",
     "alone": "Er zijn nog geen andere Rondmakers."
   },
   "categories": {

@@ -94,10 +94,10 @@ export function SsoPage() {
         <SettingsCard icon={<Ring size={24} value={done.entra ? 1 : 0} />} title={t("sso.entraTitle")} description={t("sso.entraIntro")}>
           <div className="grid gap-5">
             <Field label={t("sso.tenantId")}>
-              {(f) => <Input {...f} className="font-mono text-[13px]!" spellCheck={false} value={cfg.tenantId} onChange={(e) => change({ tenantId: e.target.value })} placeholder="00000000-0000-0000-0000-000000000000" />}
+              {(f) => <Input {...f} className="font-mono pointer-fine:text-[13px]!" spellCheck={false} value={cfg.tenantId} onChange={(e) => change({ tenantId: e.target.value })} placeholder="00000000-0000-0000-0000-000000000000" />}
             </Field>
             <Field label={t("sso.clientId")}>
-              {(f) => <Input {...f} className="font-mono text-[13px]!" spellCheck={false} value={cfg.clientId} onChange={(e) => change({ clientId: e.target.value })} placeholder="00000000-0000-0000-0000-000000000000" />}
+              {(f) => <Input {...f} className="font-mono pointer-fine:text-[13px]!" spellCheck={false} value={cfg.clientId} onChange={(e) => change({ clientId: e.target.value })} placeholder="00000000-0000-0000-0000-000000000000" />}
             </Field>
             <Field label={t("sso.clientSecret")} hint={t("sso.clientSecretHint")}>
               {(f) => <Input {...f} type="password" autoComplete="new-password" value={cfg.clientSecret} onChange={(e) => change({ clientSecret: e.target.value })} />}

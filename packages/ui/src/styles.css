@@ -10,34 +10,35 @@
 /*
  * Tones derived from the brand tokens. The status colours of a brand are made for icons and fills; as text on a
  * tint they miss the WCAG AA contrast, so text gets a darker (light theme) or lighter (dark theme) mix.
+ * A mix starts with what keeps the text readable: a browser without color-mix() shows only its first colour.
  */
 :root {
   color-scheme: light;
   --ui-link: var(--brand-primary);
   --ui-control: color-mix(in srgb, var(--brand-text-muted) 74%, var(--brand-surface));
-  --ui-ok: color-mix(in srgb, var(--brand-success) 56%, black);
-  --ui-ok-soft: color-mix(in srgb, var(--brand-success) 13%, var(--brand-surface));
-  --ui-warn: color-mix(in srgb, var(--brand-warning) 52%, black);
-  --ui-warn-soft: color-mix(in srgb, var(--brand-warning) 15%, var(--brand-surface));
-  --ui-bad: color-mix(in srgb, var(--brand-danger) 82%, black);
-  --ui-bad-soft: color-mix(in srgb, var(--brand-danger) 11%, var(--brand-surface));
-  --ui-info: color-mix(in srgb, var(--brand-info) 56%, black);
-  --ui-info-soft: color-mix(in srgb, var(--brand-info) 13%, var(--brand-surface));
-  --ui-brand-soft: color-mix(in srgb, var(--brand-primary) 10%, var(--brand-surface));
+  --ui-ok: color-mix(in srgb, black, var(--brand-success) 56%);
+  --ui-ok-soft: color-mix(in srgb, var(--brand-surface), var(--brand-success) 13%);
+  --ui-warn: color-mix(in srgb, black, var(--brand-warning) 52%);
+  --ui-warn-soft: color-mix(in srgb, var(--brand-surface), var(--brand-warning) 15%);
+  --ui-bad: color-mix(in srgb, black, var(--brand-danger) 82%);
+  --ui-bad-soft: color-mix(in srgb, var(--brand-surface), var(--brand-danger) 11%);
+  --ui-info: color-mix(in srgb, black, var(--brand-info) 56%);
+  --ui-info-soft: color-mix(in srgb, var(--brand-surface), var(--brand-info) 13%);
+  --ui-brand-soft: color-mix(in srgb, var(--brand-surface), var(--brand-primary) 10%);
   --ui-focus: var(--brand-primary-light);
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --ui-link: color-mix(in srgb, var(--brand-primary-light) 72%, white);
-  --ui-ok: color-mix(in srgb, var(--brand-success) 70%, white);
-  --ui-ok-soft: color-mix(in srgb, var(--brand-success) 18%, var(--brand-surface));
-  --ui-warn: color-mix(in srgb, var(--brand-warning) 72%, white);
-  --ui-warn-soft: color-mix(in srgb, var(--brand-warning) 16%, var(--brand-surface));
-  --ui-bad: color-mix(in srgb, var(--brand-danger) 55%, white);
-  --ui-bad-soft: color-mix(in srgb, var(--brand-danger) 20%, var(--brand-surface));
-  --ui-info: color-mix(in srgb, var(--brand-info) 65%, white);
-  --ui-info-soft: color-mix(in srgb, var(--brand-info) 18%, var(--brand-surface));
-  --ui-brand-soft: color-mix(in srgb, var(--brand-primary) 22%, var(--brand-surface));
+  --ui-link: color-mix(in srgb, white, var(--brand-primary-light) 72%);
+  --ui-ok: color-mix(in srgb, white, var(--brand-success) 70%);
+  --ui-ok-soft: color-mix(in srgb, var(--brand-surface), var(--brand-success) 18%);
+  --ui-warn: color-mix(in srgb, white, var(--brand-warning) 72%);
+  --ui-warn-soft: color-mix(in srgb, var(--brand-surface), var(--brand-warning) 16%);
+  --ui-bad: color-mix(in srgb, white, var(--brand-danger) 55%);
+  --ui-bad-soft: color-mix(in srgb, var(--brand-surface), var(--brand-danger) 20%);
+  --ui-info: color-mix(in srgb, white, var(--brand-info) 65%);
+  --ui-info-soft: color-mix(in srgb, var(--brand-surface), var(--brand-info) 18%);
+  --ui-brand-soft: color-mix(in srgb, var(--brand-surface), var(--brand-primary) 22%);
 }
 
 @theme inline {
@@ -77,6 +78,16 @@
   --ease-ring: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
+/*
+ * The menu on a low screen: a soft light along the bottom as long as there is more below, because a Mac and an iPad
+ * hide the scroll bar. The strip on top of it scrolls along and covers it at the end.
+ */
+@utility more-below {
+  background:
+    linear-gradient(var(--brand-sidebar), var(--brand-sidebar)) bottom / 100% 22px no-repeat local,
+    linear-gradient(to top, rgb(255 255 255 / 0.16), transparent) bottom / 100% 22px no-repeat;
+}
+
 @layer base {
   body {
     background: var(--brand-bg);
@@ -110,10 +121,10 @@
 
   .avatar { background: var(--brand-surface-2); color: var(--brand-text); }
   .avatar-0 { background: var(--brand-primary-dark); color: white; }
-  .avatar-1 { background: color-mix(in srgb, var(--brand-info) 58%, black); color: white; }
+  .avatar-1 { background: color-mix(in srgb, black, var(--brand-info) 58%); color: white; }
   .avatar-2 { background: var(--brand-warning); color: var(--brand-ink); }
-  .avatar-3 { background: color-mix(in srgb, var(--brand-accent) 34%, white); color: var(--brand-ink); }
-  .avatar-4 { background: color-mix(in srgb, var(--brand-success) 58%, black); color: white; }
+  .avatar-3 { background: color-mix(in srgb, white, var(--brand-accent) 34%); color: var(--brand-ink); }
+  .avatar-4 { background: color-mix(in srgb, black, var(--brand-success) 58%); color: white; }
 
   .dialog {
     opacity: 1;
@@ -137,4 +148,16 @@
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* A contrast theme of Windows takes every background away: what is chosen or on gets a mark that stays. */
+@media (forced-colors: active) {
+  [aria-pressed="true"]:not(:focus-visible), [aria-current="page"]:not(:focus-visible) {
+    outline: 3px solid Highlight;
+    outline-offset: -3px;
+  }
+  [role="switch"] { border: 1px solid ButtonText; }
+  [role="switch"] > span { margin: -1px; background: ButtonText; }
+  [role="switch"][aria-checked="true"] { background: Highlight; }
+  [role="switch"][aria-checked="true"] > span { background: HighlightText; }
 }

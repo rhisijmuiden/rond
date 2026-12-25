@@ -39,8 +39,9 @@ export function Reorder<T>({ items, keyOf, nameOf, onOrder, children }: Props<T>
     pressed.current = null;
   });
 
-  const put = (from: number, to: number) => {
+  const put = (from: number, to: number, arrow: HTMLButtonElement | null = null) => {
     if (to === from || to < 0 || to >= items.length) return;
+    pressed.current = arrow;
     onOrder(move(items, from, to));
     setSaid(t("order.moved", { name: nameOf(items[from]!), place: to + 1, total: items.length }));
   };
@@ -85,10 +86,7 @@ export function Reorder<T>({ items, keyOf, nameOf, onOrder, children }: Props<T>
                     type="button"
                     aria-label={t(step < 0 ? "order.up" : "order.down", { name: nameOf(item) })}
                     aria-disabled={i + step < 0 || i + step >= items.length || undefined}
-                    onClick={(e) => {
-                      pressed.current = e.currentTarget;
-                      put(i, i + step);
-                    }}
+                    onClick={(e) => put(i, i + step, e.currentTarget)}
                     className={ARROW}
                   >
                     <Icon className="size-4" aria-hidden />

@@ -59,7 +59,7 @@
   },
   "closed": {
     "heading": "Je melding is rond",
-    "text": "{{actor}} heeft hem afgerond. Toch niet opgelost? Laat het weten in Rond, dan gaat hij weer open.",
+    "text": "{{actor}} heeft hem afgerond. Toch niet opgelost? Kies dat in Rond, dan gaat hij weer open.",
     "why": "Je krijgt deze mail omdat je dit hebt gemeld."
   },
   "answer": {

@@ -59,7 +59,7 @@
   },
   "closed": {
     "heading": "Your report is done",
-    "text": "{{actor}} finished it. Not solved after all? Let us know in Rond, then it opens again.",
+    "text": "{{actor}} finished it. Not solved after all? Pick that in Rond and it opens again.",
     "why": "You get this mail because you reported this."
   },
   "answer": {

@@ -64,11 +64,9 @@ export function TicketRow({ ticket, names, onTake, arrived, onPoint }: Props) {
         <Link id={`ticket-${ticket.id}`} to={`/tickets/${ticket.id}`} className="text-[15px] leading-snug font-semibold [overflow-wrap:anywhere] after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:rounded-md focus-visible:after:outline-3 focus-visible:after:-outline-offset-3 focus-visible:after:outline-(--ui-focus)">
           {ticket.title}
         </Link>
-        <p className="mt-0.5 text-[13px] [overflow-wrap:anywhere] text-muted *:mr-3">
-          <Mono>{ticket.id}</Mono>
-          <span>{nameOf(ticket.category.name)}</span>
-          <span>{ticket.reporter ? names.get(ticket.reporter.id) : t("who.deleted")}</span>
-          {ticket.unread && <News />}
+        <p className="mt-0.5 text-[13px] [overflow-wrap:anywhere] text-muted *:mr-2">
+          {/* With real spaces, or a screen reader makes one word of it. */}
+          <Mono>{ticket.id}</Mono> <span>{nameOf(ticket.category.name)}</span> <span>{ticket.reporter ? names.get(ticket.reporter.id) : t("who.deleted")}</span> {ticket.unread && <News />}
         </p>
       </div>
       <div className="row-start-1 flex flex-wrap gap-1.5 @min-[600px]:col-start-2">

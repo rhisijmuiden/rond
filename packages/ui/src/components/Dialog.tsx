@@ -59,7 +59,8 @@ export function Dialog({ title, children, footer, onClose, onSubmit, wide }: Dia
         wide ? "md:max-w-3xl" : "md:max-w-[560px]",
       )}
     >
-      <Body onSubmit={onSubmit && submit} noValidate={onSubmit ? true : undefined} className="flex max-h-[calc(100dvh-2rem)] flex-col [overflow-wrap:anywhere]">
+      {/* Zoomed in so far that only a few lines fit, all of it scrolls instead of a slit in the middle. */}
+      <Body onSubmit={onSubmit && submit} noValidate={onSubmit ? true : undefined} className="flex max-h-[calc(100dvh-2rem)] flex-col [overflow-wrap:anywhere] [@media(max-height:18rem)]:max-h-none">
         <div className="flex items-start justify-between gap-4 px-5 pt-5 pb-1 md:px-7 md:pt-6">
           <h2 id={titleId} className="min-w-0 text-[22px] leading-tight tracking-tight">
             {title}
@@ -69,7 +70,7 @@ export function Dialog({ title, children, footer, onClose, onSubmit, wide }: Dia
           </button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 md:px-7">{children}</div>
-        <div className="flex flex-wrap justify-end gap-2.5 border-t border-line px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:px-7">{footer}</div>
+        <div className="flex flex-wrap justify-end gap-2.5 border-t border-line px-5 py-4 md:px-7">{footer}</div>
       </Body>
     </dialog>
   );

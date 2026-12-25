@@ -16,8 +16,8 @@ const MATCHES: Record<Filter, (ticket: TicketSummary, me: number) => boolean> = 
 export const matching = (tickets: TicketSummary[], filter: Filter, me: number) => tickets.filter((ticket) => MATCHES[filter](ticket, me));
 
 /** The tickets that were not there before. The first time nothing is new. */
-export function arrivals(before: ReadonlySet<number> | null, tickets: TicketSummary[]): number[] {
-  return before ? tickets.filter((ticket) => !before.has(ticket.id)).map((ticket) => ticket.id) : [];
+export function arrivals(before: ReadonlySet<number> | null, tickets: TicketSummary[]): TicketSummary[] {
+  return before ? tickets.filter((ticket) => !before.has(ticket.id)) : [];
 }
 
 /** The done tickets: the last ones as they are now, followed by the older ones that were fetched earlier. */
