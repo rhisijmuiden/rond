@@ -80,11 +80,15 @@ function Navigation({ nav }: { nav: NavGroup[] }) {
   const { user } = useSession();
   const { pathname } = useLocation();
   const ref = useRef<HTMLElement>(null);
-  // On a phone the menu is one row that scrolls sideways: keep the current page in sight.
+  // Keep the current page in sight: on a phone the menu is a row that scrolls sideways, on a low screen a column that scrolls down.
   useEffect(() => {
-    const row = ref.current!;
-    const item = row.querySelector<HTMLElement>('[aria-current="page"]');
-    if (item && row.scrollWidth > row.clientWidth) row.scrollLeft = item.offsetLeft - (row.clientWidth - item.offsetWidth) / 2;
+    const menu = ref.current!;
+    const item = menu.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!item) return;
+    const { offsetTop: top, offsetHeight: height } = item;
+    if (menu.scrollHeight === menu.clientHeight) menu.scrollLeft = item.offsetLeft - (menu.clientWidth - item.offsetWidth) / 2;
+    // Down only when it is cut off or almost: what you just clicked stays under the pointer.
+    else if (top < menu.scrollTop || top + 1.5 * height > menu.scrollTop + menu.clientHeight) menu.scrollTop = top - (menu.clientHeight - height) / 2;
   }, [pathname]);
 
   const groups = nav
@@ -95,10 +99,13 @@ function Navigation({ nav }: { nav: NavGroup[] }) {
     <nav
       ref={ref}
       aria-label={t("nav.menu")}
-      className="relative flex min-h-0 gap-1 overflow-x-auto [scrollbar-width:none] max-md:-mx-3.5 max-md:px-3.5 md:min-h-32 md:flex-1 md:flex-col md:gap-[18px] md:overflow-x-hidden md:overflow-y-auto"
+      className={cx(
+        "relative -mx-3.5 flex min-h-0 gap-1 overflow-x-auto px-3.5 max-md:[scrollbar-width:none] md:-mb-[22px] md:min-h-32 md:flex-1 md:flex-col md:gap-[18px] md:overflow-x-hidden md:overflow-y-auto",
+        "md:more-below md:scroll-pb-[22px] md:pr-0 md:pb-[22px] md:[scrollbar-width:thin]",
+      )}
     >
       {groups.map((g) => (
-        <div key={g.label} className="flex gap-1 md:flex-col md:gap-0.5">
+        <div key={g.label} className="flex gap-1 md:w-52 md:flex-col md:gap-0.5">
           <h2 className="px-3 pb-1 font-sans text-xs font-normal text-sidebar-fg/80 max-md:sr-only">{t(g.label)}</h2>
           <ul className="flex gap-1 md:flex-col md:gap-0.5">
             {g.items.map((item) => (
@@ -154,13 +161,18 @@ function Sidebar({ nav, onInfo }: { nav: NavGroup[]; onInfo: () => void }) {
   const theme = useTheme();
   const updateReady = !!update?.lastCheck?.available;
   return (
-    <header className="on-dark flex flex-col gap-2.5 bg-sidebar p-3.5 text-sidebar-fg md:sticky md:top-0 md:h-dvh md:w-[236px] md:shrink-0 md:gap-[22px] md:overflow-y-auto md:pt-[26px] md:pb-4">
+    <header
+      className={cx(
+        "on-dark flex flex-col gap-2.5 bg-sidebar p-3.5 text-sidebar-fg md:sticky md:top-0 md:h-dvh md:w-[14.75rem] md:shrink-0 md:gap-[22px] md:overflow-y-auto md:pt-[26px] md:pb-4",
+        "md:[scrollbar-color:rgb(255_255_255/0.35)_transparent] md:[scrollbar-width:thin]",
+      )}
+    >
       <div className="flex items-center justify-between px-1 text-white md:flex-col md:items-start md:gap-2 md:px-3">
         <Wordmark className="h-6 md:h-[31px]" />
         <Byline />
       </div>
       <Navigation nav={nav} />
-      <div className="flex gap-2 md:flex-col">
+      <div className="flex justify-end gap-2 max-md:flex-wrap md:flex-col">
         <div className="max-md:order-last md:border-t md:border-white/10 md:pt-3">
           <Account />
         </div>

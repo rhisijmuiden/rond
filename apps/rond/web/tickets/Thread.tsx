@@ -31,10 +31,10 @@ function Post({ author, at, body, attachments, mark, className }: { author: Pers
   return (
     <Card className={cx("@container p-4 md:px-5", className)}>
       <header className="mb-2.5 flex items-center gap-2.5">
-        <Avatar id={author?.id ?? null} name={name} className="size-8 text-[11px]" />
+        <Avatar id={author?.id ?? null} name={name} className="size-8 text-[0.6875rem]" />
         <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2.5">
           <h3 className="max-w-full flex-1 font-semibold [overflow-wrap:anywhere] @min-[460px]:flex-none">{name}</h3>
-          <At iso={at} className="text-[13px] whitespace-nowrap text-muted @min-[460px]:order-last @min-[460px]:ml-auto" />
+          <At iso={at} className="text-small whitespace-nowrap text-muted @min-[460px]:order-last @min-[460px]:ml-auto" />
           {mark}
         </div>
       </header>
@@ -56,7 +56,7 @@ function Event({ message, names }: { message: Message; names: ReadonlyMap<number
     category: category && nameOf(category),
   };
   return (
-    <p className="flex gap-2.5 px-[17px] text-[13px] text-muted md:px-[21px]">
+    <p className="flex gap-2.5 px-[17px] text-small text-muted md:px-[21px]">
       <span aria-hidden className="mx-[13px] mt-[7px] size-1.5 shrink-0 rounded-full bg-control" />
       <span className="[overflow-wrap:anywhere]">{t(`ticket.events.${sentenceOf(message)}`, values)}</span>
       <At iso={message.createdAt} className="ml-auto whitespace-nowrap" />
@@ -77,7 +77,7 @@ function Entry({ message, names }: { message: Message; names: ReadonlyMap<number
       className={note ? "border-warn/35 bg-warn-soft" : ""}
       mark={
         note && (
-          <span className="basis-full text-[13px] font-semibold text-warn @min-[460px]:basis-auto">
+          <span className="basis-full text-small font-semibold text-warn @min-[460px]:basis-auto">
             <Lock className="mr-1 inline size-3.5 align-[-2px]" aria-hidden />
             {t("ticket.staffOnly")}
           </span>

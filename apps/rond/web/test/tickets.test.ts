@@ -36,7 +36,7 @@ test("the filters", () => {
 
 test("only what was not there before is new, and nothing is on the first look", () => {
   assert.deepEqual(arrivals(null, list), []);
-  assert.deepEqual(arrivals(new Set([10, 11, 99]), list), [12, 13]);
+  assert.deepEqual(arrivals(new Set([10, 11, 99]), list).map((t) => t.id), [12, 13]);
 });
 
 test("somebody who is on two tickets is one person, not two with the same name", () => {

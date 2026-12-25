@@ -8,7 +8,7 @@ import { firstName } from "../tickets/names";
 import { News, StatusRing } from "../tickets/parts";
 
 const useMine = () => useLive<TicketList>("/api/tickets/mine");
-/** More than this only on request: the form next to it matters more. */
+/** More than this only on request, except when there is news: the form next to it matters more. */
 const FEW = 6;
 
 function Report({ ticket }: { ticket: TicketSummary }) {
@@ -20,7 +20,7 @@ function Report({ ticket }: { ticket: TicketSummary }) {
         <StatusRing status={ticket.status} />
         <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
           <span className="line-clamp-2 leading-snug font-semibold">{ticket.title}</span>
-          <span className="flex flex-wrap gap-x-3 text-[13px] text-muted">
+          <span className="flex flex-wrap gap-x-3 text-small text-muted">
             <span className={cx(ticket.status === "waiting" && "font-semibold text-warn")}>{t(`mine.line.${ticket.status}`, { name })}</span>
             {ticket.unread && <News />}
           </span>
@@ -36,6 +36,7 @@ export function MyReports() {
   const { t } = useTranslation();
   const { data, error, refresh } = useMine();
   const [all, setAll] = useState(false);
+  const shown = data?.tickets.filter((ticket, i) => all || i < FEW || ticket.unread) ?? [];
   return (
     <Card className="p-5 md:p-[22px]">
       <h2 className="pb-2 text-lg leading-snug tracking-tight">{t("mine.title")}</h2>
@@ -53,11 +54,11 @@ export function MyReports() {
       ) : (
         <>
           <ul>
-            {(all ? data.tickets : data.tickets.slice(0, FEW)).map((ticket) => (
+            {shown.map((ticket) => (
               <Report key={ticket.id} ticket={ticket} />
             ))}
           </ul>
-          {!all && data.tickets.length > FEW && (
+          {shown.length < data.tickets.length && (
             <Button variant="ghost" size="sm" className="-ml-3.5" onClick={() => setAll(true)}>
               {t("mine.all", { total: data.tickets.length })}
             </Button>
@@ -80,7 +81,7 @@ export function Answered() {
           <Link to={`/tickets/${ticket.id}`} className="flex items-center gap-3 rounded-lg border border-brand bg-brand-soft px-4 py-3">
             <StatusRing status={ticket.status} size={32} />
             <span className="min-w-0 flex-1">
-              <span className="block text-[13px] text-link">{t("mine.news")}</span>
+              <span className="block text-small text-link">{t("mine.news")}</span>
               <span className="block truncate font-semibold">{ticket.title}</span>
             </span>
             <ChevronRight className="size-5 shrink-0 text-link" aria-hidden />

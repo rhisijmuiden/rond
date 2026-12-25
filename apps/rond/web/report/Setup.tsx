@@ -18,12 +18,13 @@ async function whatIsDone(myId: number): Promise<Done> {
     get<{ enabled: boolean }>("/api/settings/sso"),
     get<{ enabled: boolean; host: string }>("/api/settings/mail"),
     get<{ enabled: boolean; targetIds: number[] }>("/api/backup/schedule"),
-    get<{ users: { id: number; roles: string[] }[] }>("/api/users"),
+    get<{ users: { id: number; roles: string[]; authProvider: string }[] }>("/api/users"),
     get<CategoriesAdmin>("/api/settings/categories"),
   ]);
   return {
     sso: sso.enabled,
-    people: people.users.some((u) => u.id !== myId && u.roles.length > 0),
+    // The local account of the installation is an administrator as well, but not a colleague.
+    people: people.users.some((u) => u.id !== myId && (u.roles.some((r) => r !== "admin") || (u.roles.length > 0 && u.authProvider === "entra"))),
     categories: categories.some((c) => !c.archived && c.fixerIds.length > 0),
     mail: mail.enabled && !!mail.host,
     backup: schedule.enabled && schedule.targetIds.length > 0,
@@ -46,7 +47,7 @@ export function Setup({ myId }: { myId: number }) {
         <Ring value={count / STEPS.length} size={52} />
         <div>
           <h2 className="text-lg leading-snug tracking-tight">{t("setup.title")}</h2>
-          <p className="text-[13px] text-muted">{t("setup.progress", { done: count, total: STEPS.length })}</p>
+          <p className="text-small text-muted">{t("setup.progress", { done: count, total: STEPS.length })}</p>
         </div>
       </header>
       <ul className="mt-4 grid gap-2 md:grid-cols-2 xl:grid-cols-5">
@@ -56,7 +57,7 @@ export function Setup({ myId }: { myId: number }) {
               <Ring value={done[key] ? 1 : 0} size={20} className="mt-px" />
               <span className="min-w-0">
                 <span className={cx("block font-semibold", !done[key] && "text-link")}>{t(`setup.steps.${key}.name`)}</span>
-                <span className="block text-[13px] text-muted">{done[key] ? t("setup.done") : t(`setup.steps.${key}.text`)}</span>
+                <span className="block text-small text-muted">{done[key] ? t("setup.done") : t(`setup.steps.${key}.text`)}</span>
               </span>
             </Link>
           </li>

@@ -7,8 +7,8 @@
     "team": "Team",
     "categories": "Categories",
     "open": "{{count}} open",
-    "answers_one": "{{count}} new message",
-    "answers_other": "{{count}} new messages"
+    "answers_one": "{{count}} report with news",
+    "answers_other": "{{count}} reports with news"
   },
   "status": {
     "new": "New",
@@ -17,7 +17,7 @@
     "waitingForYou": "Waiting for you",
     "done": "Done",
     "urgent": "Urgent",
-    "news": "New message"
+    "news": "News"
   },
   "who": {
     "nobody": "Nobody",
@@ -71,7 +71,7 @@
   "mine": {
     "title": "My reports",
     "empty": "You have not reported anything yet. What you report shows up here, with a ring that closes when it is done.",
-    "news": "New message about",
+    "news": "News about",
     "all": "Show all {{total}}",
     "line": {
       "new": "Not taken yet",
@@ -121,7 +121,7 @@
     "withHelp": "with help from {{names}}",
     "clearPerson": "Tickets of {{name}}, show all again",
     "somebody": "This fixer",
-    "arrived_one": "A ticket came in.",
+    "arrived_one": "New ticket: {{title}}",
     "arrived_other": "{{count}} tickets came in.",
     "stale": "Updating does not work right now. You see how it was before.",
     "empty": {
@@ -192,6 +192,7 @@
     "category": "Category",
     "categorySave": "Move",
     "progress": "How is it going?",
+    "waitingHint": "The reporter gets no mail about this. Want to know something? Write a reply and pick I am asking something.",
     "urgentHint": "Goes to the top of the list.",
     "delete": "Delete ticket",
     "deleteTitle": "Delete ticket {{id}}",
@@ -243,10 +244,10 @@
     "helping_other": "helping with {{count}}",
     "nothing": "No open tickets",
     "skills": "What are you good at?",
-    "skillsHint": "New reports in these categories come to you.",
+    "skillsHint": "New reports in these categories come to you. As long as nobody has picked a category, its reports go to all fixers.",
     "noSkills": "No category picked yet.",
     "mail": "Mail about new reports",
-    "mailHint": "Only about your categories. You always get mail about your own tickets.",
+    "mailHint": "About your categories, and about categories nobody has picked yet. You always get mail about your own tickets.",
     "alone": "There are no other fixers yet."
   },
   "categories": {

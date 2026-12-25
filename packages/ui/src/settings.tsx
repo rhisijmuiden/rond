@@ -78,10 +78,10 @@ export function SaveBar({ form, children }: { form: Pick<ReturnType<typeof useSe
             {result.text}
           </Alert>
         ) : (
-          <p className="text-[13px] text-muted max-md:px-1">{t(dirty ? "common.unsaved" : "common.allSaved")}</p>
+          <p className="text-small text-muted max-md:px-1">{t(dirty ? "common.unsaved" : "common.allSaved")}</p>
         )}
       </div>
-      <div className="flex gap-2.5 max-md:w-full max-md:*:flex-1">
+      <div className="flex flex-wrap gap-2.5 max-md:w-full max-md:*:flex-1">
         {children}
         <Button loading={busy === "save"} disabled={!dirty || !!busy} onClick={() => void save()}>
           {t("common.save")}

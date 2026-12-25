@@ -23,7 +23,7 @@ function Tip({ dot, name }: { dot: Dot; name: string }) {
   const side = dot.x < PLOT.width * 0.3 ? "-translate-x-[15%]" : dot.x > PLOT.width * 0.7 ? "-translate-x-[85%]" : "-translate-x-1/2";
   const below = dot.y < PLOT.height * 0.3;
   return (
-    <span style={at({ x: dot.x, y: dot.y + (below ? 24 : -24) })} className={cx("pointer-events-none absolute z-2 w-max max-w-60 rounded-md bg-white px-3 py-2 text-[13px] leading-snug text-ink shadow-lg", side, !below && "-translate-y-full")}>
+    <span style={at({ x: dot.x, y: dot.y + (below ? 24 : -24) })} className={cx("pointer-events-none absolute z-2 w-max max-w-60 rounded-md bg-white px-3 py-2 text-small leading-snug text-ink shadow-lg", side, !below && "-translate-y-full")}>
       <strong className="line-clamp-2 font-semibold [overflow-wrap:anywhere]">{dot.tickets.length > 1 ? t("orbit.more", { count: dot.tickets.length }) : ticket!.title}</strong>
       <span className="block">
         {t(`status.${dot.status}`)}, {name}
@@ -48,7 +48,7 @@ export function Orbit({ tickets, names, pointed }: { tickets: TicketSummary[]; n
     <section className="on-dark flex flex-col items-center gap-2 rounded-xl bg-ink px-2 pt-5 pb-4 text-white">
       <header className="w-full px-4">
         <h2 className="text-lg tracking-tight">{t("orbit.title")}</h2>
-        <p className="text-[13px] text-sidebar-fg">{t("orbit.intro")}</p>
+        <p className="text-small text-sidebar-fg">{t("orbit.intro")}</p>
         <p className="sr-only">{t("orbit.same")}</p>
       </header>
       <div aria-hidden className="@container w-full max-w-[440px]">
