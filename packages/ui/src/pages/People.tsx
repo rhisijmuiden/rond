@@ -5,7 +5,8 @@ import { Link } from "react-router-dom";
 import { del, get, post, put } from "../api";
 import { Avatar } from "../components/Avatar";
 import { ConfirmDialog, Dialog } from "../components/Dialog";
-import { Alert, Button, Card, Chip, Field, IconButton, Input, LoadFailed, Loading, PageHeader, Pill, cx, type Tone } from "../components/ui";
+import { RoleChips } from "../components/RoleChips";
+import { Alert, Button, Card, Chip, Field, IconButton, Input, LoadFailed, Loading, PageHeader, Pill, Tick, cx } from "../components/ui";
 import { useErrorText } from "../errors";
 import { currentLanguage, formatDateTime } from "../i18n";
 import { ROLES, type Role } from "../roles";
@@ -23,22 +24,6 @@ interface Person {
   lastSeenAt: string | null;
 }
 
-const ROLE_TONE: Record<Role, Tone> = { fixer: "info", lead: "warn", admin: "bad" };
-
-export function RoleChips({ roles }: { roles: Role[] }) {
-  const { t } = useTranslation();
-  return (
-    <span className="flex flex-wrap gap-1.5">
-      {roles.length === 0 && <Chip>{t("roles.customer.name")}</Chip>}
-      {roles.map((r) => (
-        <Chip key={r} tone={ROLE_TONE[r]}>
-          {t(`roles.${r}.name`)}
-        </Chip>
-      ))}
-    </span>
-  );
-}
-
 /** Someone's roles as large tick boxes, each with what it allows. */
 function RolePicker({ value, onChange }: { value: Role[]; onChange: (roles: Role[]) => void }) {
   const { t } = useTranslation();
@@ -46,20 +31,11 @@ function RolePicker({ value, onChange }: { value: Role[]; onChange: (roles: Role
     <fieldset>
       <legend className="mb-1.5 font-semibold">{t("people.roles")}</legend>
       <div className="grid gap-2">
-        {ROLES.map((r) => {
-          const on = value.includes(r);
-          return (
-            <label key={r} className={cx("flex cursor-pointer items-start gap-3 rounded-md border px-3.5 py-3 transition-colors", on ? "border-brand bg-brand-soft" : "border-line hover:border-brand-light")}>
-              <input type="checkbox" checked={on} onChange={() => onChange(ROLES.filter((x) => (x === r ? !on : value.includes(x))))} className="mt-0.5 size-[18px] shrink-0 accent-brand" />
-              <span>
-                <span className="block font-semibold">{t(`roles.${r}.name`)}</span>
-                <span className="block text-[13px] text-muted">{t(`roles.${r}.hint`)}</span>
-              </span>
-            </label>
-          );
-        })}
+        {ROLES.map((r) => (
+          <Tick key={r} checked={value.includes(r)} onChange={(on) => onChange(ROLES.filter((x) => (x === r ? on : value.includes(x))))} label={t(`roles.${r}.name`)} description={t(`roles.${r}.hint`)} />
+        ))}
       </div>
-      <p className="mt-1.5 text-[13px] text-muted">{t("people.rolesHint")}</p>
+      <p className="mt-1.5 text-small text-muted">{t("people.rolesHint")}</p>
     </fieldset>
   );
 }
@@ -132,7 +108,8 @@ function PersonDialog({ person, onClose, onSaved }: { /** null: add someone. */ 
             <Field label={t("account.name")} optional>
               {(f) => <Input {...f} value={displayName} autoComplete="off" onChange={(e) => setDisplayName(e.target.value)} />}
             </Field>
-            <Field label={t("account.email")} optional>
+            {/* Without one, mail goes to the user name when that is an address. */}
+            <Field label={t("account.email")} hint={!/@.+\../.test(username) && t("people.emailHint")} optional>
               {(f) => <Input {...f} type="email" value={email} autoComplete="off" onChange={(e) => setEmail(e.target.value)} />}
             </Field>
             <Field label={t(person ? "account.newPassword" : "auth.password")} hint={t(person ? "people.keepPassword" : "account.passwordHint")} className="md:col-span-2">
@@ -142,7 +119,7 @@ function PersonDialog({ person, onClose, onSaved }: { /** null: add someone. */ 
         )}
         <RolePicker value={roles} onChange={setRoles} />
         {!person && (
-          <button type="button" onClick={() => setLocal(!local)} className="min-h-6 text-left text-[13px] font-semibold text-link underline underline-offset-3">
+          <button type="button" onClick={() => setLocal(!local)} className="min-h-6 text-left text-small font-semibold text-link underline underline-offset-3">
             {t(local ? "people.useMicrosoft" : "people.useLocal")}
           </button>
         )}
@@ -233,17 +210,18 @@ export function PeoplePage() {
                     <tr key={p.id} className="group">
                       <td className={TD}>
                         <div className="flex items-start gap-3 md:items-center">
-                          <Avatar id={p.id} name={name} />
+                          {/* Very large letters leave no room for it on a phone. */}
+                          <Avatar id={p.id} name={name} className="size-9 text-xs max-[16rem]:hidden" />
                           <div className="min-w-0 [overflow-wrap:anywhere]">
                             <p className="font-semibold">
                               {name}
                               {p.id === me?.id && <span className="font-normal text-muted"> ({t("people.you")})</span>}
                             </p>
-                            {p.displayName && <p className="text-[13px] text-muted">{p.username}</p>}
+                            {p.displayName && <p className="text-small text-muted">{p.username}</p>}
                             <div className="mt-2 md:hidden">
                               <RoleChips roles={p.roles} />
                             </div>
-                            <p className="mt-1.5 text-[13px] text-muted lg:hidden">{signIn(p)}</p>
+                            <p className="mt-1.5 text-small text-muted lg:hidden">{signIn(p)}</p>
                           </div>
                         </div>
                       </td>
@@ -293,7 +271,7 @@ export function PeoplePage() {
             load();
           }}
         >
-          {t(removing.authProvider === "entra" ? "people.removeHint" : "people.removeLocalHint")}
+          {t(removing.authProvider === "entra" ? "people.removeHint" : "people.removeLocalHint")} {removing.roles.length > 0 && t("people.removeWork")}
         </ConfirmDialog>
       )}
     </>

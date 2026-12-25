@@ -55,6 +55,7 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_read_timeout 1h;  # restoring a large backup takes longer than the usual minute
     }
 }
 ```
@@ -98,7 +99,22 @@ Only sign-in names in your domains get in. Everybody who signs in for the first 
 
 Add your team on the page with people: use their Microsoft sign-in address and pick the roles. They do not have to have signed in before. Make at least one of them administrator, so you do not depend on the `admin` account.
 
-## 7. Backup to a NAS
+## 7. Mail through Microsoft 365
+
+Rond can send its mail from a mailbox in Microsoft 365, with the app registration of step 5. It needs no mail server and no password. A shared mailbox is fine. On the page **Mail** in Rond:
+
+1. Choose **Microsoft 365** and fill in the main address of the mailbox. Save, but not when Rond already sends mail in another way: then leave that for step 4, or mail stops until Microsoft is ready.
+2. Give the app permission for this one mailbox. The commands for that are on the page, with everything filled in. Run them in PowerShell on your own computer and sign in as an Exchange administrator or a global administrator. At the end it has to say `True` under `InScope`.
+3. Wait 30 minutes to 2 hours: that is how long Microsoft needs. An attempt to send in between can make it take longer.
+4. Send a test mail. When it arrives, turn on sending and save.
+
+Leave the API permissions of step 5 as they are. With the application permission `Mail.Send` you do not need PowerShell, but then the app may send mail as everyone in your organisation, also after the commands. The page tells you when that is so, and how to undo it.
+
+What Rond sends is under *Sent Items* in the mailbox. When an address does not exist, the report about that comes into the mailbox too. When the client secret of step 5 ends, sending stops. Rond keeps its mail for almost three days, and sends it as soon as you fill in a new secret.
+
+Another mail server works as well: choose **Own mail server (SMTP)**.
+
+## 8. Backup to a NAS
 
 On the NAS, make a shared folder just for this, for example `rond-backup`, and a user who may only write there. In Rond, on the backup page:
 
@@ -111,7 +127,9 @@ A backup holds everything, including the key that protects stored passwords. Let
 
 **Restoring on a new machine:** install Rond, sign in as `admin` with the new first password, add the same location, choose the backup and restore it. Rond restarts, everybody has to sign in again, and from then on the accounts from the backup apply. `/etc/rond/env` is not in the backup.
 
-## 8. Updates
+A backup only goes back into the version that made it, or a newer one. If Rond says that a backup is newer, install that version first.
+
+## 9. Updates
 
 Rond checks for new versions by itself. An administrator installs them with one click; Rond is away for a few seconds.
 

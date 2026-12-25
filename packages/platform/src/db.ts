@@ -17,6 +17,25 @@ export class Db extends DatabaseSync {
     }
     return statement;
   }
+
+  /**
+   * All of it or nothing. `fn` cannot be async: other requests would write in the same transaction meanwhile.
+   * Inside another transaction it is a part of that one: if it fails, only this part is undone and the error goes on.
+   */
+  transaction<T>(fn: () => T extends PromiseLike<unknown> ? never : T): T {
+    const [begin, commit, rollback] = this.isTransaction
+      ? ["SAVEPOINT part", "RELEASE part", "ROLLBACK TO part; RELEASE part"]
+      : ["BEGIN IMMEDIATE", "COMMIT", "ROLLBACK"];
+    this.exec(begin);
+    try {
+      const result = fn();
+      this.exec(commit);
+      return result;
+    } catch (err) {
+      if (this.isTransaction) this.exec(rollback); // SQLite already did it itself after some errors, like a full disk
+      throw err;
+    }
+  }
 }
 
 /** UTC, ISO 8601 with "Z", so browsers never read it as local time. */
@@ -94,15 +113,10 @@ export function migrate(db: Db, migrations: string[] = MIGRATIONS, scope = "plat
   );
   migrations.forEach((sql, idx) => {
     if (done.has(idx)) return;
-    db.exec("BEGIN");
-    try {
+    db.transaction(() => {
       db.exec(sql);
       db.prepare("INSERT INTO migrations (scope, idx) VALUES (?, ?)").run(scope, idx);
-      db.exec("COMMIT");
-    } catch (err) {
-      db.exec("ROLLBACK");
-      throw err;
-    }
+    });
   });
 }
 

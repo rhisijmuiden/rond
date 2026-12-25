@@ -30,8 +30,12 @@ jobs:
       - run: pnpm test
       - name: Known security holes in dependencies
         run: pnpm audit --audit-level high
-      - run: pnpm --filter @rond/app build
       - name: Build the package
         run: |
-          packaging/debian/build-deb.sh "$(node -p "require('./package.json').version")" build
-          dpkg-deb --info build/*.deb
+          export ROND_VERSION="$(jq -r .version package.json)-test.$GITHUB_RUN_ID" # no release has this one, so apt always installs it
+          pnpm --filter @rond/app build
+          packaging/debian/build-deb.sh "$ROND_VERSION" build
+      - name: Try it on Debian 13
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: packaging/test/try-package.sh build/*.deb --releases

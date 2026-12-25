@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { cpSync, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, statfsSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, statfsSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -9,6 +9,7 @@ import * as z from "zod";
 import { HttpError, type PlatformContext } from "../context.js";
 import { dbFile, openDb, type Db } from "../db.js";
 import { INITIAL_PASSWORD_FILE } from "../initial-password.js";
+import { compareVersions } from "../semver.js";
 import { diffManifest, scanTree, type Manifest } from "./manifest.js";
 import { createTarget, SECRET_KEYS, type BackupTarget, type Protocol } from "./targets/index.js";
 
@@ -61,17 +62,24 @@ export type BackupSources = Record<string, string>;
 
 const PENDING = "restore-pending.json";
 
+/** The end of the name that `backUp` gives an archive or its description, while the upload is not complete. */
+const HALF = /^\d{8}T\d{6}Z_(full|incr)_[\da-f]{8}\.tar\.gz(\.json)?\.part$/;
+
 export class BackupEngine {
   private running = false;
+  /** A restore is ready and waits for the restart. */
+  private restored = false;
+  /** Why the last restore since the start failed. Whoever asked for it may have missed the answer: a proxy does not wait forever. */
+  restoreError: { error: string; message: string } | null = null;
   constructor(private ctx: PlatformContext, private sources: () => BackupSources) {}
 
   get isRunning() {
-    return this.running;
+    return this.running || this.restored;
   }
 
   /** One backup or restore at a time. */
   private async exclusive<T>(fn: () => Promise<T>): Promise<T> {
-    if (this.running) throw new HttpError(409, "backup_running", "A backup or restore is already running");
+    if (this.isRunning) throw new HttpError(409, "backup_running", "A backup or restore is already running");
     this.running = true;
     try {
       return await fn();
@@ -80,13 +88,13 @@ export class BackupEngine {
     }
   }
 
-  /** Clears up after a stop halfway a backup: the run would stay "running" and its files can be large. Call on start. */
+  /** Clears up after a stop halfway a backup or restore: the run would stay "running" and the files can be large. Call on start. */
   recover() {
     this.ctx.db
       .prepare("UPDATE backup_runs SET status = 'failed', error = 'Interrupted by a restart', finished_at = ? WHERE status = 'running'")
       .run(new Date().toISOString());
     for (const name of readdirSync(this.ctx.config.dataDir))
-      if (/^\.(backup|catalog)-/.test(name)) rmSync(join(this.ctx.config.dataDir, name), { recursive: true, force: true });
+      if (/^(\.(backup|catalog)-|restore$)/.test(name)) rmSync(join(this.ctx.config.dataDir, name), { recursive: true, force: true });
   }
 
   // ---- targets -----------------------------------------------------------
@@ -161,10 +169,48 @@ export class BackupEngine {
 
   // ---- backup ------------------------------------------------------------
 
-  private lastSuccessful(targetId: number) {
-    return this.ctx.db
+  /** What an incremental backup builds on. Nothing when a file of it is gone from the location: then nobody could restore it. */
+  private lastSuccessful(targetId: number, there: string[] | null) {
+    const last = this.ctx.db
       .prepare("SELECT id, base_id, manifest FROM backup_runs WHERE target_id = ? AND status = 'success' AND manifest IS NOT NULL ORDER BY started_at DESC LIMIT 1")
       .get(targetId) as { id: string; base_id: string; manifest: string } | undefined;
+    if (!last || !there) return last;
+    const chain = this.ctx.db
+      .prepare("SELECT remote_name AS name FROM backup_runs WHERE target_id = ? AND base_id = ? AND status = 'success'")
+      .all(targetId, last.base_id) as { name: string }[];
+    const gone = chain.flatMap(({ name }) => [name, `${name}.json`]).filter((name) => !there.includes(name));
+    if (gone.length === 0) return last;
+    this.ctx.log.warn({ gone }, "files are gone from the backup location, so this backup is a full one");
+    return undefined;
+  }
+
+  /** What the names of our own archives begin with. Another installation can use the same folder. */
+  private get prefix() {
+    return `${this.ctx.config.app.id}_${this.ctx.config.hostname}_`;
+  }
+
+  /**
+   * The names of the files at the location, or null when it gives no list. Clears up what a stop halfway an upload left
+   * there: only one backup runs at a time, so nobody is still busy with it.
+   */
+  private async tidy(target: BackupTarget): Promise<string[] | null> {
+    let names: string[];
+    try {
+      names = (await target.list()).map((f) => f.name);
+    } catch (err) {
+      this.ctx.log.warn({ err }, "the backup location gives no list");
+      return null;
+    }
+    for (const name of names) {
+      if (!name.startsWith(this.prefix) || !HALF.test(name.slice(this.prefix.length))) continue;
+      try {
+        await target.remove(name);
+        this.ctx.log.info({ name }, "half a backup removed");
+      } catch (err) {
+        this.ctx.log.warn({ err, name }, "half a backup could not be removed");
+      }
+    }
+    return names;
   }
 
   run(targetId: number, requested: BackupKind) {
@@ -175,16 +221,21 @@ export class BackupEngine {
     const row = this.getTarget(targetId);
     const id = randomUUID();
     const startedAt = new Date();
-    const prev = requested === "incremental" ? this.lastSuccessful(targetId) : undefined;
-    const kind: BackupKind = prev ? "incremental" : "full";
-    const parentId = prev?.id ?? null;
-    const baseId = prev?.base_id ?? id;
+    // Before anything that takes time, so the page shows it at once. The kind can still change.
     this.ctx.db
-      .prepare("INSERT INTO backup_runs (id, target_id, kind, parent_id, base_id, status, started_at) VALUES (?, ?, ?, ?, ?, 'running', ?)")
-      .run(id, targetId, kind, parentId, baseId, startedAt.toISOString());
+      .prepare("INSERT INTO backup_runs (id, target_id, kind, status, started_at) VALUES (?, ?, ?, 'running', ?)")
+      .run(id, targetId, requested, startedAt.toISOString());
 
     let work: string | undefined;
     try {
+      const target = this.target(row);
+      const there = await this.tidy(target);
+      const prev = requested === "incremental" ? this.lastSuccessful(targetId, there) : undefined;
+      const kind: BackupKind = prev ? "incremental" : "full";
+      const parentId = prev?.id ?? null;
+      const baseId = prev?.base_id ?? id;
+      this.ctx.db.prepare("UPDATE backup_runs SET kind = ?, parent_id = ?, base_id = ? WHERE id = ?").run(kind, parentId, baseId, id);
+
       work = await mkdtemp(join(this.ctx.config.dataDir, ".backup-"));
       // 1. Snapshot of the database. One synchronous statement on our own connection, so nothing is written in between.
       const dbDir = join(work, "db");
@@ -215,7 +266,7 @@ export class BackupEngine {
         symlinkSync(join(roots[rootKey]!, e.path.slice(rootKey.length + 1)), link);
       }
       const stamp = startedAt.toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
-      const archive = `${this.ctx.config.app.id}_${this.ctx.config.hostname}_${stamp}_${kind === "full" ? "full" : "incr"}_${id.slice(0, 8)}.tar.gz`;
+      const archive = `${this.prefix}${stamp}_${kind === "full" ? "full" : "incr"}_${id.slice(0, 8)}.tar.gz`;
       const meta: BackupMeta = {
         format: 1,
         id,
@@ -240,9 +291,11 @@ export class BackupEngine {
       writeFileSync(metaPath, JSON.stringify(meta));
 
       // 4. Upload archive first, then metadata (metadata marks the backup as complete on the remote).
-      const target = this.target(row);
       await target.upload(archivePath, archive);
-      await target.upload(metaPath, `${archive}.json`);
+      await target.upload(metaPath, `${archive}.json`).catch(async (err) => {
+        await target.remove(archive).catch(() => undefined); // nobody can restore it now, and retention would never find it
+        throw err;
+      });
 
       this.ctx.db
         .prepare("UPDATE backup_runs SET status = 'success', remote_name = ?, size_bytes = ?, file_count = ?, manifest = ?, finished_at = ? WHERE id = ?")
@@ -323,24 +376,39 @@ export class BackupEngine {
    */
   prepareRestore(targetId: number, backupId: string) {
     return this.exclusive(async () => {
-      const remote = await this.listRemote(targetId);
-      const byId = new Map(remote.map((m) => [m.id, m]));
-      const chain: Omit<BackupMeta, "manifest">[] = [];
-      for (let cur = byId.get(backupId); cur; cur = cur.parentId ? byId.get(cur.parentId) : undefined) {
-        chain.unshift(cur);
-        if (cur.kind === "full") break;
-      }
-      if (chain.length === 0 || chain[0]!.kind !== "full") throw new HttpError(409, "backup_incomplete", "Backup chain is incomplete: the full backup it depends on is missing");
-
+      this.restoreError = null;
       const dir = join(this.ctx.config.dataDir, "restore");
-      rmSync(dir, { recursive: true, force: true });
-      const tree = join(dir, "tree");
-      mkdirSync(tree, { recursive: true });
-      return await this.unpack(targetId, backupId, chain, dir, tree).catch((err) => {
+      try {
+        const chain = await this.chainOf(targetId, backupId);
+        rmSync(dir, { recursive: true, force: true });
+        const tree = join(dir, "tree");
+        mkdirSync(tree, { recursive: true });
+        const prepared = await this.unpack(targetId, backupId, chain, dir, tree);
+        this.restored = true;
+        return prepared;
+      } catch (err) {
         rmSync(dir, { recursive: true, force: true }); // it can be large and holds the secret key of the backup
+        this.restoreError = { error: err instanceof HttpError ? err.code : "error", message: (err as Error).message };
+        this.ctx.log.error({ err, targetId, backupId }, "restore failed, nothing has changed");
         throw err;
-      });
+      }
     });
+  }
+
+  /** The backups that are needed for this one: the full one it builds on and everything in between. */
+  private async chainOf(targetId: number, backupId: string) {
+    const remote = await this.listRemote(targetId);
+    const byId = new Map(remote.map((m) => [m.id, m]));
+    const chosen = byId.get(backupId);
+    // It can have something that this version does not know, such as another folder with files. That would be lost without a word.
+    if (chosen && compareVersions(chosen.version, this.ctx.config.version) > 0) throw new HttpError(409, "backup_newer", chosen.version);
+    const chain: Omit<BackupMeta, "manifest">[] = [];
+    for (let cur = chosen; cur; cur = cur.parentId ? byId.get(cur.parentId) : undefined) {
+      chain.unshift(cur);
+      if (cur.kind === "full") break;
+    }
+    if (chain[0]?.kind !== "full") throw new HttpError(409, "backup_incomplete", "Backup chain is incomplete: the full backup it depends on is missing");
+    return chain;
   }
 
   private async unpack(targetId: number, backupId: string, chain: Omit<BackupMeta, "manifest">[], dir: string, tree: string) {
@@ -396,7 +464,8 @@ function cleanSnapshot(dir: string) {
     db = openDb(dir);
     // Everybody signs in again: a session in the backup may have been ended since, by signing out or with a new password.
     // The run that made this backup was still "running" in its own copy.
-    db.exec("DELETE FROM sessions; DELETE FROM backup_runs WHERE status = 'running'");
+    // And the next backup is a full one: retention can have removed what it would build on since then.
+    db.exec("DELETE FROM sessions; DELETE FROM backup_runs WHERE status = 'running'; UPDATE backup_runs SET manifest = NULL");
   } catch (err) {
     throw damaged((err as Error).message);
   } finally {
@@ -414,24 +483,45 @@ export const safeArchiveName = (name: unknown) => typeof name === "string" && /^
 export const safeRelPath = (p: unknown) =>
   typeof p === "string" && p.length > 0 && !p.startsWith("/") && !p.includes("\0") && p.split("/").every((seg) => seg !== "..");
 
+/**
+ * Copies a folder. The filter lets everything through, but it makes Node copy file by file. Without one Node takes a
+ * shortcut that says nothing about a full disk: a file then stops halfway, and nobody hears about it.
+ */
+const copyFolder = (from: string, to: string) => cpSync(from, to, { recursive: true, preserveTimestamps: true, filter: () => true });
+
+/** Moves a folder, or copies it when it goes to another disk. */
+function move(from: string, to: string) {
+  try {
+    renameSync(from, to);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "EXDEV") throw err;
+    copyFolder(from, to);
+  }
+}
+
 /** Applies a prepared restore. Must run before the database is opened. Returns true when a restore was applied. */
 export function applyPendingRestore(dataDir: string, confDir: string, log: (msg: string) => void = console.log): boolean {
   const pendingFile = join(dataDir, PENDING);
   if (!existsSync(pendingFile)) return false;
   const pending = JSON.parse(readFileSync(pendingFile, "utf8")) as { tree: string; backupId: string; sources: BackupSources };
   const { tree } = pending;
+  if (!existsSync(dbFile(join(tree, "db")))) {
+    rmSync(pendingFile);
+    log(`Restore of backup ${pending.backupId} skipped: its files are gone. Nothing has changed`);
+    return false;
+  }
   // Database.
   for (const suffix of ["", "-wal", "-shm"]) rmSync(`${dbFile(dataDir)}${suffix}`, { force: true });
   cpSync(dbFile(join(tree, "db")), dbFile(dataDir));
   // Configuration (includes secret.key, required to decrypt stored credentials).
-  if (existsSync(join(tree, "conf"))) cpSync(join(tree, "conf"), confDir, { recursive: true, force: true, preserveTimestamps: true });
-  // App sources.
+  if (existsSync(join(tree, "conf"))) copyFolder(join(tree, "conf"), confDir);
+  // App sources. Moved, because there may be no room for them twice. After a stop halfway the next start does the rest.
   for (const [label, path] of Object.entries(pending.sources ?? {})) {
     const src = join(tree, "files", label);
     if (!existsSync(src)) continue;
     rmSync(path, { recursive: true, force: true });
-    mkdirSync(path, { recursive: true });
-    cpSync(src, path, { recursive: true, preserveTimestamps: true });
+    mkdirSync(dirname(path), { recursive: true });
+    move(src, path);
   }
   rmSync(pendingFile);
   rmSync(dirname(tree), { recursive: true, force: true });

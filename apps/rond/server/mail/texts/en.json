@@ -1,0 +1,90 @@
+{
+  "someone": "Someone",
+  "open": "Open in Rond",
+  "footer": "Please answer in Rond: nobody reads replies to this mail.",
+  "new": {
+    "heading": "New report: {{category}}",
+    "text": "{{actor}} reported something. Can you take it?",
+    "why": "You get this mail because new reports in this category come to you. You can turn that off in Rond."
+  },
+  "moved": {
+    "heading": "{{actor}} moved this report to {{category}}",
+    "text": "Nobody is working on it yet. Can you take it?",
+    "why": "You get this mail because new reports in this category come to you. You can turn that off in Rond."
+  },
+  "returned": {
+    "heading": "This report is free again",
+    "text": "Nobody is working on it now. Can you take it?",
+    "why": "You get this mail because you can take this report. You can turn off mail about new reports in Rond."
+  },
+  "assigned": {
+    "heading": "{{actor}} gave you this report",
+    "text": "It now has your name on it. This is the report:",
+    "why": "You get this mail because this report was given to you."
+  },
+  "help": {
+    "heading": "{{actor}} asks for your help",
+    "text": "Can you have a look?",
+    "why": "You get this mail because someone asked for your help."
+  },
+  "passedOn": {
+    "heading": "This report is no longer with you",
+    "text": "{{actor}} gave it to {{person}}.",
+    "why": "You get this mail because this report was with you."
+  },
+  "takenOver": {
+    "heading": "This report is no longer with you",
+    "text": "{{actor}} took it over.",
+    "why": "You get this mail because this report was with you."
+  },
+  "madeFree": {
+    "heading": "This report is no longer with you",
+    "text": "{{actor}} made it free again, so someone else can take it.",
+    "why": "You get this mail because this report was with you."
+  },
+  "taken": {
+    "heading": "{{person}} is working on your report",
+    "text": "You will hear from us as soon as there is news.",
+    "why": "You get this mail because you reported this."
+  },
+  "reply": {
+    "heading": "{{actor}} replied to your report",
+    "text": "This is the reply:",
+    "why": "You get this mail because you reported this."
+  },
+  "question": {
+    "heading": "{{actor}} has a question for you",
+    "text": "With your answer we can go on.",
+    "why": "You get this mail because you reported this."
+  },
+  "closed": {
+    "heading": "Your report is done",
+    "text": "{{actor}} finished it. Not solved after all? Pick that in Rond and it opens again.",
+    "why": "You get this mail because you reported this."
+  },
+  "answer": {
+    "heading": "{{actor}} replied",
+    "text": "There is a new message from the person who reported this:",
+    "why": "You get this mail because this report is with you."
+  },
+  "reopened": {
+    "heading": "This report is open again",
+    "text": "It is not solved yet, says {{actor}}:",
+    "why": "You get this mail because this report is with you."
+  },
+  "closedByReporter": {
+    "heading": "{{actor}} closed this report",
+    "text": "The person who reported it closed it. There is nothing left for you to do.",
+    "why": "You get this mail because you were working on this report."
+  },
+  "closedByColleague": {
+    "heading": "{{actor}} closed this report",
+    "text": "There is nothing left for you to do.",
+    "why": "You get this mail because you were working on this report."
+  },
+  "note": {
+    "heading": "{{actor}} wrote a note",
+    "text": "Only fixers can read it.",
+    "why": "You get this mail because you are working on this report."
+  }
+}

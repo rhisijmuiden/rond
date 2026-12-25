@@ -1,0 +1,7 @@
+{
+  "apps": ["platform"],
+  "changes": [
+    { "kind": "improved", "en": "Restoring a large backup: the page now waits until it is done, however long that takes, and tells why when it does not work.", "nl": "Een grote back-up terugzetten: de pagina wacht nu tot het klaar is, hoelang dat ook duurt, en vertelt waarom als het niet lukt." },
+    { "kind": "improved", "en": "A backup from a newer version is refused before anything changes, and you see which version it needs.", "nl": "Een back-up uit een nieuwere versie wordt geweigerd voordat er iets verandert, en je ziet welke versie ervoor nodig is." }
+  ]
+}

@@ -1,0 +1,90 @@
+{
+  "someone": "Iemand",
+  "open": "Openen in Rond",
+  "footer": "Reageer in Rond: antwoorden op deze mail worden niet gelezen.",
+  "new": {
+    "heading": "Nieuwe melding: {{category}}",
+    "text": "{{actor}} heeft iets gemeld. Pak jij het op?",
+    "why": "Je krijgt deze mail omdat nieuwe meldingen in deze categorie bij jou binnenkomen. Dat kun je uitzetten in Rond."
+  },
+  "moved": {
+    "heading": "{{actor}} heeft deze melding verplaatst naar {{category}}",
+    "text": "Er is nog niemand mee bezig. Pak jij hem op?",
+    "why": "Je krijgt deze mail omdat nieuwe meldingen in deze categorie bij jou binnenkomen. Dat kun je uitzetten in Rond."
+  },
+  "returned": {
+    "heading": "Deze melding is weer vrij",
+    "text": "Er is nu niemand mee bezig. Pak jij hem op?",
+    "why": "Je krijgt deze mail omdat je deze melding kunt oppakken. Mail over nieuwe meldingen kun je uitzetten in Rond."
+  },
+  "assigned": {
+    "heading": "{{actor}} heeft jou deze melding gegeven",
+    "text": "Hij staat nu op jouw naam. Dit is de melding:",
+    "why": "Je krijgt deze mail omdat deze melding aan jou is gegeven."
+  },
+  "help": {
+    "heading": "{{actor}} vraagt je om hulp",
+    "text": "Kun je even meekijken?",
+    "why": "Je krijgt deze mail omdat iemand je om hulp vraagt."
+  },
+  "passedOn": {
+    "heading": "Deze melding ligt niet meer bij jou",
+    "text": "{{actor}} heeft hem aan {{person}} gegeven.",
+    "why": "Je krijgt deze mail omdat deze melding bij jou lag."
+  },
+  "takenOver": {
+    "heading": "Deze melding ligt niet meer bij jou",
+    "text": "{{actor}} heeft hem overgenomen.",
+    "why": "Je krijgt deze mail omdat deze melding bij jou lag."
+  },
+  "madeFree": {
+    "heading": "Deze melding ligt niet meer bij jou",
+    "text": "{{actor}} heeft hem weer vrijgegeven, zodat iemand anders hem kan oppakken.",
+    "why": "Je krijgt deze mail omdat deze melding bij jou lag."
+  },
+  "taken": {
+    "heading": "{{person}} is met je melding bezig",
+    "text": "Je hoort van ons zodra er nieuws is.",
+    "why": "Je krijgt deze mail omdat je dit hebt gemeld."
+  },
+  "reply": {
+    "heading": "{{actor}} heeft gereageerd op je melding",
+    "text": "Dit is de reactie:",
+    "why": "Je krijgt deze mail omdat je dit hebt gemeld."
+  },
+  "question": {
+    "heading": "{{actor}} heeft een vraag voor je",
+    "text": "Met jouw antwoord kunnen we verder.",
+    "why": "Je krijgt deze mail omdat je dit hebt gemeld."
+  },
+  "closed": {
+    "heading": "Je melding is rond",
+    "text": "{{actor}} heeft hem afgerond. Toch niet opgelost? Kies dat in Rond, dan gaat hij weer open.",
+    "why": "Je krijgt deze mail omdat je dit hebt gemeld."
+  },
+  "answer": {
+    "heading": "{{actor}} heeft gereageerd",
+    "text": "Er is een nieuw bericht van de melder:",
+    "why": "Je krijgt deze mail omdat deze melding bij jou ligt."
+  },
+  "reopened": {
+    "heading": "Deze melding is weer open",
+    "text": "Het is nog niet opgelost, zegt {{actor}}:",
+    "why": "Je krijgt deze mail omdat deze melding bij jou ligt."
+  },
+  "closedByReporter": {
+    "heading": "{{actor}} heeft deze melding afgerond",
+    "text": "De melder heeft hem zelf afgerond. Je hoeft er niets meer aan te doen.",
+    "why": "Je krijgt deze mail omdat je aan deze melding werkte."
+  },
+  "closedByColleague": {
+    "heading": "{{actor}} heeft deze melding afgerond",
+    "text": "Je hoeft er niets meer aan te doen.",
+    "why": "Je krijgt deze mail omdat je aan deze melding werkte."
+  },
+  "note": {
+    "heading": "{{actor}} heeft een notitie geschreven",
+    "text": "Alleen Rondmakers kunnen hem lezen.",
+    "why": "Je krijgt deze mail omdat je aan deze melding werkt."
+  }
+}

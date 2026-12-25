@@ -7,12 +7,12 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createPlatform } from "@rond/platform";
-import { APP, MIGRATIONS, registerApp } from "../server/app.ts";
+import { PLATFORM_OPTIONS } from "../server/app.ts";
 
 test("reset-password works next to the running server", async () => {
   const root = mkdtempSync(join(tmpdir(), "rond-admin-"));
   Object.assign(process.env, { ROND_DATA_DIR: join(root, "data"), ROND_CONF_DIR: join(root, "conf"), ROND_DEFAULT_ADMIN: "" });
-  const p = await createPlatform({ app: APP, migrations: MIGRATIONS, register: registerApp });
+  const p = await createPlatform(PLATFORM_OPTIONS);
   const main = fileURLToPath(new URL("../server/main.ts", import.meta.url));
   const run = (...args: string[]) =>
     new Promise<{ code: number; out: string }>((resolve) =>

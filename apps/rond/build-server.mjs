@@ -1,6 +1,7 @@
-// Bundles the server into a single ESM file. Version comes from the root package.json or ROND_VERSION.
+// Bundles the server into a single ESM file. Version comes from the root package.json or ROND_VERSION, the colours of mail from the brand.
 import { build } from "esbuild";
 import { readFileSync } from "node:fs";
+import { brandTokens } from "../../branding/brand.mjs";
 
 const version = process.env.ROND_VERSION ?? JSON.parse(readFileSync(new URL("../../package.json", import.meta.url))).version;
 await build({
@@ -23,6 +24,6 @@ await build({
       "const __dirname = __pDirname(__filename);",
     ].join("\n"),
   },
-  define: { __ROND_VERSION__: JSON.stringify(version) },
+  define: { __ROND_VERSION__: JSON.stringify(version), __ROND_BRAND__: JSON.stringify(JSON.stringify(brandTokens())) },
   logLevel: "info",
 });

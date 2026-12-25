@@ -1,14 +1,21 @@
 import type { FastifyInstance } from "fastify";
-import type SMTPTransport from "nodemailer/lib/smtp-transport/index.js";
+import type { Mail } from "nodemailer";
+import type SMTPPool from "nodemailer/lib/smtp-pool/index.js";
 import * as z from "zod";
 import type { PlatformContext } from "./context.js";
 import { HttpError } from "./context.js";
+import type { GraphMail } from "./mail-graph.js";
 
 const KEY = "mail";
 const MASK = "********";
+/** One mail gets this long, however busy the mail server keeps the connection; the text of `mail_timeout` names it. In the background it can be longer: see `open`. */
+const SEND_TIMEOUT_MS = 30_000;
 
-export const mailConfigSchema = z.object({
+const fields = z.object({
   enabled: z.boolean().default(false),
+  /** microsoft: from `mailbox` in Microsoft 365. Server, sign-in, `fromAddress` and DKIM are not used then, but they stay for who goes back. */
+  via: z.enum(["smtp", "microsoft"]).default("smtp"),
+  mailbox: z.string().trim().default(""),
   host: z.string().trim().default(""),
   port: z.number().int().min(1).max(65535).default(587),
   /** starttls: plain connect then upgrade (587). tls: implicit TLS (465). none: no encryption (lab only). */
@@ -35,7 +42,37 @@ export const mailConfigSchema = z.object({
   /** Recipients for system alerts (backup failures, node offline, updates). */
   alertRecipients: z.array(z.email()).default([]),
 });
+export const mailConfigSchema = fields.refine((cfg) => cfg.via === "smtp" || z.email().safeParse(cfg.mailbox).success, { path: ["mailbox"], message: "mail_needs_mailbox" });
 export type MailConfig = z.infer<typeof mailConfigSchema>;
+
+export interface MailMessage {
+  to: string | string[];
+  subject: string;
+  text: string;
+  html?: string;
+  headers?: Record<string, string>;
+  /** For a mail that can be tried again. With the same id and date every time, mail systems recognise a second copy. */
+  id?: string;
+  date?: Date;
+}
+export type MailConnection = Awaited<ReturnType<MailService["open"]>>;
+
+/**
+ * Why sending failed, for who wants to try again:
+ * - address: this address does not exist or takes no mail, so trying again is no use
+ * - mail: this mail was refused, but later it can work
+ * - server: the mail server is not there, too slow or does not let us in, so the next mail will run into the same
+ */
+export function mailFailure(err: unknown): "address" | "mail" | "server" {
+  const { code, command, responseCode, permanent, response = "" } = err as { code?: string; command?: string; responseCode?: number; permanent?: boolean; response?: string };
+  if ((code !== "EENVELOPE" && code !== "EMESSAGE") || responseCode === 421) return "server";
+  // Refused because of us, such as "relay access denied" or "sender rejected": an administrator can still do something about that.
+  const aboutUs = /\b5\.7\.\d|relay|authenticat|sender/i.test(response);
+  return command === "RCPT TO" && permanent && !aboutUs ? "address" : "mail";
+}
+
+/** What `fetch` ran into. On its own it only says "fetch failed", and without a connection the cause can be a code only. */
+export const reason = ({ message, cause }: Error) => (cause as Error | undefined)?.message || (cause as { code?: string } | undefined)?.code || message;
 
 const SECRET_FIELDS = [
   ["auth", "password"],
@@ -45,7 +82,17 @@ const SECRET_FIELDS = [
 ] as const;
 
 export class MailService {
-  constructor(private ctx: PlatformContext) {}
+  /** For who has mail waiting: it may work now. Somebody saved other settings, here or for Microsoft, or a test mail arrived. */
+  onRepaired?: () => void;
+  /** Goes up with every save, so an open connection knows when it is outdated. */
+  private saves = 0;
+  /** The access token of the last sign-in with OAuth 2.0. One is good for about an hour. */
+  private access: { signIn: string; token: string; expires: number } | null = null;
+  constructor(private ctx: PlatformContext, readonly graph: GraphMail) {}
+
+  get isEnabled() {
+    return this.ctx.settings.get<{ enabled?: boolean }>(KEY, {}).enabled === true;
+  }
 
   getConfig(): MailConfig {
     const cfg = mailConfigSchema.parse(this.ctx.settings.get(KEY, {}));
@@ -72,11 +119,16 @@ export class MailService {
       o[b] = value ? this.ctx.secrets.encrypt(value) : "";
     }
     this.ctx.settings.set(KEY, next);
+    this.saves++;
   }
 
-  private async transport(cfg: MailConfig) {
+  private async transport(cfg: MailConfig, timeoutMs = SEND_TIMEOUT_MS): Promise<Mail> {
+    const { default: nodemailer } = await import("nodemailer"); // only when it is used: large
+    if (cfg.via === "microsoft") return nodemailer.createTransport(this.graph.transport(cfg.mailbox));
     if (!cfg.host) throw new HttpError(400, "mail_not_configured");
-    const opts: SMTPTransport.Options = {
+    const opts: SMTPPool.Options = {
+      pool: true,
+      maxConnections: 1,
       host: cfg.host,
       port: cfg.port,
       secure: cfg.security === "tls",
@@ -85,7 +137,7 @@ export class MailService {
       tls: { minVersion: cfg.minTlsVersion, rejectUnauthorized: cfg.verifyCertificate, servername: cfg.host },
       connectionTimeout: 15_000,
       greetingTimeout: 15_000,
-      socketTimeout: 30_000,
+      socketTimeout: timeoutMs,
     };
     if (cfg.auth.method === "password" && cfg.auth.username) {
       opts.auth = { user: cfg.auth.username, pass: cfg.auth.password };
@@ -93,30 +145,86 @@ export class MailService {
       opts.auth = {
         type: "OAuth2",
         user: cfg.auth.username,
-        clientId: cfg.auth.oauth2ClientId,
-        clientSecret: cfg.auth.oauth2ClientSecret,
-        refreshToken: cfg.auth.oauth2RefreshToken,
-        accessUrl: cfg.auth.oauth2TokenUrl || undefined,
+        provisionCallback: (_user, renew, done) =>
+          void this.accessToken(cfg.auth, renew).then(
+            ({ token, expires }) => done(null, token, expires),
+            (err: Error) => done(new Error(`OAuth 2.0: ${reason(err)}`)),
+          ),
       };
     }
     if (cfg.dkim.enabled && cfg.dkim.privateKey) {
       opts.dkim = { domainName: cfg.dkim.domain, keySelector: cfg.dkim.selector, privateKey: cfg.dkim.privateKey };
     }
-    const { default: nodemailer } = await import("nodemailer"); // only when it is used: large
     return nodemailer.createTransport(opts);
   }
 
-  async send(msg: { to: string | string[]; subject: string; text: string; html?: string }, cfg = this.getConfig()) {
-    if (!cfg.enabled) throw new HttpError(400, "mail_disabled");
-    const t = await this.transport(cfg);
+  /**
+   * An access token for this sign-in (OAuth 2.0). nodemailer can ask for one too, but it throws away the refresh token in
+   * the answer. Microsoft gives a new one every time, and each ends after 90 days. `renew`: not the one we have.
+   */
+  private async accessToken(auth: MailConfig["auth"], renew: boolean) {
+    const signIn = () => JSON.stringify([auth.oauth2TokenUrl, auth.oauth2ClientId, auth.oauth2ClientSecret, auth.oauth2RefreshToken]);
+    if (!renew && this.access?.signIn === signIn() && this.access.expires > Date.now() + 60_000) return this.access;
+    const used = auth.oauth2RefreshToken;
+    const res = await fetch(auth.oauth2TokenUrl || "https://accounts.google.com/o/oauth2/token", {
+      method: "POST",
+      body: new URLSearchParams({ grant_type: "refresh_token", client_id: auth.oauth2ClientId, client_secret: auth.oauth2ClientSecret, refresh_token: used }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const answer = (await res.json().catch(() => ({}))) as { access_token?: string; refresh_token?: string; expires_in?: number; error?: string; error_description?: string };
+    if (!answer.access_token) throw new Error([answer.error ?? `HTTP ${res.status}`, answer.error_description].filter(Boolean).join(": "));
+    if (answer.refresh_token) {
+      auth.oauth2RefreshToken = answer.refresh_token; // for the next connection with these settings
+      this.replaceRefreshToken(used, answer.refresh_token);
+    }
+    return (this.access = { signIn: signIn(), token: answer.access_token, expires: Date.now() + (answer.expires_in ?? 0) * 1000 });
+  }
+
+  /** Only when the old one is still in the settings: somebody can have saved another one meanwhile, or is trying one out. */
+  private replaceRefreshToken(old: string, next: string) {
     try {
-      return await t.sendMail({
-        from: { name: cfg.fromName, address: cfg.fromAddress || cfg.auth.username },
-        replyTo: cfg.replyTo || undefined,
-        ...msg,
-      });
+      if (this.getConfig().auth.oauth2RefreshToken !== old) return;
+      const stored = this.ctx.settings.get<Pick<MailConfig, "auth"> | null>(KEY, null)!;
+      stored.auth.oauth2RefreshToken = this.ctx.secrets.encrypt(next);
+      this.ctx.settings.set(KEY, stored);
+    } catch (err) {
+      // The old one still works, and this can be the mail that says that the disk is full.
+      this.ctx.log.warn({ err }, "the new refresh token for mail was not saved");
+    }
+  }
+
+  /** A mail server can refuse an access token before its time, for example when the rights of the account have changed. */
+  private readonly forgetRefused = (err: Error & { code?: string }): never => {
+    if (err.code === "EAUTH") this.access = null;
+    throw err;
+  };
+
+  /**
+   * For several mails, one after the other: they share a connection, also after one that is refused. Close it after the
+   * last, or when it is `outdated`: somebody has saved other settings.
+   */
+  async open(timeoutMs = SEND_TIMEOUT_MS, cfg = this.getConfig()) {
+    if (!cfg.enabled) throw new HttpError(400, "mail_disabled");
+    const { saves } = this;
+    const isOutdated = () => this.saves !== saves;
+    const t = await this.transport(cfg, timeoutMs);
+    const from = { name: cfg.fromName, address: cfg.via === "microsoft" ? cfg.mailbox : cfg.fromAddress || cfg.auth.username };
+    return {
+      get outdated() {
+        return isOutdated();
+      },
+      send: ({ id, ...msg }: MailMessage) =>
+        t.sendMail({ from, replyTo: cfg.replyTo || undefined, signal: AbortSignal.timeout(timeoutMs), messageId: id && `<${id}@${from.address.split("@").pop()}>`, ...msg }).catch(this.forgetRefused),
+      close: () => t.close(),
+    };
+  }
+
+  async send(msg: MailMessage, cfg = this.getConfig()) {
+    const connection = await this.open(undefined, cfg);
+    try {
+      return await connection.send(msg);
     } finally {
-      t.close();
+      connection.close();
     }
   }
 
@@ -131,11 +239,10 @@ export class MailService {
     }
   }
 
-  async verify(input?: unknown) {
-    const cfg = input ? this.merge(input) : this.getConfig();
+  async verify(cfg: MailConfig) {
     const t = await this.transport(cfg);
     try {
-      await t.verify();
+      await t.verify().catch(this.forgetRefused);
     } finally {
       t.close();
     }
@@ -157,11 +264,15 @@ export function registerMail(app: FastifyInstance, ctx: PlatformContext, mail: M
   app.get("/api/settings/mail", async () => mail.getPublicConfig());
   app.put("/api/settings/mail", async (req) => {
     mail.saveConfig(req.body);
+    mail.onRepaired?.();
     return mail.getPublicConfig();
   });
+  app.get("/api/settings/mail/microsoft", () => mail.graph.app());
   app.post("/api/settings/mail/verify", async (req) => {
+    const { config } = (req.body ?? {}) as { config?: unknown };
+    const cfg = config ? mail.merge(config) : mail.getConfig();
     try {
-      await mail.verify((req.body as { config?: unknown })?.config);
+      await mail.verify(cfg);
       return { ok: true };
     } catch (err) {
       return { ok: false, error: (err as Error).message };
@@ -179,9 +290,12 @@ export function registerMail(app: FastifyInstance, ctx: PlatformContext, mail: M
         },
         { ...cfg, enabled: true },
       );
+      mail.onRepaired?.();
       return { ok: true, messageId: info.messageId, response: info.response };
     } catch (err) {
-      return { ok: false, error: (err as Error).message };
+      ctx.log.info({ err }, "test mail not sent"); // with what is behind a code
+      const { code, message } = err as Error & { code?: string };
+      return { ok: false, error: code === "EABORT" ? "mail_timeout" : message }; // SEND_TIMEOUT_MS was not enough
     }
   });
 }

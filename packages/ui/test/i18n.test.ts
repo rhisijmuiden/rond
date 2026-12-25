@@ -27,8 +27,10 @@ test("English and Dutch have the same keys, and no text is empty", () => {
 });
 
 test("the app does not overwrite the texts of the platform", () => {
-  const [ui, app] = dirs.map((dir) => Object.keys(read(join(dir, "en.json"))));
-  assert.deepEqual(ui!.filter((k) => app!.includes(k)), []);
+  const [ui, app] = dirs.map((dir) => read(join(dir, "en.json")));
+  // Only `errors` is shared: there both put their own codes in one group (see initI18n).
+  assert.deepEqual(Object.keys(ui!).filter((group) => group in app!), ["errors"]);
+  assert.deepEqual(Object.keys(ui!.errors!).filter((code) => code in (app!.errors as Tree)), []);
 });
 
 test("both languages fill in the same values", () => {
@@ -40,8 +42,10 @@ test("every text is used, and every text that is used exists", () => {
   const literal = new Set([...source.matchAll(/["'`]([a-z][A-Za-z]*(?:\.\w+)+)["'`]/g)].map((m) => m[1]!));
   // t(`people.filters.${f}`) uses everything that fits, so only the fixed parts are compared.
   const patterns = [...source.matchAll(/`([a-z][A-Za-z]*\.[^`]*\$\{[^`]*)`/g)].map((m) => new RegExp(`^${m[1]!.replace(/\$\{[^}]*\}/g, "\u0000").replace(/\./g, "\\.").replace(/\0/g, "\\w+")}$`));
-  const unused = [...en.keys()].filter((key) => !literal.has(key) && !patterns.some((p) => p.test(key)));
+  // "open_one" and "open_other" are both t("open", { count }).
+  const keys = new Set([...en.keys()].map((key) => key.replace(/_(one|other)$/, "")));
+  const unused = [...keys].filter((key) => !literal.has(key) && !patterns.some((p) => p.test(key)));
   assert.deepEqual(unused, [], "remove these texts or use them");
-  const missing = [...source.matchAll(/\bt\(\s*"([^"]+)"/g)].map((m) => m[1]!).filter((key) => !en.has(key));
+  const missing = [...source.matchAll(/\bt\(\s*"([^"]+)"/g)].map((m) => m[1]!).filter((key) => !keys.has(key));
   assert.deepEqual(missing, [], "add these texts to en.json and nl.json");
 });

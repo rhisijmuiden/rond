@@ -1,7 +1,11 @@
 /** Who may do what: every route of the platform, tried as a visitor, a customer and with each role that is not admin. */
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { request, type IncomingMessage } from "node:http";
+import type { AddressInfo } from "node:net";
 import { test } from "node:test";
-import { hasRole, parseRoles, requireRole, serializeRoles } from "../src/index.ts";
+import { setImmediate as nextTurn } from "node:timers/promises";
+import { SESSION_COOKIE, hasRole, parseRoles, requireRole, serializeRoles } from "../src/index.ts";
 import { allRoutes, browser, signedIn, signedInAs, startTestPlatform, type TestPlatform } from "./helpers.ts";
 
 let t: TestPlatform;
@@ -76,6 +80,34 @@ test("a role change counts at once and ends the other sessions of that person", 
   const id = (await lead("GET", "/api/auth/status")).body.user.id;
   assert.equal((await admin("PUT", `/api/users/${id}`, { roles: ["lead"] })).status, 200);
   assert.equal((await lead("GET", "/api/users")).status, 401);
+});
+
+test("a request that is still coming in when a role is taken away does nothing any more", async () => {
+  const former = await signedInAs(t.p, ["admin"], "slow-admin");
+  const admin = await signedIn(t.p);
+  const { id } = (await former("GET", "/api/auth/status")).body.user;
+  await t.p.server.listen({ port: 0, host: "127.0.0.1" });
+  /** Sends a request without its last byte; the result sends that as well and gives the status. */
+  const begin = async (method: string, path: string, body: string) => {
+    const headers = { cookie: `${SESSION_COOKIE}=${former.cookies.get(SESSION_COOKIE)}`, "content-type": "application/json", "content-length": body.length };
+    const req = request({ port: (t.p.server.server.address() as AddressInfo).port, host: "127.0.0.1", method, path, headers, agent: false });
+    const arrived = once(t.p.server.server, "request");
+    req.write(body.slice(0, -1));
+    await arrived;
+    await nextTurn(); // the first check is done
+    return async () => {
+      req.end(body.slice(-1));
+      const [res] = (await once(req, "response")) as [IncomingMessage];
+      res.resume();
+      return res.statusCode;
+    };
+  };
+  const roles = await begin("PUT", `/api/users/${id}`, JSON.stringify({ roles: ["admin"] }));
+  const signIn = await begin("POST", "/api/auth/login", JSON.stringify({ username: "slow-admin", password: "0123456789ab" }));
+  assert.equal((await admin("PUT", `/api/users/${id}`, { roles: [] })).status, 200);
+  assert.deepEqual([await roles(), await signIn()], [401, 200], "signing in works with an old cookie as well");
+  const { users } = (await admin("GET", "/api/users")).body as { users: { id: number; roles: string[] }[] };
+  assert.deepEqual(users.find((u) => u.id === id)!.roles, []);
 });
 
 test("system info is short for everybody but admins", async () => {

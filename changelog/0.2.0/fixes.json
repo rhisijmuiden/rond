@@ -1,0 +1,12 @@
+{
+  "apps": ["platform"],
+  "changes": [
+    { "kind": "fixed", "en": "Mail through Microsoft 365 with OAuth 2.0 keeps working. It stopped 90 days after it was set up.", "nl": "Mail via Microsoft 365 met OAuth 2.0 blijft werken. Dat stopte 90 dagen na het instellen." },
+    { "kind": "fixed", "en": "The first backup after a restore is a full one. Incremental ones could not be restored then, because what they build on was gone.", "nl": "De eerste back-up na terugzetten is een volledige. Aanvullende waren dan niet terug te zetten, omdat de back-up eronder al weg was." },
+    { "kind": "fixed", "en": "A second restore, started right after the first one, can no longer delete the database.", "nl": "Een tweede keer terugzetten, meteen na de eerste, kan de database niet meer wissen." },
+    { "kind": "fixed", "en": "Connecting OneDrive again for backups helps at once, without a restart.", "nl": "OneDrive opnieuw verbinden voor back-ups helpt meteen, zonder herstart." },
+    { "kind": "fixed", "en": "A backup that fails or is cut off no longer leaves half a file on the NAS.", "nl": "Een back-up die mislukt of wordt afgebroken, laat geen half bestand meer achter op de NAS." },
+    { "kind": "fixed", "en": "An incremental backup becomes a full one when files it needs are gone from the location. It could not be restored before.", "nl": "Een aanvullende back-up wordt een volledige als er bestanden die hij nodig heeft van de locatie weg zijn. Eerst was hij dan niet terug te zetten." },
+    { "kind": "fixed", "en": "A backup over SCP ends with an error when the NAS stops halfway. It could wait for ever, and then no other backup started.", "nl": "Een back-up via SCP geeft een foutmelding als de NAS halverwege stopt. Hij kon eindeloos blijven wachten, en dan begon er geen andere back-up meer." }
+  ]
+}

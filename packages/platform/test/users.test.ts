@@ -39,6 +39,22 @@ test("people: create, change, delete", async () => {
   assert.equal((await admin("DELETE", `/api/users/${made.body.id}`)).status, 404);
 });
 
+test("a name is one line that reads in one direction, or it could pose as something else in a mail", async () => {
+  const written = "Jan\r\n\r\nYour \u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e session\thas\u2066\u2067\u2068\u2069 ended.\u0000\n";
+  const shown = "Jan Your session has ended.";
+  const { body: made } = await admin("POST", "/api/users", { username: "lines", password: "0123456789ab", roles: [], displayName: written });
+  assert.equal(made.displayName, shown);
+  assert.equal((await admin("PUT", `/api/users/${made.id}`, { roles: [], displayName: `${written}2` })).body.displayName, `${shown} 2`);
+  const me = await signedIn(t.p, { username: "lines", password: "0123456789ab" });
+  const name = async (displayName: string) => {
+    assert.equal((await me("PUT", "/api/auth/profile", { displayName })).status, 200);
+    return (await me("GET", "/api/auth/status")).body.user.displayName;
+  };
+  assert.deepEqual([await name(`${written}3`), await name("\n\u202e")], [`${shown} 3`, null]);
+  const emoji = "Jan \u{1f469}\u200d\u{1f4bb}"; // three characters that make one picture
+  assert.equal(await name(emoji), emoji);
+});
+
 test("people: the last administrator stays", async () => {
   const me = await idOf(ADMIN.username);
   assert.equal((await admin("PUT", `/api/users/${me}`, { roles: ["lead"] })).body.error, "last_admin");

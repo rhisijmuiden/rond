@@ -4,6 +4,8 @@ import { brandName } from "../brand";
 import en from "./en.json";
 import nl from "./nl.json";
 
+export * from "../dates";
+
 export const LANGUAGES = [
   { code: "nl", short: "NL", label: "Nederlands" },
   { code: "en", short: "EN", label: "English" },
@@ -56,13 +58,13 @@ export interface AppTranslations {
   nl: Record<string, unknown>;
 }
 
+/** The app has groups of its own, but shares `errors`: a code is looked up there wherever it comes from. */
+const merge = (shared: typeof en, own: Record<string, unknown>) => ({ ...shared, ...own, errors: { ...shared.errors, ...(own.errors as object) } });
+
 /** Initialise i18n with the shared texts plus those of the app. `{{org}}` is the organisation, `{{app}}` the app. */
 export function initI18n(app: AppTranslations, appName: string) {
   void i18n.use(initReactI18next).init({
-    resources: {
-      en: { translation: { ...en, ...app.en } },
-      nl: { translation: { ...nl, ...app.nl } },
-    },
+    resources: { en: { translation: merge(en, app.en) }, nl: { translation: merge(nl, app.nl) } },
     lng: initialLanguage(),
     fallbackLng: "en",
     interpolation: { escapeValue: false, defaultVariables: { org: brandName, app: appName } },
@@ -72,10 +74,3 @@ export function initI18n(app: AppTranslations, appName: string) {
   });
   document.documentElement.lang = i18n.language;
 }
-
-const locale = (lang: string) => (lang === "nl" ? "nl-NL" : "en-GB");
-/** In the time zone of the browser, unless another one is given. */
-export const formatDateTime = (iso: string, lang: string, timeZone?: string) => new Date(iso).toLocaleString(locale(lang), { dateStyle: "medium", timeStyle: "short", timeZone });
-export const formatDate = (iso: string, lang: string) => new Date(iso).toLocaleDateString(locale(lang), { dateStyle: "long" });
-/** 0 is Sunday; so was 7 January 2024. */
-export const weekdayName = (day: number, lang: string, weekday: "short" | "long") => new Date(Date.UTC(2024, 0, 7 + day)).toLocaleDateString(locale(lang), { weekday, timeZone: "UTC" });

@@ -22,7 +22,7 @@ export function ChangelogPage() {
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                 <h2 className="text-xl tracking-tight">{t("changelog.version", { version: r.version })}</h2>
                 {r.version === current && <Chip tone="brand">{t("changelog.yours")}</Chip>}
-                {r.date ? <span className="text-[13px] text-muted">{formatDate(r.date, lang)}</span> : <Chip tone="warn">{t("changelog.inTest")}</Chip>}
+                {r.date ? <span className="text-small text-muted">{formatDate(r.date, lang)}</span> : <Chip tone="warn">{t("changelog.inTest")}</Chip>}
               </div>
               {r.summary && <p className="mt-2 max-w-prose">{r.summary[lang]}</p>}
               {changesByKind(r.changes).map((g) => (

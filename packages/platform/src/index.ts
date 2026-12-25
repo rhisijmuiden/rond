@@ -3,6 +3,7 @@ export * from "./config.js";
 export * from "./context.js";
 export * from "./db.js";
 export * from "./crypto.js";
+export * from "./text.js";
 export * from "./mail.js";
 export * from "./update.js";
 export * from "./releases.js";

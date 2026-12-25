@@ -1,7 +1,8 @@
 /** The backup engine and its routes when things go wrong or change: stops halfway, moved locations, damaged archives, wrong schedules. */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -98,15 +99,103 @@ test("incremental needs a full backup in the same place; only the newest manifes
   assert.deepEqual((await t.p.backup.listRemote(id)).map((b) => b.id), [moved.id]);
 });
 
-test("after a stop halfway a backup: the run has failed and its files are gone", async () => {
+test("the first backup after a restore is a full one: retention can have removed what it would build on", async () => {
   const id = addTarget();
-  const left = join(t.p.ctx.config.dataDir, ".backup-abc");
-  mkdirSync(left);
-  writeFileSync(join(left, "big.tar.gz"), "x");
+  await admin("PUT", "/api/backup/schedule", { targetIds: [], retentionFull: 1 });
+  await t.p.backup.run(id, "full");
+  const { id: backupId } = await t.p.backup.run(id, "full"); // the first one goes, but the database in this one still has it
+  await t.p.backup.prepareRestore(id, backupId);
+  await t.p.server.close();
+  t = await startTestPlatform({ root: t.root, backupSources: () => ({ media }) });
+  const next = await t.p.backup.run(id, "incremental");
+  assert.equal(next.kind, "full");
+  await t.p.backup.prepareRestore(id, next.id);
+});
+
+test("an archive goes away again when its description does not get there", async () => {
+  const id = addTarget();
+  const target = t.p.backup.target(t.p.backup.getTarget(id));
+  const upload = target.upload.bind(target);
+  t.p.backup.target = () => Object.assign(target, { upload: async (file: string, name: string) => (name.endsWith(".json") ? Promise.reject(new Error("no connection")) : upload(file, name)) });
+  await assert.rejects(t.p.backup.run(id, "full"), /no connection/);
+  assert.deepEqual([...graph.files.keys()], []);
+});
+
+test("half a file that a stop left at the location goes before the next backup, and no other name does", async () => {
+  const id = addTarget();
+  const own = `cloud/testapp_${t.p.ctx.config.hostname}`;
+  const [full, incr] = ["_20261224T020000Z_full_0a1b2c3d.tar.gz", "_20261225T020000Z_incr_ffffffff.tar.gz"];
+  const others = [
+    `${own}_2${full}.part`, // of a computer that is called that
+    `cloud/testapp_elsewhere${full}.part`,
+    `cloud/other_${t.p.ctx.config.hostname}${full}.part`,
+    `${own}${incr}`,
+    `${own}_notes.tar.gz.part`,
+    "cloud/holiday.part",
+  ];
+  for (const name of [`${own}${full}.part`, `${own}${full}.json.part`, `${own}${incr}.part`, ...others]) graph.files.set(name, Buffer.from("x"));
+  const target = t.p.backup.target(t.p.backup.getTarget(id));
+  const list = target.list.bind(target);
+  const seen: unknown[] = [];
+  t.p.backup.target = () => Object.assign(target, { list: () => (seen.push(...t.p.backup.listRuns()), list()) });
+  const { remoteName } = await t.p.backup.run(id, "full");
+  assert.deepEqual([...graph.files.keys()].sort(), [...others, `cloud/${remoteName}`, `cloud/${remoteName}.json`].sort());
+  assert.equal((seen[0] as { status: string }).status, "running", "the page shows the run while the location is still answering");
+});
+
+test("a location that gives no list or keeps half a file does not stop a backup", async () => {
+  const id = addTarget();
+  await t.p.backup.run(id, "full");
+  const halves = ["0a1b2c3d", "ffffffff"].map((end) => `testapp_${t.p.ctx.config.hostname}_20261224T020000Z_full_${end}.tar.gz.part`);
+  for (const name of halves) graph.files.set(`cloud/${name}`, Buffer.from("x"));
+  const target = t.p.backup.target(t.p.backup.getTarget(id));
+  const [list, remove] = [target.list.bind(target), target.remove.bind(target)];
+  const logged: unknown[] = [];
+  t.p.ctx.log.warn = ((about: { name?: string }) => void logged.push(about.name)) as typeof t.p.ctx.log.warn;
+  const refuse = () => Promise.reject(new Error("not allowed"));
+
+  t.p.backup.target = () => Object.assign(target, { list: refuse });
+  assert.equal((await t.p.backup.run(id, "incremental")).kind, "incremental");
+  t.p.backup.target = () => Object.assign(target, { list, remove: (name: string) => (name === halves[0] ? refuse() : remove(name)) });
+  assert.equal((await t.p.backup.run(id, "incremental")).kind, "incremental");
+  assert.deepEqual(logged, [undefined, halves[0]]);
+  assert.deepEqual(halves.map((name) => graph.files.has(`cloud/${name}`)), [true, false], "the other one is gone");
+});
+
+test("an incremental backup becomes a full one when the location has lost a file it builds on", async () => {
+  const id = addTarget();
+  const run = (kind: "full" | "incremental") => t.p.backup.run(id, kind);
+  // The full one, one in between, and the description of the last one.
+  for (const [nr, end] of [[0, ""], [1, ""], [2, ".json"]] as const) {
+    const chain = [await run("full"), await run("incremental"), await run("incremental")];
+    assert.deepEqual(chain.map((r) => r.kind), ["full", "incremental", "incremental"]);
+    graph.files.delete(`cloud/${chain[nr]!.remoteName}${end}`);
+    const next = await run("incremental");
+    const { kind, parentId, baseId } = (t.p.backup.listRuns() as Record<string, unknown>[])[0]!;
+    assert.deepEqual([next.kind, kind, parentId, baseId], ["full", "full", null, next.id], `without ${nr}${end}`);
+  }
+  // One that failed never had a file there.
+  const target = t.p.backup.target(t.p.backup.getTarget(id));
+  const upload = target.upload.bind(target);
+  t.p.backup.target = () => Object.assign(target, { upload: () => Promise.reject(new Error("no connection")) });
+  await assert.rejects(run("incremental"), /no connection/);
+  t.p.backup.target = () => Object.assign(target, { upload });
+  const last = await run("incremental");
+  assert.equal(last.kind, "incremental", "and then it goes on as usual");
+  await t.p.backup.prepareRestore(id, last.id);
+});
+
+test("after a stop halfway a backup or restore: the run has failed and the files are gone", async () => {
+  const id = addTarget();
+  const { dataDir } = t.p.ctx.config;
+  for (const left of [".backup-abc", "restore/tree"]) {
+    mkdirSync(join(dataDir, left), { recursive: true });
+    writeFileSync(join(dataDir, left, "big.tar.gz"), "x");
+  }
   t.p.ctx.db.prepare("INSERT INTO backup_runs (id, target_id, kind, status, started_at) VALUES ('stopped', ?, 'full', 'running', '2026-12-01T03:00:00Z')").run(id);
   await t.p.server.close();
   const again = await startTestPlatform({ root: t.root });
-  assert.equal(existsSync(left), false);
+  assert.deepEqual(readdirSync(dataDir).filter((name) => /backup|restore/.test(name)), []);
   const run = again.p.ctx.db.prepare("SELECT status, error, finished_at FROM backup_runs WHERE id = 'stopped'").get() as Record<string, string>;
   assert.equal(run.status, "failed");
   assert.match(run.error!, /restart/);
@@ -211,6 +300,131 @@ test("routes: a chain with a gap or a damaged archive is refused and the data st
   assert.deepEqual([(await restore(incr.id)).body.error, pending()], ["backup_incomplete", false]);
   assert.equal(t.p.backup.isRunning, false);
   assert.equal((await browser(t.p)("POST", "/api/auth/login", ADMIN)).status, 200);
+});
+
+test("why a restore failed can be asked for afterwards, until the next one begins", async () => {
+  const id = addTarget();
+  const full = await t.p.backup.run(id, "full");
+  const restore = () => admin("POST", "/api/backup/restore", { targetId: id, backupId: full.id });
+  const state = async () => {
+    const { running, restoreError } = (await admin("GET", "/api/backup/runs")).body;
+    return [running, restoreError];
+  };
+  const logged: string[] = [];
+  t.p.ctx.log.error = ((_about: unknown, text: string) => void logged.push(text)) as typeof t.p.ctx.log.error;
+  assert.deepEqual(await state(), [false, null]);
+
+  const name = `cloud/${full.remoteName}`;
+  const archive = graph.files.get(name)!;
+  graph.files.set(name, archive.subarray(0, archive.length / 2));
+  const { message } = (await restore()).body;
+  assert.ok(message);
+  assert.deepEqual([await state(), logged], [[false, { error: "backup_damaged", message }], ["restore failed, nothing has changed"]]);
+
+  graph.files.set(name, archive);
+  const next = t.p.backup.prepareRestore(id, full.id);
+  assert.equal((await restore()).body.error, "backup_running");
+  assert.deepEqual(await state(), [true, null]);
+  await next;
+  assert.deepEqual(await state(), [true, null], "busy until Rond has started again");
+  await assert.rejects(t.p.backup.run(id, "full"), { code: "backup_running" });
+  assert.equal((await restore()).body.error, "backup_running");
+  await t.p.server.close();
+  assert.equal(applyPendingRestore(t.p.ctx.config.dataDir, t.p.ctx.config.confDir, () => undefined), true, "that second one did not touch what was ready");
+});
+
+test("a restore that has lost its database is skipped, and Rond starts with the data it has", async () => {
+  const id = addTarget();
+  const { id: backupId } = await t.p.backup.run(id, "full");
+  await t.p.backup.prepareRestore(id, backupId);
+  await t.p.server.close();
+  const { dataDir, confDir } = t.p.ctx.config;
+  rmSync(join(dataDir, "restore/tree/db/app.db"));
+  rmSync(join(dataDir, "restore/tree/files/media/photo.txt"));
+  const logged: string[] = [];
+  assert.equal(applyPendingRestore(dataDir, confDir, (line) => logged.push(line)), false);
+  assert.match(logged.join("\n"), /skipped/);
+  assert.equal(existsSync(join(media, "photo.txt")), true);
+  t = await startTestPlatform({ root: t.root });
+  assert.deepEqual([row(backupId).status, readdirSync(dataDir).filter((name) => name.startsWith("restore"))], ["success", []]);
+});
+
+test("a backup of a newer version is refused before it is fetched", async () => {
+  const id = addTarget();
+  const { id: backupId, remoteName } = await t.p.backup.run(id, "full");
+  editMeta(remoteName, { version: "99.1.0-test.2" });
+  graph.files.set(`cloud/${remoteName}`, Buffer.from("fetching this would be backup_damaged"));
+  const res = await admin("POST", "/api/backup/restore", { targetId: id, backupId });
+  assert.deepEqual([res.status, res.body], [409, { error: "backup_newer", message: "99.1.0-test.2" }]);
+});
+
+test("a restore moves the app folders, and the next start finishes one that was interrupted", async (ctx) => {
+  const { dataDir, confDir } = t.p.ctx.config;
+  const { cpSync, renameSync } = fs;
+  /** Replaces a function of node:fs for as long as `use` takes. */
+  const withFs = (name: "cpSync" | "renameSync", replacement: (...args: Parameters<typeof cpSync>) => void, use: () => void) => {
+    const { mock } = ctx.mock.method(fs, name, replacement);
+    syncBuiltinESMExports();
+    try {
+      use();
+    } finally {
+      mock.restore();
+      syncBuiltinESMExports();
+    }
+  };
+  const apply = () => applyPendingRestore(dataDir, confDir, () => undefined);
+  const names = () => (readdirSync(media, { recursive: true }) as string[]).sort();
+  const id = addTarget();
+  rmSync(media, { recursive: true });
+  mkdirSync(join(media, "sub"), { recursive: true });
+  for (const name of ["photo.txt", "sub/deep.txt"]) writeFileSync(join(media, name), "from the backup");
+  const full = await t.p.backup.run(id, "full");
+  const prepare = async () => {
+    const engine = (t = await startTestPlatform({ root: t.root, backupSources: () => ({ media }) })).p.backup;
+    writeFileSync(join(media, "later.txt"), "not in the backup");
+    await engine.prepareRestore(id, full.id);
+    await t.p.server.close();
+    return statSync(join(dataDir, "restore/tree/files/media/photo.txt")).ino;
+  };
+
+  await t.p.server.close();
+  const unpacked = await prepare();
+  withFs(
+    "renameSync",
+    (from, to) => {
+      renameSync(from, to);
+      throw new Error("power cut");
+    },
+    () => assert.throws(apply, /power cut/),
+  );
+  assert.equal(apply(), true);
+  assert.equal(statSync(join(media, "photo.txt")).ino, unpacked, "the file itself, so it never takes room twice");
+  assert.deepEqual([names(), existsSync(join(dataDir, "restore"))], [["photo.txt", "sub", "sub/deep.txt"], false]);
+
+  const onAnotherDisk = (use: () => void) =>
+    withFs(
+      "renameSync",
+      () => {
+        throw Object.assign(new Error("another disk"), { code: "EXDEV" });
+      },
+      use,
+    );
+  const complete = () => assert.deepEqual([names(), readFileSync(join(media, "sub/deep.txt"), "utf8")], [["photo.txt", "sub", "sub/deep.txt"], "from the backup"]);
+  await prepare();
+  onAnotherDisk(() => assert.equal(apply(), true));
+  complete();
+
+  for (const full of [confDir, media]) {
+    await prepare();
+    /** Node on a full disk: when it copies a folder without a filter, it leaves files that stop halfway and says nothing. */
+    const copy: typeof cpSync = (from, to, options) => {
+      if (to !== full) cpSync(from, to, options);
+      else if (options?.filter) throw new Error("no space left");
+    };
+    onAnotherDisk(() => withFs("cpSync", copy, () => assert.throws(apply, /no space left/, full)));
+    onAnotherDisk(() => assert.equal(apply(), true, "with room again, the next start does it"));
+    complete();
+  }
 });
 
 test("the list survives strange files in the folder", async () => {

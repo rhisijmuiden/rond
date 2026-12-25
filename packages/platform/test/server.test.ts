@@ -1,9 +1,13 @@
 /** Security headers, which proxies are believed, and what unknown addresses answer. */
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { connect, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setImmediate as nextTurn } from "node:timers/promises";
+import { stopServer } from "../src/index.ts";
 import { ADMIN, browser, signedIn, startTestPlatform, type TestPlatform } from "./helpers.ts";
 
 const web = mkdtempSync(join(tmpdir(), "rond-web-"));
@@ -129,4 +133,30 @@ test("a request that changes something has to come from our own pages", async ()
   for (const site of ["same-site", "cross-site"]) assert.equal(await status("PUT", site), 403, site);
   for (const site of ["same-origin", "none", undefined]) assert.equal(await status("PUT", site), 200, site);
   assert.equal((await admin("GET", "/api/auth/status", undefined, { "sec-fetch-site": "cross-site" })).status, 200);
+});
+
+test("stopping waits for what is busy, but not longer than ten seconds", async (ctx) => {
+  const t = await startTestPlatform();
+  const exit = ctx.mock.method(process, "exit", (() => undefined) as never);
+  const exits = () => exit.mock.callCount();
+  await t.p.server.listen({ port: 0, host: "127.0.0.1" });
+  const phone = connect((t.p.server.server.address() as AddressInfo).port, "127.0.0.1");
+  try {
+    phone.write("POST /api/auth/login HTTP/1.1\r\nHost: rond\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{");
+    await once(t.p.server.server, "request");
+
+    ctx.mock.timers.enable({ apis: ["setTimeout"] });
+    stopServer(t.p.server);
+    ctx.mock.timers.tick(9_999);
+    for (let i = 0; i < 20; i++) await nextTurn();
+    assert.equal(exits(), 0);
+    ctx.mock.timers.tick(1);
+    assert.equal(exits(), 1);
+    phone.destroy();
+    while (exits() < 2) await nextTurn(); // the other way to the end: nothing is busy any more
+  } finally {
+    ctx.mock.timers.reset();
+    phone.destroy();
+    await t.stop();
+  }
 });

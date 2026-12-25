@@ -136,11 +136,15 @@ export class SmbTarget implements BackupTarget {
   async upload(localPath: string, remoteName: string) {
     await this.ensureDir();
     const part = `${remoteName}.part`;
-    // Upload under a temporary name, then rename: a half-written archive never looks like a backup.
-    await this.smb(`put ${smbQuote(localPath, true)} ${smbQuote(part)}; rename ${smbQuote(part)} ${smbQuote(remoteName)} -f`, {
-      inDir: true,
-      timeoutMs: 6 * 3600_000,
-    });
+    // Upload under a temporary name, then rename: a half-written archive never looks like a backup. In two calls, because
+    // smbclient goes on with the next command when one fails.
+    try {
+      await this.smb(`put ${smbQuote(localPath, true)} ${smbQuote(part)}`, { inDir: true, timeoutMs: 6 * 3600_000 });
+      await this.smb(`rename ${smbQuote(part)} ${smbQuote(remoteName)} -f`, { inDir: true });
+    } catch (err) {
+      await this.remove(part).catch(() => undefined); // or it would keep a full share full
+      throw err;
+    }
   }
 
   async download(remoteName: string, localPath: string) {

@@ -209,7 +209,7 @@ export function registerBackup(app: FastifyInstance, ctx: PlatformContext, engin
     return scheduler.status();
   });
 
-  app.get("/api/backup/runs", async () => ({ running: engine.isRunning, runs: engine.listRuns() }));
+  app.get("/api/backup/runs", async () => ({ running: engine.isRunning, runs: engine.listRuns(), restoreError: engine.restoreError }));
   app.post("/api/backup/run", async (req) => {
     const body = z.object({ targetId: z.number().int(), kind: z.enum(["full", "incremental"]) }).parse(req.body);
     engine.getTarget(body.targetId); // 404 when it is gone

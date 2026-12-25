@@ -3,6 +3,7 @@ import * as oidc from "openid-client";
 import * as z from "zod";
 import type { PlatformContext } from "./context.js";
 import { HttpError } from "./context.js";
+import { oneLine } from "./text.js";
 
 /**
  * Single sign-on with Microsoft Entra ID (Office 365) over OpenID Connect:
@@ -19,7 +20,7 @@ export const SSO_CALLBACK_PATH = "/api/auth/sso/callback";
 export const SSO_PUBLIC_PATHS = ["/api/auth/sso/login", SSO_CALLBACK_PATH];
 
 /** Base URL of the Microsoft identity platform (overridable for tests or sovereign clouds). */
-const authority = () => (process.env.ROND_SSO_AUTHORITY ?? "https://login.microsoftonline.com").replace(/\/+$/, "");
+export const authority = () => (process.env.ROND_SSO_AUTHORITY ?? "https://login.microsoftonline.com").replace(/\/+$/, "");
 
 /** Lower case, without the "@" people tend to type in front of a domain. */
 const domain = z
@@ -91,6 +92,8 @@ export interface SsoClaims {
 export interface SsoHooks {
   scopes?: () => string[];
   onSignIn?: (userId: number, tokens: { access_token?: string; refresh_token?: string; expires_in?: number; scope?: string }, claims: SsoClaims) => void | Promise<void>;
+  /** Somebody saved the settings. */
+  onSave?: () => void;
 }
 
 const isGuest = (c: SsoClaims) =>
@@ -185,8 +188,7 @@ export class SsoService {
    * Checks tenant, client ID and secret without a user: OIDC discovery plus a
    * client-credentials token request (Entra rejects a wrong secret there).
    */
-  async test(input?: unknown) {
-    const cfg = input ? this.merge(input) : this.getConfig();
+  async test(cfg: SsoConfig) {
     if (!cfg.tenantId || !cfg.clientId || !cfg.clientSecret) throw new HttpError(400, "sso_incomplete"); // works before the rest is filled in
     const config = await this.client(cfg, true);
     await oidc.clientCredentialsGrant(config, { scope: "https://graph.microsoft.com/.default" });
@@ -206,6 +208,7 @@ export class SsoService {
     if (!this.domainAllowed(login, cfg)) return { ok: false, error: "domain_not_allowed" };
     const externalId = `${claims.tid.toLowerCase()}:${claims.oid}`;
     const email = (claims.email ?? login).trim().toLowerCase() || login;
+    const name = oneLine(claims.name ?? "") || null;
 
     const find = (column: "external_id" | "username", value: string) =>
       db.prepare(`SELECT id, auth_provider, external_id FROM users WHERE ${column} = ?`).get(value) as
@@ -218,12 +221,12 @@ export class SsoService {
     if (!user) {
       const r = db
         .prepare("INSERT INTO users (username, password_hash, display_name, email, language, auth_provider, external_id) VALUES (?, '!', ?, ?, ?, 'entra', ?)")
-        .run(login, claims.name ?? null, email, language, externalId);
+        .run(login, name, email, language, externalId);
       this.ctx.log.info({ username: login }, "created account from Microsoft sign-in");
       return { ok: true, userId: Number(r.lastInsertRowid) };
     }
     if (!linked && (user.auth_provider !== "entra" || user.external_id)) return { ok: false, error: "account_conflict" };
-    db.prepare("UPDATE users SET external_id = ?, display_name = COALESCE(?, display_name), email = ? WHERE id = ?").run(externalId, claims.name ?? null, email, user.id);
+    db.prepare("UPDATE users SET external_id = ?, display_name = COALESCE(?, display_name), email = ? WHERE id = ?").run(externalId, name, email, user.id);
     return { ok: true, userId: user.id };
   }
 }
@@ -341,11 +344,14 @@ export function registerSso(app: FastifyInstance, ctx: PlatformContext, sso: Sso
   }));
   app.put("/api/settings/sso", async (req) => {
     sso.saveConfig(req.body);
+    sso.hooks.onSave?.();
     return { ...sso.getPublicConfig(), redirectUri: sso.redirectUri(req), callbackPath: SSO_CALLBACK_PATH };
   });
   app.post("/api/settings/sso/test", async (req) => {
+    const { config } = (req.body ?? {}) as { config?: unknown };
+    const cfg = config ? sso.merge(config) : sso.getConfig();
     try {
-      return { ok: true, ...(await sso.test((req.body as { config?: unknown })?.config)) };
+      return { ok: true, ...(await sso.test(cfg)) };
     } catch (err) {
       const e = err as { error?: string; error_description?: string; message?: string };
       return { ok: false, error: e.error_description?.split("\r\n")[0] ?? e.error ?? e.message ?? String(err) };

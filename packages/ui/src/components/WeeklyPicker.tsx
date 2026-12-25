@@ -28,9 +28,9 @@ export function WeeklyPicker({ label, value, fallback, hint, onChange }: Props) 
       <legend className="mb-1.5 font-semibold">{label}</legend>
       {moment ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <div className="grid min-w-60 flex-1 grid-cols-7 gap-1">
+          <div className="grid min-w-[min(100%,15rem)] flex-1 grid-cols-7 gap-1">
             {WEEK.map((day) => (
-              <Pill key={day} on={moment.days.includes(day)} aria-label={weekdayName(day, i18n.language, "long")} className="px-0!" onClick={() => toggle(day)}>
+              <Pill key={day} on={moment.days.includes(day)} aria-label={`${weekdayName(day, i18n.language, "short")}, ${weekdayName(day, i18n.language, "long")}`} className="px-0! text-center!" onClick={() => toggle(day)}>
                 {weekdayName(day, i18n.language, "short")}
               </Pill>
             ))}
@@ -45,14 +45,14 @@ export function WeeklyPicker({ label, value, fallback, hint, onChange }: Props) 
         <div className="flex flex-wrap items-center gap-3 rounded-md border border-line p-3.5">
           <div className="min-w-40 flex-1">
             <Mono className="break-all">{value}</Mono>
-            <p className="mt-0.5 text-[13px] text-muted">{t("backup.customMoment")}</p>
+            <p className="mt-0.5 text-small text-muted">{t("backup.customMoment")}</p>
           </div>
           <Button size="sm" variant="secondary" onClick={() => onChange(fallback)}>
             {t("backup.pickMoment")}
           </Button>
         </div>
       )}
-      <div aria-live="polite" className="mt-1.5 text-[13px]">
+      <div aria-live="polite" className="mt-1.5 text-small">
         {moment?.days.length === 0 ? <p className="text-bad">{t("backup.pickDay")}</p> : hint && <p className="text-muted">{hint}</p>}
       </div>
     </fieldset>

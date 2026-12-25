@@ -13,6 +13,7 @@ import { SecretBox } from "./crypto.js";
 import { Settings, migrate, openDb } from "./db.js";
 import { registerSecurityHeaders } from "./headers.js";
 import { ensureFirstAdmin } from "./initial-password.js";
+import { GraphMail } from "./mail-graph.js";
 import { MailService, registerMail } from "./mail.js";
 import { hasRole } from "./roles.js";
 import { SsoService } from "./sso.js";
@@ -38,6 +39,22 @@ export interface Platform {
   updates: UpdateService;
   sso: SsoService;
   server: FastifyInstance;
+  /**
+   * `callback` runs when someone gets other roles or is deleted, in the same transaction, so it cannot be async.
+   * Somebody who is being deleted has no roles any more at that moment.
+   */
+  onPeopleChanged(callback: () => void): void;
+  /** The address people use, such as https://rond.example.com, or null when nobody filled it in (Microsoft sign-in). */
+  publicUrl(): string | null;
+}
+
+/** Longer than anything that is worth waiting for. A request that hangs must not keep Rond down after a restore or an update. */
+const STOP_WITHIN_MS = 10_000;
+
+/** Ends the process as soon as everything that is busy has finished, and otherwise after ten seconds. */
+export function stopServer(server: FastifyInstance) {
+  setTimeout(() => process.exit(0), STOP_WITHIN_MS).unref();
+  void server.close().finally(() => process.exit(0));
 }
 
 export async function createPlatform(opts: PlatformOptions): Promise<Platform> {
@@ -76,24 +93,35 @@ export async function createPlatform(opts: PlatformOptions): Promise<Platform> {
   await ensureFirstAdmin(ctx);
   const sso = new SsoService(ctx);
   registerAuth(server, ctx, sso);
-  registerUsers(server, ctx, sso);
+  const peopleChanged: (() => void)[] = [];
+  registerUsers(server, ctx, sso, () => peopleChanged.forEach((callback) => callback()));
 
-  const mail = new MailService(ctx);
+  const mail = new MailService(ctx, new GraphMail(sso));
   registerMail(server, ctx, mail);
+  sso.setHooks({ onSave: () => mail.onRepaired?.() }); // mail can go through the same app
 
   const backup = new BackupEngine(ctx, () => opts.backupSources?.(ctx) ?? {});
   const scheduler = new BackupScheduler(ctx, backup, mail);
   scheduler.reload();
   const restart = () => {
     server.log.warn("restarting to apply restore");
-    server.close().finally(() => process.exit(0));
+    stopServer(server);
   };
   registerBackup(server, ctx, backup, scheduler, restart);
 
   const updates = new UpdateService(ctx);
   registerUpdate(server, ctx, updates);
 
-  const platform: Platform = { ctx, mail, backup, updates, sso, server };
+  const platform: Platform = {
+    ctx,
+    mail,
+    backup,
+    updates,
+    sso,
+    server,
+    onPeopleChanged: (callback) => void peopleChanged.push(callback),
+    publicUrl: () => sso.getConfig().publicUrl || null,
+  };
   await opts.register?.(server, platform);
 
   const webDir = opts.webDir && existsSync(opts.webDir) ? resolve(opts.webDir) : null;
@@ -120,6 +148,6 @@ export async function createPlatform(opts: PlatformOptions): Promise<Platform> {
 export async function startPlatform(opts: PlatformOptions) {
   const p = await createPlatform(opts);
   await p.server.listen({ port: p.ctx.config.port, host: p.ctx.config.host });
-  for (const sig of ["SIGINT", "SIGTERM"] as const) process.once(sig, () => p.server.close().finally(() => process.exit(0)));
+  for (const sig of ["SIGINT", "SIGTERM"] as const) process.once(sig, () => stopServer(p.server));
   return p;
 }

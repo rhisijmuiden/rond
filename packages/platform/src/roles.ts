@@ -26,7 +26,15 @@ export const serializeRoles = (roles: readonly Role[]) => JSON.stringify(ROLES.f
 /** `admin` passes every check; `lead` and `fixer` do not imply each other. */
 export const hasRole = (user: { roles: readonly Role[] } | null | undefined, role: Role) => !!user && (user.roles.includes("admin") || user.roles.includes(role));
 
+/** Everyone with at least one role. */
+export const isStaff = (user: { roles: readonly Role[] } | null | undefined) => !!user && user.roles.length > 0;
+
 /** Throws 403 unless the signed-in user has `role`. */
 export function requireRole(req: FastifyRequest, role: Role) {
   if (!hasRole(req.user, role)) throw new HttpError(403, "forbidden");
+}
+
+/** Throws 403 for customers. */
+export function requireStaff(req: FastifyRequest) {
+  if (!isStaff(req.user)) throw new HttpError(403, "forbidden");
 }

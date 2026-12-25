@@ -1,6 +1,6 @@
 {
   "name": "@rond/app",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -12,7 +12,7 @@
     "build:web": "vite build",
     "build:server": "node build-server.mjs",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "ROND_LOG_LEVEL=silent node --import tsx --test test/*.test.ts"
+    "test": "ROND_LOG_LEVEL=silent node --import tsx --test test/*.test.ts web/test/*.test.ts"
   },
   "dependencies": {
     "@rond/platform": "workspace:*",

@@ -11,4 +11,4 @@ The backup tests run against real servers when these variables are set:
 | `ROND_IT_SMB_HOST`, `ROND_IT_SMB_PORT` (optional), `ROND_IT_SMB_SHARE`, `ROND_IT_SMB_USER`, `ROND_IT_SMB_PASS` | an SMB server (Samba, Windows, NAS); needs `smbclient` installed |
 | `ROND_IT_SCP_HOST`, `ROND_IT_SCP_PORT`, `ROND_IT_SCP_USER`, `ROND_IT_SCP_KEY` | an SSH server; `ROND_IT_SCP_KEY` is a path to a private key |
 
-Two always run without a real server: OneDrive, against the Microsoft login + Graph mock in `test/graph-mock.ts`, and SCP, against the small SSH server in `test/scp.test.ts`.
+Three always run without a real server: OneDrive, against the Microsoft login + Graph mock in `test/graph-mock.ts`, and FTP and SCP, against the small servers in `test/ftp.test.ts` and `test/scp.test.ts`.

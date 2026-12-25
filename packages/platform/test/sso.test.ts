@@ -170,6 +170,8 @@ test("sso: connection test checks the client secret", async () => {
   const bad = JSON.parse((await inject("POST", "/api/settings/sso/test", admin, { config: ssoSettings({ clientSecret: "wrong" }) })).body);
   assert.equal(bad.ok, false);
   assert.match(bad.error, /Invalid client secret/);
+  const typo = await inject("POST", "/api/settings/sso/test", admin, { config: ssoSettings({ tenantId: "contoso" }) });
+  assert.deepEqual([typo.statusCode, JSON.parse(typo.body).issues?.[0].message], [400, "tenant_id_guid"], "the same as when saving");
 });
 
 test("sso: first sign-in creates a customer, next sign-in reuses the account", async () => {
@@ -182,12 +184,29 @@ test("sso: first sign-in creates a customer, next sign-in reuses the account", a
   assert.deepEqual(s.user.roles, []);
   assert.equal(s.user.language, "nl");
   assert.equal(s.user.authProvider, "entra");
-  await signIn({ ...claims, name: "Jan J.", roles: ["admin", "Portal.Admin"] });
-  const rows = p.ctx.db.prepare("SELECT roles, external_id FROM users WHERE username = 'jan@example.com'").all() as { roles: string; external_id: string }[];
-  assert.deepEqual(rows.map((r) => ({ ...r })), [{ roles: "[]", external_id: `${TENANT}:oid-jan` }], "roles in the token do nothing");
+  await signIn({ ...claims, name: "Jan\n J.", roles: ["admin", "Portal.Admin"] });
+  const rows = p.ctx.db.prepare("SELECT roles, external_id, display_name AS name FROM users WHERE username = 'jan@example.com'").all() as Record<string, string>[];
+  assert.deepEqual(rows.map((r) => ({ ...r })), [{ roles: "[]", external_id: `${TENANT}:oid-jan`, name: "Jan J." }], "roles in the token do nothing");
+  assert.equal((await status((await signIn({ oid: "oid-lines", preferred_username: "lines@example.com", name: "Piet\r\nPiraat" })).browser)).user.displayName, "Piet Piraat");
   // A Microsoft account cannot sign in with a password, and cannot set one.
   assert.equal((await inject("POST", "/api/auth/login", {}, { username: "jan@example.com", password: "!" })).statusCode, 401);
   assert.equal((await inject("PUT", "/api/auth/password", first.browser, { current: "x", next: "something-long" })).statusCode, 400);
+});
+
+test("sso: the name and address of a Microsoft account come from there, only the language is up to them", async () => {
+  const { browser } = await signIn({ oid: "oid-name", preferred_username: "name@example.com", name: "Noa" });
+  const change = async (profile: object) => {
+    const res = await inject("PUT", "/api/auth/profile", browser, profile);
+    return [res.statusCode, JSON.parse(res.body).error];
+  };
+  for (const profile of [{ displayName: "Rondmakers" }, { email: "boss@example.com" }, { displayName: null, language: "nl" }, { email: null }]) assert.deepEqual(await change(profile), [400, "sso_account"], JSON.stringify(profile));
+  const me = async () => {
+    const { displayName, email, language } = (await status(browser)).user;
+    return [displayName, email, language];
+  };
+  assert.deepEqual(await me(), ["Noa", "name@example.com", "en"]);
+  assert.deepEqual(await change({ language: "nl" }), [200, undefined]);
+  assert.deepEqual(await me(), ["Noa", "name@example.com", "nl"]);
 });
 
 test("sso: forged state is rejected", async () => {

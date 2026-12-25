@@ -1,8 +1,22 @@
 import { X } from "lucide-react";
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { useErrorText } from "../errors";
 import { Alert, Button, cx } from "./ui";
+
+/** Opens a native <dialog> as a modal while the component is there. Focus starts on [data-autofocus] or the first field and returns to where it was. */
+export function useModal(ref: RefObject<HTMLDialogElement | null>) {
+  useEffect(() => {
+    const dialog = ref.current!;
+    const before = document.activeElement as HTMLElement | null;
+    dialog.showModal();
+    (dialog.querySelector<HTMLElement>("[data-autofocus]") ?? dialog.querySelector<HTMLElement>("input:enabled, select:enabled, textarea:enabled") ?? dialog).focus();
+    return () => {
+      dialog.close();
+      before?.focus();
+    };
+  }, [ref]);
+}
 
 interface DialogProps {
   title: ReactNode;
@@ -16,22 +30,13 @@ interface DialogProps {
 
 /**
  * A modal on the native <dialog>: the browser keeps the focus inside, closes on Escape and blocks the page behind it.
- * Render it only while it is open. Focus starts on [data-autofocus] or the first field and returns to where it was.
+ * Render it only while it is open.
  */
 export function Dialog({ title, children, footer, onClose, onSubmit, wide }: DialogProps) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  useEffect(() => {
-    const dialog = ref.current!;
-    const before = document.activeElement as HTMLElement | null;
-    dialog.showModal();
-    (dialog.querySelector<HTMLElement>("[data-autofocus]") ?? dialog.querySelector<HTMLElement>("input:enabled, select:enabled, textarea:enabled") ?? dialog).focus();
-    return () => {
-      dialog.close();
-      before?.focus();
-    };
-  }, []);
+  useModal(ref);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -54,9 +59,10 @@ export function Dialog({ title, children, footer, onClose, onSubmit, wide }: Dia
         wide ? "md:max-w-3xl" : "md:max-w-[560px]",
       )}
     >
-      <Body onSubmit={onSubmit && submit} noValidate={onSubmit ? true : undefined} className="flex max-h-[calc(100dvh-2rem)] flex-col">
+      {/* Zoomed in so far that only a few lines fit, all of it scrolls instead of a slit in the middle. */}
+      <Body onSubmit={onSubmit && submit} noValidate={onSubmit ? true : undefined} className="flex max-h-[calc(100dvh-2rem)] flex-col [overflow-wrap:anywhere] [@media(max-height:18rem)]:max-h-none">
         <div className="flex items-start justify-between gap-4 px-5 pt-5 pb-1 md:px-7 md:pt-6">
-          <h2 id={titleId} className="text-[22px] leading-tight tracking-tight">
+          <h2 id={titleId} className="min-w-0 text-[1.375rem] leading-tight tracking-tight">
             {title}
           </h2>
           <button type="button" onClick={onClose} aria-label={t("common.close")} className="-mt-1.5 -mr-2 grid size-11 shrink-0 place-items-center rounded-md text-muted hover:bg-surface-2 hover:text-fg">
@@ -64,7 +70,7 @@ export function Dialog({ title, children, footer, onClose, onSubmit, wide }: Dia
           </button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 md:px-7">{children}</div>
-        <div className="flex flex-wrap justify-end gap-2.5 border-t border-line px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:px-7">{footer}</div>
+        <div className="flex flex-wrap justify-end gap-2.5 border-t border-line px-5 py-4 md:px-7">{footer}</div>
       </Body>
     </dialog>
   );

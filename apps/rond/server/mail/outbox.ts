@@ -1,0 +1,157 @@
+import { mailFailure, type MailConnection, type MailMessage, type Platform } from "@rond/platform";
+import type { FastifyInstance } from "fastify";
+import { mailAddress } from "../people.js";
+import { renderMail, type MailKind } from "./render.js";
+
+/** Minutes from one attempt to the next. After the last one the mail is dropped: almost three days, so a weekend is not too long. */
+const RETRY_AFTER = [1, 5, 15, 60, 6 * 60, 12 * 60, 24 * 60, 24 * 60];
+/** After an old backup was put back, or when Rond was off for days: nobody needs that mail any more. */
+const TOO_LATE_MINUTES = 3 * 24 * 60;
+const CHECK_EVERY_MS = 30_000;
+/** A mail server can take minutes before it says that it has the mail. Hanging up earlier means sending it twice. */
+const MAIL_TIMEOUT_MS = 5 * 60_000;
+
+/** Which mail, and who gets it. */
+export type Notice = [kind: MailKind, userIds: (number | null)[]];
+
+interface Row {
+  id: number;
+  uid: string;
+  kind: MailKind;
+  user_id: number;
+  ticket_id: number;
+  message_id: number | null;
+  attempts: number;
+}
+
+/** Mail that still has to go out. Requests only add rows here; sending happens in the background, one at a time. */
+export class Outbox {
+  private sending: Promise<void> | null = null;
+  private closed = false;
+  constructor(private platform: Platform, private now: () => number = Date.now) {}
+
+  private get db() {
+    return this.platform.ctx.db;
+  }
+
+  /**
+   * Adds the mail about one change. Call it in the transaction of that change. Everybody gets one mail at most, the first
+   * in `notices`; whoever did it (`actorId`) gets none. `messageId` is what the mail is about; without it, the report.
+   */
+  add(ticketId: number, messageId: number | null, actorId: number | null, ...notices: Notice[]) {
+    if (!this.platform.mail.isEnabled) return;
+    const had = new Set([null, actorId]);
+    for (const [kind, userIds] of notices) {
+      for (const id of userIds) {
+        if (had.has(id)) continue;
+        had.add(id);
+        const user = this.db.prepare("SELECT email, username FROM users WHERE id = ?").get(id) as { email: string | null; username: string } | undefined;
+        if (!user || !mailAddress(user)) continue;
+        this.db.prepare("INSERT INTO mail_outbox (kind, user_id, ticket_id, message_id, next_at) VALUES (?, ?, ?, ?, ?)").run(kind, id, ticketId, messageId, this.time());
+      }
+    }
+    setImmediate(() => this.wake()).unref(); // after the transaction
+  }
+
+  private time(minutesFromNow = 0) {
+    return new Date(this.now() + minutesFromNow * 60_000).toISOString();
+  }
+
+  private wake() {
+    if (!this.sending) this.run().catch((err) => this.platform.ctx.log.error({ err }, "sending mail failed"));
+  }
+
+  /** After a repair. The next attempt can be a day away, so what waits starts again. */
+  private retry() {
+    this.db.prepare("UPDATE mail_outbox SET attempts = 0, next_at = ?").run(this.time());
+    this.wake();
+  }
+
+  /** Sends everything that is due. While that is going on already, it waits for the same. */
+  run() {
+    return (this.sending ??= this.sendAll().finally(() => (this.sending = null)));
+  }
+
+  private async sendAll() {
+    const { mail, ctx } = this.platform;
+    const late = this.db.prepare("DELETE FROM mail_outbox WHERE next_at < ?").run(this.time(-TOO_LATE_MINUTES));
+    if (late.changes) ctx.log.info({ mails: Number(late.changes) }, "mail from days ago dropped");
+
+    let connection: MailConnection | undefined;
+    const send = async (message: MailMessage) => {
+      if (connection?.outdated) {
+        connection.close();
+        connection = undefined;
+      }
+      return (connection ??= await mail.open(MAIL_TIMEOUT_MS)).send(message);
+    };
+    try {
+      let failures = 0;
+      while (!this.closed) {
+        // Can be turned off halfway. Nobody wants these any more when it is turned on again, maybe weeks later.
+        if (!mail.isEnabled) this.db.prepare("DELETE FROM mail_outbox").run();
+        const row = this.next();
+        if (!row) break;
+        failures = (await this.deliver(row, send)) ? 0 : failures + 1;
+        // Once can be this one mail. Twice in a row is the mail server: do not let all the others find that out one by one.
+        if (failures >= 2) {
+          const { changes } = this.db.prepare("UPDATE mail_outbox SET next_at = ? WHERE next_at <= ?").run(this.time(1), this.time());
+          if (changes) ctx.log.info({ mails: Number(changes) }, "no contact with the mail server, the other mail waits a minute");
+        }
+      }
+    } finally {
+      connection?.close();
+    }
+  }
+
+  /** What was tried least goes first, so a mail that fails every time is never in the way of the others. */
+  private next() {
+    return this.db.prepare("SELECT id, uid, kind, user_id, ticket_id, message_id, attempts FROM mail_outbox WHERE next_at <= ? ORDER BY attempts, id LIMIT 1").get(this.time()) as Row | undefined;
+  }
+
+  private drop(row: Row) {
+    this.db.prepare("DELETE FROM mail_outbox WHERE id = ?").run(row.id);
+  }
+
+  /** One attempt for one mail. False when there was no contact with the mail server. */
+  private async deliver(row: Row, send: (message: MailMessage) => Promise<unknown>): Promise<boolean> {
+    const { log } = this.platform.ctx;
+    // The attempt is written down first. When that is not possible (a full disk) nothing is sent, and when Rond stops
+    // halfway the attempt still counts. Otherwise the same mail could go out again and again.
+    const wait = RETRY_AFTER[row.attempts];
+    const nextAt = wait && this.time(wait);
+    if (nextAt) this.db.prepare("UPDATE mail_outbox SET attempts = attempts + 1, next_at = ? WHERE id = ?").run(nextAt, row.id);
+    else this.drop(row);
+    try {
+      const mail = renderMail(this.db, row.kind, { userId: row.user_id, ticketId: row.ticket_id, messageId: row.message_id }, this.platform.publicUrl());
+      // No holiday reply, please. The second one is for Exchange, and the only one that is left after Microsoft Graph. Not
+      // `All`: then nobody hears that a mail did not arrive either.
+      if (mail) await send({ ...mail, id: row.uid, headers: { "Auto-Submitted": "auto-generated", "X-Auto-Response-Suppress": "OOF, AutoReply" } });
+    } catch (err) {
+      const failure = mailFailure(err);
+      const about = { err, kind: row.kind, ticket: row.ticket_id, user: row.user_id };
+      if (failure !== "address") {
+        if (nextAt) log.info({ ...about, nextAt }, "mail not sent, there will be another attempt");
+        else log.warn(about, "mail not sent and dropped after the last attempt");
+        return failure !== "server";
+      }
+      log.warn(about, "mail dropped: the mail server does not accept this address");
+    }
+    this.drop(row);
+    return true;
+  }
+
+  start(server: FastifyInstance) {
+    this.wake(); // what was still waiting when Rond stopped
+    this.platform.mail.onRepaired = () => this.retry();
+    const timer = setInterval(() => this.wake(), CHECK_EVERY_MS).unref();
+    // Stopping: no next mail, also while a request is still busy. The one that is on its way may finish, or it goes out twice.
+    server.addHook("preClose", async () => {
+      this.closed = true;
+      clearInterval(timer);
+    });
+    server.addHook("onClose", async () => {
+      await this.sending?.catch(() => undefined);
+    });
+  }
+}

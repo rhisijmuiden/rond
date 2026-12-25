@@ -92,6 +92,21 @@ test("smb: encrypted connection round trip", { skip: !process.env.ROND_IT_SMB_HO
   assert.deepEqual(await t.list(), []);
 });
 
+test("smb: a full share keeps no half archive, and never under the name of a whole one", async () => {
+  const [bin, log] = [mkdtempSync(join(dir, "bin-")), join(dir, "smbclient.log")];
+  // Stands in for smbclient. The real one goes on with the next command when a file did not fit.
+  writeFileSync(join(bin, "smbclient"), `#!/bin/sh\nfor last; do :; done\necho "$last" >> ${log}\ncase "$last" in put*) echo NT_STATUS_DISK_FULL; exit 1;; esac\n`, { mode: 0o755 });
+  const { PATH } = process.env;
+  process.env.PATH = `${bin}:${PATH}`;
+  try {
+    const t = new SmbTarget(smbConfigSchema.parse({ host: "nas.example.com", share: "backup", directory: "" }));
+    await assert.rejects(t.upload("/tmp/a.tar.gz", "a.tar.gz"), /share is full/);
+    assert.deepEqual(readFileSync(log, "utf8").split("\n"), ['put "/tmp/a.tar.gz" "a.tar.gz.part"', 'del "a.tar.gz.part"', ""]);
+  } finally {
+    process.env.PATH = PATH;
+  }
+});
+
 test("onedrive: paths, chunks and error hints", () => {
   assert.equal(folderPath("/Back-ups/TV station/"), "Back-ups/TV%20station");
   assert.throws(() => folderPath("a/../b"));
@@ -176,6 +191,18 @@ test("onedrive: parallel calls share one token refresh (rotation-safe)", async (
 test("onedrive: not connected and revoked sign-ins", async () => {
   await assert.rejects(new OneDriveTarget(onedriveConfigSchema.parse({ clientId: "a" })).list(), /not connected/);
   await assert.rejects(new OneDriveTarget(onedriveConfigSchema.parse({ clientId: "a", account: "z", refreshToken: "revoked" })).list(), /connect OneDrive again/);
+});
+
+test("onedrive: connecting again helps at once, not only after a restart", async ({ mock }) => {
+  mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  for (const noticed of [true, false]) {
+    const old = await connected("Again");
+    await old.list(); // from now on the token of this sign-in is in memory
+    graph.validRefresh.clear(); // somebody gave this account a new password
+    mock.timers.tick(2 * 3600_000);
+    if (noticed) await assert.rejects(old.list(), /connect OneDrive again/);
+    assert.deepEqual(await (await connected("Again")).list(), []);
+  }
 });
 
 test("schema: every protocol is accepted, runs outlive their target, migrating again changes nothing", () => {
