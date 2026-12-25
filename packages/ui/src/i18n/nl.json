@@ -287,7 +287,7 @@
     "restore": "Terugzetten",
     "restoreConfirmTitle": "Back-up terugzetten?",
     "restoreConfirm": "Alles in {{app}} wordt vervangen door de back-up van {{date}}. Daarna start {{app}} opnieuw en moet iedereen weer inloggen.",
-    "restoring": "De back-up wordt teruggezet. Deze pagina laadt zo opnieuw."
+    "restoring": "De back-up wordt teruggezet. Dat kan even duren. Alles wat iemand nu nog in {{app}} invult, is straks weg. Deze pagina laadt opnieuw als het klaar is."
   },
   "updates": {
     "title": "Updates",
@@ -359,6 +359,8 @@
     "backup_running": "Er loopt al een back-up. Probeer het zo opnieuw.",
     "backup_incomplete": "De volledige back-up die hierbij hoort is weg. Kies een andere back-up; er is niets veranderd.",
     "backup_damaged": "Deze back-up is beschadigd. Kies een andere; er is niets veranderd.",
+    "backup_newer": "Deze back-up komt uit versie {{reason}}. Installeer eerst die versie of een nieuwere; er is niets veranderd.",
+    "restore_stopped": "De back-up is niet teruggezet. Er is niets veranderd; probeer het opnieuw.",
     "sso_account": "Dit account logt in met Microsoft en heeft hier geen wachtwoord.",
     "password_too_short": "Het wachtwoord moet minstens 10 tekens hebben.",
     "invalid_current_password": "Je huidige wachtwoord klopt niet.",

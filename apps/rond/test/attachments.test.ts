@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import fs, { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
+import { syncBuiltinESMExports } from "node:module";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -80,6 +81,20 @@ test("a picture goes to the disk while it comes in, and is gone when the sender 
   await until(() => coming().length === 0);
   await ok(send(jan, png()), 201);
   assert.deepEqual([rows(), readdirSync(folder()).length, errors], [1, 1, []]);
+});
+
+test("pictures leave 500 MB of the disk free; everything else goes on", async (ctx) => {
+  const disk = { bsize: 4096, bavail: 0 };
+  ctx.mock.method(fs, "statfsSync", () => disk);
+  syncBuiltinESMExports();
+  ctx.after(() => (ctx.mock.restoreAll(), syncBuiltinESMExports()));
+  const id = await report(jan);
+  await refused(send(jan, Buffer.concat([png(), Buffer.alloc(11 * 1024 * 1024)])), 507, "disk_full"); // and not 413: nothing was read
+  await ok(jan("POST", `/api/tickets/${id}/messages`, { body: "Then without a picture" }));
+  disk.bavail = (500 * 1024 * 1024) / disk.bsize - 1;
+  await refused(send(jan, png()), 507, "disk_full");
+  disk.bavail++;
+  await ok(send(jan, png()), 201);
 });
 
 test("names are safe to show and to save under", async () => {

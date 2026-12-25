@@ -1,4 +1,4 @@
-import type { AppIdentity, Platform, PlatformOptions, Role } from "@rond/platform";
+import type { AppIdentity, Platform, PlatformOptions } from "@rond/platform";
 import type { FastifyInstance } from "fastify";
 import { AttachmentStore, attachmentsDir, registerAttachments } from "./attachments.js";
 import { registerCategories } from "./categories.js";
@@ -17,26 +17,8 @@ export const PLATFORM_OPTIONS: PlatformOptions = {
   register: registerApp,
 };
 
-export interface Home {
-  greetingName: string;
-  roles: Role[];
-  version: string;
-}
-
-/** First name to greet someone with: "Jan Jansen" -> "Jan", "Jansen, Jan" -> "Jan", no name -> "jan" from jan@example.com. */
-export function greetingName(user: { displayName: string | null; username: string }) {
-  const name = user.displayName?.trim() ?? "";
-  const first = (name.split(",")[1] || name).trim().split(/\s+/)[0];
-  return first || user.username.split("@")[0]!;
-}
-
 /** Everything under /api needs a session (checked by the platform), so `req.user` is always there. */
 async function registerApp(server: FastifyInstance, platform: Platform) {
-  server.get("/api/home", async (req): Promise<Home> => {
-    const user = req.user!;
-    return { greetingName: greetingName(user), roles: user.roles, version: platform.ctx.config.version };
-  });
-
   const attachments = new AttachmentStore(platform);
   const outbox = new Outbox(platform);
   registerCategories(server, platform);

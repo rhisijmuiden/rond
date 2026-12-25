@@ -28,9 +28,12 @@ export function peopleById(db: Db, wanted: (number | null | undefined)[]): (id: 
   return (id) => found.get(id ?? 0) ?? null;
 }
 
-/** Who gets the reports of a category: the people in it; nobody there: all fixers; no fixers at all: the administrators. */
-export function goesTo(db: Db): (categoryId: number) => Person[] {
-  const everyone = staff(db);
+/**
+ * Who gets the reports of a category: the people in it; nobody there: all fixers; no fixers at all: the administrators.
+ * It is chosen as if the people in `except` are not there.
+ */
+export function goesTo(db: Db, except: (number | null)[] = []): (categoryId: number) => Person[] {
+  const everyone = staff(db).filter((p) => !except.includes(p.id));
   const members = db.prepare("SELECT category_id, user_id FROM category_fixers").all() as { category_id: number; user_id: number }[];
   return (categoryId) => {
     const inCategory = new Set(members.filter((m) => m.category_id === categoryId).map((m) => m.user_id));

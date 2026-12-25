@@ -7,6 +7,7 @@ import { WeeklyPicker } from "../components/WeeklyPicker";
 import { Alert, Button, Card, CardTitle, Chip, Field, IconButton, Input, LoadFailed, Loading, Mono, PageHeader, Pill, Select, Switch, cx, type Tone } from "../components/ui";
 import { useErrorText } from "../errors";
 import { formatDateTime } from "../i18n";
+import { restoreBackup } from "../restore";
 import { useSettingsForm, type Result } from "../settings";
 import { parseCron } from "../weekly";
 import { TargetDialog, targetWhere, type Target } from "./BackupTarget";
@@ -124,6 +125,7 @@ function RestoreCard({ targets }: { targets: Target[] }) {
   const [asking, setAsking] = useState<RemoteBackup | null>(null);
   const [message, setMessage] = useState<Result | null>(null);
   const [busy, setBusy] = useState(false);
+  const [restoring, setRestoring] = useState<string | null>(null);
   const targetId = picked ?? targets[0]?.id;
   const list = async () => {
     setBusy(true);
@@ -135,6 +137,17 @@ function RestoreCard({ targets }: { targets: Target[] }) {
       setMessage({ tone: "bad", text: errorText(e) });
     } finally {
       setBusy(false);
+    }
+  };
+  const restore = async ({ id }: RemoteBackup) => {
+    setRestoring(id);
+    setMessage({ tone: "info", text: t("backup.restoring") });
+    try {
+      await restoreBackup(targetId!, id);
+      window.location.reload();
+    } catch (e) {
+      setMessage({ tone: "bad", text: errorText(e) });
+      setRestoring(null);
     }
   };
   return (
@@ -154,7 +167,7 @@ function RestoreCard({ targets }: { targets: Target[] }) {
             />
           )}
         </Field>
-        <Button variant="secondary" className="min-h-[46px]" loading={busy} disabled={!targetId} onClick={() => void list()}>
+        <Button variant="secondary" className="min-h-[46px]" loading={busy} disabled={!targetId || !!restoring} onClick={() => void list()}>
           {t("backup.list")}
         </Button>
       </div>
@@ -170,7 +183,7 @@ function RestoreCard({ targets }: { targets: Target[] }) {
                   {t(`backup.kinds.${b.kind}`)}, {b.host}, v{b.version}
                 </p>
               </div>
-              <Button size="sm" variant="secondary" onClick={() => setAsking(b)}>
+              <Button size="sm" variant="secondary" loading={restoring === b.id} disabled={!!restoring && restoring !== b.id} onClick={() => setAsking(b)}>
                 {t("backup.restore")}
               </Button>
             </li>
@@ -182,11 +195,7 @@ function RestoreCard({ targets }: { targets: Target[] }) {
           title={t("backup.restoreConfirmTitle")}
           action={t("backup.restore")}
           onClose={() => setAsking(null)}
-          onConfirm={async () => {
-            await post("/api/backup/restore", { targetId, backupId: asking.id });
-            setMessage({ tone: "info", text: t("backup.restoring") });
-            setTimeout(() => window.location.reload(), 8000);
-          }}
+          onConfirm={async () => void restore(asking)}
         >
           {t("backup.restoreConfirm", { date: formatDateTime(asking.createdAt, i18n.language) })}
         </ConfirmDialog>

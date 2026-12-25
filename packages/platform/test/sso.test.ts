@@ -182,9 +182,10 @@ test("sso: first sign-in creates a customer, next sign-in reuses the account", a
   assert.deepEqual(s.user.roles, []);
   assert.equal(s.user.language, "nl");
   assert.equal(s.user.authProvider, "entra");
-  await signIn({ ...claims, name: "Jan J.", roles: ["admin", "Portal.Admin"] });
-  const rows = p.ctx.db.prepare("SELECT roles, external_id FROM users WHERE username = 'jan@example.com'").all() as { roles: string; external_id: string }[];
-  assert.deepEqual(rows.map((r) => ({ ...r })), [{ roles: "[]", external_id: `${TENANT}:oid-jan` }], "roles in the token do nothing");
+  await signIn({ ...claims, name: "Jan\n J.", roles: ["admin", "Portal.Admin"] });
+  const rows = p.ctx.db.prepare("SELECT roles, external_id, display_name AS name FROM users WHERE username = 'jan@example.com'").all() as Record<string, string>[];
+  assert.deepEqual(rows.map((r) => ({ ...r })), [{ roles: "[]", external_id: `${TENANT}:oid-jan`, name: "Jan J." }], "roles in the token do nothing");
+  assert.equal((await status((await signIn({ oid: "oid-lines", preferred_username: "lines@example.com", name: "Piet\r\nPiraat" })).browser)).user.displayName, "Piet Piraat");
   // A Microsoft account cannot sign in with a password, and cannot set one.
   assert.equal((await inject("POST", "/api/auth/login", {}, { username: "jan@example.com", password: "!" })).statusCode, 401);
   assert.equal((await inject("PUT", "/api/auth/password", first.browser, { current: "x", next: "something-long" })).statusCode, 400);

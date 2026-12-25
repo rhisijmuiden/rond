@@ -89,15 +89,18 @@ test("public address: null until it is filled in", () => {
   assert.equal(t.p.publicUrl(), "https://rond.example.com");
 });
 
-test("mail: extra headers are sent along", async () => {
+test("mail: extra headers, an id and a date are sent along", async () => {
   const smtp = await startSmtpMock();
   try {
     assert.equal(t.p.mail.isEnabled, false);
     t.p.mail.saveConfig(smtpMockConfig(smtp));
     assert.equal(t.p.mail.isEnabled, true);
-    await t.p.mail.send({ to: "jan@example.com", subject: "Hello", text: "Hi", headers: { "Auto-Submitted": "auto-generated" } });
+    const mail = { to: "jan@example.com", subject: "Hello", text: "Hi" };
+    await t.p.mail.send({ ...mail, headers: { "Auto-Submitted": "auto-generated" }, id: "1a2b", date: new Date("2026-01-01T12:00:00Z") });
     assert.deepEqual(smtp.mails[0]!.to, ["jan@example.com"]);
-    assert.match(smtp.mails[0]!.raw, /^Auto-Submitted: auto-generated\r$/m);
+    for (const line of [/^Auto-Submitted: auto-generated\r$/m, /^Message-ID: <1a2b@example\.com>\r$/m, /^Date: Thu, 01 Jan 2026 12:00:00 \+0000\r$/m]) assert.match(smtp.mails[0]!.raw, line);
+    await t.p.mail.send(mail);
+    assert.match(smtp.mails[1]!.raw, /^Message-ID: <[\w-]{20,}@example\.com>\r$/m, "without an id it gets one of its own");
   } finally {
     await smtp.close();
   }
@@ -106,7 +109,7 @@ test("mail: extra headers are sent along", async () => {
 test("mail: one connection for several, and what went wrong with the others", async (ctx) => {
   const smtp = await startSmtpMock();
   t.p.mail.saveConfig(smtpMockConfig(smtp));
-  const mail = await t.p.mail.open(undefined, 300);
+  const mail = await t.p.mail.open(300);
   ctx.after(async () => {
     mail.close();
     await smtp.close();
@@ -118,13 +121,15 @@ test("mail: one connection for several, and what went wrong with the others", as
     "full@example.com": "452 4.2.2 mailbox full",
     "elsewhere@example.net": "554 5.7.1 <elsewhere@example.net>: Relay access denied",
     "old@example.net": "550 relay not permitted",
+    "ours@example.com": "550 5.1.0 <rond@example.com>: Sender address rejected: User unknown",
+    "checks@example.com": "550-Verification failed for <rond@example.com>\r\n550 Sender verify failed",
     "busy@example.com": "421 4.3.2 too many connections",
     "hangs@example.com": "",
   };
   await send("one@example.com");
   assert.equal(await failure("gone@example.com"), "address");
   assert.equal(await failure("full@example.com"), "mail");
-  for (const to of ["elsewhere@example.net", "old@example.net"]) assert.equal(await failure(to), "mail", "an administrator can still allow this");
+  for (const to of ["elsewhere@example.net", "old@example.net", "ours@example.com", "checks@example.com"]) assert.equal(await failure(to), "mail", "an administrator can still allow or repair this");
   smtp.refuse = true;
   assert.equal(await failure("two@example.com"), "mail");
   smtp.refuse = false;
@@ -138,6 +143,11 @@ test("mail: one connection for several, and what went wrong with the others", as
   assert.ok(performance.now() - started < 5000, "it does not wait for ever");
   await send("five@example.com");
   assert.deepEqual(smtp.mails.map((m) => m.to), ["one", "three", "four", "five"].map((name) => [`${name}@example.com`]));
+
+  assert.equal(mail.outdated, false);
+  t.p.mail.saveConfig({ ...smtpMockConfig(smtp), fromAddress: "Rond <rond@example.com>" });
+  assert.equal(mail.outdated, true);
+  await assert.rejects(t.p.mail.send({ to: "one@example.com", subject: "Hello", text: "Hi" }), (err) => /sender/i.test(String(err)) && mailFailure(err) === "mail");
 });
 
 test("mail: nobody there is the mail server, not the mail", async () => {

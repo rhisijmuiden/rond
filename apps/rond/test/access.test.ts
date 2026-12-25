@@ -70,7 +70,6 @@ const READER = "   401 200 404 200 200 200 200 200";
 const TICKET_STAFF = "401 403 404 200 200 200 200 200";
 const TICKET_LEAD = "401 403 404 403 403 403 200 200";
 const CASES: Case[] = [
-  { route: "GET /api/home", expect: EVERYBODY },
   { route: "GET /api/categories", expect: EVERYBODY },
   { route: "GET /api/settings/categories", expect: ADMIN },
   { route: "POST /api/settings/categories", expect: ADMIN, body: () => ({ name: { en: `Name ${Math.random()}` }, fixerIds: [] }) },

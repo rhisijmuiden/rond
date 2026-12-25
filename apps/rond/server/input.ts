@@ -1,12 +1,5 @@
 import * as z from "zod";
 
-/** One line of text. Line breaks, tabs and other control characters become a space. */
-export const line = (min: number, max: number) =>
-  z
-    .string()
-    .transform((v) => v.replace(/[\s\p{Cc}]+/gu, " ").trim())
-    .pipe(z.string().min(min).max(max));
-
 /** What someone wrote, with its line breaks and without other control characters. */
 const written = z.string().transform((v) =>
   v

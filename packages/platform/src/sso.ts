@@ -3,6 +3,7 @@ import * as oidc from "openid-client";
 import * as z from "zod";
 import type { PlatformContext } from "./context.js";
 import { HttpError } from "./context.js";
+import { oneLine } from "./text.js";
 
 /**
  * Single sign-on with Microsoft Entra ID (Office 365) over OpenID Connect:
@@ -206,6 +207,7 @@ export class SsoService {
     if (!this.domainAllowed(login, cfg)) return { ok: false, error: "domain_not_allowed" };
     const externalId = `${claims.tid.toLowerCase()}:${claims.oid}`;
     const email = (claims.email ?? login).trim().toLowerCase() || login;
+    const name = oneLine(claims.name ?? "") || null;
 
     const find = (column: "external_id" | "username", value: string) =>
       db.prepare(`SELECT id, auth_provider, external_id FROM users WHERE ${column} = ?`).get(value) as
@@ -218,12 +220,12 @@ export class SsoService {
     if (!user) {
       const r = db
         .prepare("INSERT INTO users (username, password_hash, display_name, email, language, auth_provider, external_id) VALUES (?, '!', ?, ?, ?, 'entra', ?)")
-        .run(login, claims.name ?? null, email, language, externalId);
+        .run(login, name, email, language, externalId);
       this.ctx.log.info({ username: login }, "created account from Microsoft sign-in");
       return { ok: true, userId: Number(r.lastInsertRowid) };
     }
     if (!linked && (user.auth_provider !== "entra" || user.external_id)) return { ok: false, error: "account_conflict" };
-    db.prepare("UPDATE users SET external_id = ?, display_name = COALESCE(?, display_name), email = ? WHERE id = ?").run(externalId, claims.name ?? null, email, user.id);
+    db.prepare("UPDATE users SET external_id = ?, display_name = COALESCE(?, display_name), email = ? WHERE id = ?").run(externalId, name, email, user.id);
     return { ok: true, userId: user.id };
   }
 }

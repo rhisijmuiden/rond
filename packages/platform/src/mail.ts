@@ -6,7 +6,7 @@ import { HttpError } from "./context.js";
 
 const KEY = "mail";
 const MASK = "********";
-/** One mail gets this long, however busy the mail server keeps the connection. */
+/** One mail gets this long, however busy the mail server keeps the connection. In the background it can be longer: see `open`. */
 const SEND_TIMEOUT_MS = 30_000;
 
 export const mailConfigSchema = z.object({
@@ -45,6 +45,9 @@ export interface MailMessage {
   text: string;
   html?: string;
   headers?: Record<string, string>;
+  /** For a mail that can be tried again. With the same id and date every time, mail systems recognise a second copy. */
+  id?: string;
+  date?: Date;
 }
 export type MailConnection = Awaited<ReturnType<MailService["open"]>>;
 
@@ -57,8 +60,8 @@ export type MailConnection = Awaited<ReturnType<MailService["open"]>>;
 export function mailFailure(err: unknown): "address" | "mail" | "server" {
   const { code, command, responseCode, permanent, response = "" } = err as { code?: string; command?: string; responseCode?: number; permanent?: boolean; response?: string };
   if ((code !== "EENVELOPE" && code !== "EMESSAGE") || responseCode === 421) return "server";
-  // Refused because of us, such as "relay access denied": an administrator can still do something about that.
-  const aboutUs = /\b5\.7\.\d|relay|authenticat/i.test(response);
+  // Refused because of us, such as "relay access denied" or "sender rejected": an administrator can still do something about that.
+  const aboutUs = /\b5\.7\.\d|relay|authenticat|sender/i.test(response);
   return command === "RCPT TO" && permanent && !aboutUs ? "address" : "mail";
 }
 
@@ -103,7 +106,7 @@ export class MailService {
     this.ctx.settings.set(KEY, next);
   }
 
-  private async transport(cfg: MailConfig) {
+  private async transport(cfg: MailConfig, timeoutMs = SEND_TIMEOUT_MS) {
     if (!cfg.host) throw new HttpError(400, "mail_not_configured");
     const opts: SMTPPool.Options = {
       pool: true,
@@ -116,7 +119,7 @@ export class MailService {
       tls: { minVersion: cfg.minTlsVersion, rejectUnauthorized: cfg.verifyCertificate, servername: cfg.host },
       connectionTimeout: 15_000,
       greetingTimeout: 15_000,
-      socketTimeout: 30_000,
+      socketTimeout: timeoutMs,
     };
     if (cfg.auth.method === "password" && cfg.auth.username) {
       opts.auth = { user: cfg.auth.username, pass: cfg.auth.password };
@@ -137,19 +140,28 @@ export class MailService {
     return nodemailer.createTransport(opts);
   }
 
-  /** For several mails, one after the other: they share a connection, also after one that is refused. Close it after the last. */
-  async open(cfg = this.getConfig(), timeoutMs = SEND_TIMEOUT_MS) {
+  /**
+   * For several mails, one after the other: they share a connection, also after one that is refused. Close it after the
+   * last, or when it is `outdated`: somebody has saved other settings.
+   */
+  async open(timeoutMs = SEND_TIMEOUT_MS, cfg = this.getConfig()) {
     if (!cfg.enabled) throw new HttpError(400, "mail_disabled");
-    const t = await this.transport(cfg);
+    const stored = () => JSON.stringify(this.ctx.settings.get(KEY, {}));
+    const openedWith = stored();
+    const t = await this.transport(cfg, timeoutMs);
     const from = { name: cfg.fromName, address: cfg.fromAddress || cfg.auth.username };
     return {
-      send: (msg: MailMessage) => t.sendMail({ from, replyTo: cfg.replyTo || undefined, signal: AbortSignal.timeout(timeoutMs), ...msg }),
+      get outdated() {
+        return stored() !== openedWith;
+      },
+      send: ({ id, ...msg }: MailMessage) =>
+        t.sendMail({ from, replyTo: cfg.replyTo || undefined, signal: AbortSignal.timeout(timeoutMs), messageId: id && `<${id}@${from.address.split("@").pop()}>`, ...msg }),
       close: () => t.close(),
     };
   }
 
   async send(msg: MailMessage, cfg = this.getConfig()) {
-    const connection = await this.open(cfg);
+    const connection = await this.open(undefined, cfg);
     try {
       return await connection.send(msg);
     } finally {

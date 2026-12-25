@@ -1,7 +1,8 @@
 /** The backup engine and its routes when things go wrong or change: stops halfway, moved locations, damaged archives, wrong schedules. */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -98,15 +99,17 @@ test("incremental needs a full backup in the same place; only the newest manifes
   assert.deepEqual((await t.p.backup.listRemote(id)).map((b) => b.id), [moved.id]);
 });
 
-test("after a stop halfway a backup: the run has failed and its files are gone", async () => {
+test("after a stop halfway a backup or restore: the run has failed and the files are gone", async () => {
   const id = addTarget();
-  const left = join(t.p.ctx.config.dataDir, ".backup-abc");
-  mkdirSync(left);
-  writeFileSync(join(left, "big.tar.gz"), "x");
+  const { dataDir } = t.p.ctx.config;
+  for (const left of [".backup-abc", "restore/tree"]) {
+    mkdirSync(join(dataDir, left), { recursive: true });
+    writeFileSync(join(dataDir, left, "big.tar.gz"), "x");
+  }
   t.p.ctx.db.prepare("INSERT INTO backup_runs (id, target_id, kind, status, started_at) VALUES ('stopped', ?, 'full', 'running', '2026-12-01T03:00:00Z')").run(id);
   await t.p.server.close();
   const again = await startTestPlatform({ root: t.root });
-  assert.equal(existsSync(left), false);
+  assert.deepEqual(readdirSync(dataDir).filter((name) => /backup|restore/.test(name)), []);
   const run = again.p.ctx.db.prepare("SELECT status, error, finished_at FROM backup_runs WHERE id = 'stopped'").get() as Record<string, string>;
   assert.equal(run.status, "failed");
   assert.match(run.error!, /restart/);
@@ -211,6 +214,95 @@ test("routes: a chain with a gap or a damaged archive is refused and the data st
   assert.deepEqual([(await restore(incr.id)).body.error, pending()], ["backup_incomplete", false]);
   assert.equal(t.p.backup.isRunning, false);
   assert.equal((await browser(t.p)("POST", "/api/auth/login", ADMIN)).status, 200);
+});
+
+test("why a restore failed can be asked for afterwards, until the next one begins", async () => {
+  const id = addTarget();
+  const full = await t.p.backup.run(id, "full");
+  const restore = () => admin("POST", "/api/backup/restore", { targetId: id, backupId: full.id });
+  const state = async () => {
+    const { running, restoreError } = (await admin("GET", "/api/backup/runs")).body;
+    return [running, restoreError];
+  };
+  const logged: string[] = [];
+  t.p.ctx.log.error = ((_about: unknown, text: string) => void logged.push(text)) as typeof t.p.ctx.log.error;
+  assert.deepEqual(await state(), [false, null]);
+
+  const name = `cloud/${full.remoteName}`;
+  const archive = graph.files.get(name)!;
+  graph.files.set(name, archive.subarray(0, archive.length / 2));
+  const { message } = (await restore()).body;
+  assert.ok(message);
+  assert.deepEqual([await state(), logged], [[false, { error: "backup_damaged", message }], ["restore failed, nothing has changed"]]);
+
+  graph.files.set(name, archive);
+  const next = t.p.backup.prepareRestore(id, full.id);
+  assert.equal((await restore()).body.error, "backup_running");
+  assert.deepEqual(await state(), [true, null]);
+  await next;
+  assert.deepEqual(await state(), [true, null], "busy until Rond has started again");
+  await assert.rejects(t.p.backup.run(id, "full"), { code: "backup_running" });
+});
+
+test("a backup of a newer version is refused before it is fetched", async () => {
+  const id = addTarget();
+  const { id: backupId, remoteName } = await t.p.backup.run(id, "full");
+  editMeta(remoteName, { version: "99.1.0-test.2" });
+  graph.files.set(`cloud/${remoteName}`, Buffer.from("fetching this would be backup_damaged"));
+  const res = await admin("POST", "/api/backup/restore", { targetId: id, backupId });
+  assert.deepEqual([res.status, res.body], [409, { error: "backup_newer", message: "99.1.0-test.2" }]);
+});
+
+test("a restore moves the app folders, and the next start finishes one that was interrupted", async (ctx) => {
+  const { dataDir, confDir } = t.p.ctx.config;
+  const { renameSync } = fs;
+  /** What `renameSync` does for as long as `use` takes. */
+  const withRename = (rename: typeof renameSync, use: () => void) => {
+    const { mock } = ctx.mock.method(fs, "renameSync", rename);
+    syncBuiltinESMExports();
+    try {
+      use();
+    } finally {
+      mock.restore();
+      syncBuiltinESMExports();
+    }
+  };
+  const apply = () => applyPendingRestore(dataDir, confDir, () => undefined);
+  const names = () => (readdirSync(media, { recursive: true }) as string[]).sort();
+  const id = addTarget();
+  rmSync(media, { recursive: true });
+  mkdirSync(join(media, "sub"), { recursive: true });
+  for (const name of ["photo.txt", "sub/deep.txt"]) writeFileSync(join(media, name), "from the backup");
+  const full = await t.p.backup.run(id, "full");
+  const prepare = async () => {
+    const engine = (t = await startTestPlatform({ root: t.root, backupSources: () => ({ media }) })).p.backup;
+    writeFileSync(join(media, "later.txt"), "not in the backup");
+    await engine.prepareRestore(id, full.id);
+    await t.p.server.close();
+    return statSync(join(dataDir, "restore/tree/files/media/photo.txt")).ino;
+  };
+
+  await t.p.server.close();
+  const unpacked = await prepare();
+  withRename(
+    (from, to) => {
+      renameSync(from, to);
+      throw new Error("power cut");
+    },
+    () => assert.throws(apply, /power cut/),
+  );
+  assert.equal(apply(), true);
+  assert.equal(statSync(join(media, "photo.txt")).ino, unpacked, "the file itself, so it never takes room twice");
+  assert.deepEqual([names(), existsSync(join(dataDir, "restore"))], [["photo.txt", "sub", "sub/deep.txt"], false]);
+
+  await prepare();
+  withRename(
+    () => {
+      throw Object.assign(new Error("another disk"), { code: "EXDEV" });
+    },
+    () => assert.equal(apply(), true),
+  );
+  assert.deepEqual([names(), readFileSync(join(media, "sub/deep.txt"), "utf8")], [["photo.txt", "sub", "sub/deep.txt"], "from the backup"]);
 });
 
 test("the list survives strange files in the folder", async () => {

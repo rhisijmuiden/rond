@@ -1,7 +1,7 @@
 # API contract
 
 All routes are JSON under `/api`. Errors: `{ "error": "<code>", "message"?: string }`. Wrong input: 400 `{ "error": "validation_failed", "issues": [{ path, message }] }`.
-Everything except the sign-in routes and `GET /api/system/health` needs a session (401 `unauthorized`). Unknown routes answer 404 `not_found`.
+Everything except the sign-in routes and `GET /api/system/health` needs a session (401 `unauthorized`). The session and the roles are looked at when a call begins, and again when all of it is in (except for a picture): a slow one can take minutes. Unknown routes answer 404 `not_found`.
 
 ## Roles
 A user has a set of roles, stored as a JSON array in `users.roles`.
@@ -18,15 +18,12 @@ Server: `requireRole(req, role)` (403 `forbidden`), `hasRole(user, role)`. Web: 
 
 ## Session
 - `GET /api/auth/status` -> `{ setupRequired: boolean, user: SessionUser | null, sso: { provider: "entra", label: string | null } | null, initialPasswordInUse?: boolean }` (last one only for admins)
-- `SessionUser = { id, username, displayName, email, roles: Role[], language: "en" | "nl", authProvider: "local" | "entra" }`
+- `SessionUser = { id, username, displayName, email, roles: Role[], language: "en" | "nl", authProvider: "local" | "entra" }`. A `displayName` is one line, wherever it comes from: line breaks and other control characters become a space. An empty one is no name (`null`).
 - `POST /api/auth/login`, `POST /api/auth/logout`, `PUT /api/auth/profile`, `PUT /api/auth/password`: as in the code today. Changing the language in the menu is stored with `PUT /api/auth/profile { language }`. Wrong current passwords count as wrong sign-ins: 429 `too_many_attempts`.
 - `POST /api/auth/login { username, password }`: 401 `invalid_credentials`, 429 `too_many_attempts` after 10 wrong attempts in 15 minutes from one address for one user name, or 50 from anywhere. Every attempt counts from the moment it comes in; a successful one is taken back. A name over 128 or a password over 256 characters is a 400, a body over 16 KB a 413.
 - Everything under `/api` that is not `GET` or `HEAD` answers 403 `forbidden` when the browser says that it comes from another site or subdomain (`Sec-Fetch-Site`).
 - A session ends after 12 hours without use, always 7 days after signing in (administrators: 24 hours), and when a backup is restored. A new password or other roles end all sessions of that person, except the one that made the change.
 - First start: one local admin `admin` with a random password, written to `<confDir>/initial-password` (0600). The file is removed when that password changes. `ROND_DEFAULT_ADMIN=user:password` is only for development and tests. There is no public setup page: `POST /api/auth/setup` does not exist and `setupRequired` is always false. Lost password: `rond-admin reset-password` on the server.
-
-## Home
-- `GET /api/home` (everybody who is signed in) -> `{ greetingName: string, roles: Role[], version: string }`. `greetingName` is the first name.
 
 ## People (admin only)
 - `GET /api/users` -> `{ users: User[] }`, `User = { id, username, displayName, email, roles, language, authProvider, linked: boolean, createdAt, lastSeenAt: string | null }`
@@ -46,7 +43,9 @@ Routes as in the code: `/api/settings/mail*`, `/api/backup/*`, `/api/system/upda
 - The schedule skips locations with `enabled: false`; starting a backup by hand still works for those. When the incremental backup falls at the moment of the full one, only the full one runs.
 - `POST /api/backup/run`: 404 `not_found` (location deleted), 409 `backup_running`.
 - `GET /api/backup/remote/:targetId`: 404 `not_found`, 502 `target_unreachable` (`message` has what the location said, in English).
-- `POST /api/backup/restore`: `not_found`, `backup_running` and `target_unreachable` as above, 409 `backup_incomplete` (the full backup it builds on is gone), 422 `backup_damaged` (cannot be read, has no database or secret key, holds anything but files and folders, or does not fit on the disk; `message` has the detail). After any error the current data is untouched.
+- `GET /api/backup/runs` -> `{ running: boolean, runs, restoreError: { error: string, message?: string } | null }`. `restoreError` is why the last restore failed. It is null after a start and as soon as a new restore begins. After a restore that worked, `running` stays true until Rond restarts.
+- `POST /api/backup/restore`: `not_found`, `backup_running` and `target_unreachable` as above, 409 `backup_newer` (made by a newer version than this one; `message` is that version: install that one or a newer one first), 409 `backup_incomplete` (the full backup it builds on is gone), 422 `backup_damaged` (cannot be read, has no database or secret key, holds anything but files and folders, or does not fit on the disk; `message` has the detail). After any error the current data is untouched.
+- The answer to a restore comes when everything is unpacked, and Rond restarts right after it. A proxy can give up earlier. So when an answer is not from Rond (no `error` in it, or no answer at all), the web app asks for `/api/backup/runs` every few seconds. A 401 means that Rond is back with the backup, because a restore signs everybody out. A `restoreError`, or nothing running any more, means that nothing has changed.
 - SCP: an empty `hostKeySha256` is filled in at the first successful test or the first real connection. After that only that server is accepted.
 - `GET /api/system/info` is open to every signed-in user, but returns only `{ app, version, channel }` to non-admins.
 - `GET /api/system/update` -> `{ settings, applying: boolean, lastCheck: UpdateCheck | null, state: { status: "installing" | "installed" | "failed", from?, to?, error?, at } | null }`. `POST .../check` -> `UpdateCheck = { current, channel, latest, available, isDowngrade, releaseName?, releaseNotes?, releaseUrl?, publishedAt?, canApply, reason?: "development_build", checkedAt }`.
@@ -120,7 +119,8 @@ What is in an event, next to `author` (who did it):
 - A new installation starts with: Studio and broadcast, Workplace and account, Website and app, Studio and building, Software bug, New idea, Not sure.
 
 ## Screenshots
-- `POST /api/attachments?name=<file name>` with the image as the raw body and its own `Content-Type` -> 201 `Attachment`. At most 10 MB (413 `attachment_too_large`), PNG, JPEG or WebP by content, not by name (415 `attachment_type`), at most 50 megapixels (400 `attachment_dimensions`). Someone can have 20 uploads that are not in a ticket yet (429 `too_many_uploads`); what is not used within 24 hours is deleted.
+- `POST /api/attachments?name=<file name>` with the image as the raw body and its own `Content-Type` -> 201 `Attachment`. At most 10 MB (413 `attachment_too_large`), PNG, JPEG or WebP by content, not by name (415 `attachment_type`), at most 50 megapixels (400 `attachment_dimensions`). Someone can have 20 uploads that are not in a ticket yet (429 `too_many_uploads`); what is not used within 24 hours is deleted. 400 `attachment_incomplete` when the connection broke halfway.
+- 507 `disk_full` when the server has less than 500 MB free. Only uploads stop then, so there is room for everything else, and an administrator can still clear up.
 - The browser makes the picture smaller first (longest side 2560 px) by drawing it again. That also removes the location that phones put in a photo.
 - `name` in the answer is the file name without folders and with the extension that fits the content. Without a name it is `screenshot`.
 - `GET /api/attachments/:id` -> the image. Only for who uploaded it as long as it is not in a ticket; after that for who may read the message it belongs to. Otherwise 404.
@@ -131,11 +131,11 @@ What is in an event, next to `author` (who did it):
 - `POST /api/tickets { categoryId, title, body, attachmentIds? }` -> 201 `{ id, goesTo: Person[] }`. `title` 3 to 120 characters on one line, `body` 1 to 5000. 400 `category_unknown` (also archived). At most 20 reports an hour for one person: 429 `too_many_tickets`.
 - `GET /api/tickets/mine` -> `{ tickets: TicketSummary[] }`: what you reported, open ones first (last changed on top), then the 20 last closed.
 - `GET /api/tickets` (staff) -> `{ tickets: TicketSummary[] }`: all open ones, urgent first, then oldest first.
-- `GET /api/tickets/done?q=&before=` (staff) -> `{ tickets: TicketSummary[], more: boolean }`: 50 at a time, last closed first. `before` is the id of the last one you have. `q` looks in number (`12` or `#12`), title and report: all words have to be there. Capitals make no difference, accents do: `café` finds `CAFÉ`, but not `cafe`. Only the first 100 characters count.
+- `GET /api/tickets/done?q=&before=&beforeId=` (staff) -> `{ tickets: TicketSummary[], more: boolean }`: 50 at a time, last closed first. For the next ones, `before` and `beforeId` are `closedAt` and `id` of the last one you have: both or neither (400). They are a place in the list, so it does not matter when that ticket is reopened or deleted. `q` looks in number (`12` or `#12`), title and report: all words have to be there. Capitals make no difference, accents do: `café` finds `CAFÉ`, but not `cafe`. Only the first 100 characters count.
 - `GET /api/tickets/counts` -> `{ mineUnread: number, open?: number, free?: number, assigned?: number, assignedUnread?: number }`; the last four for staff only, about open tickets (`assigned`: yours or asked for help). `mineUnread` counts what is in `mine`, so also what was just closed.
 - `GET /api/tickets/:id` -> `Ticket`, and marks it as read for you.
 
-Every call below answers with the changed `Ticket`, and marks it as read for you. Every `body` has at most 5000 characters. Where it is optional, an empty one counts as none.
+Every call below answers with the changed `Ticket`, and marks it as read for you. Every `body` has at most 5000 characters. Where it is optional, an empty one counts as none. Someone without a role can add 60 lines an hour to the history of tickets, all together: replies, closing and reopening. After that: 429 `too_many_messages`.
 - `POST /api/tickets/:id/messages { body, note?: boolean, waiting?: boolean, attachmentIds? }`. `note`: only staff sees it. `waiting`: staff asks the reporter something, status becomes `waiting`. A reply of the reporter on a waiting ticket sets it back to `busy` (or `new` without an assignee). A reply on a closed ticket leaves it closed: people say thank you. `waiting` also works on a ticket that nobody has. `note` and `waiting` together: 400.
 - `POST /api/tickets/:id/take`: 409 `already_taken` when someone else has it; when you have it already, nothing changes. `POST .../release`: the assignee gives it back, status `new`.
 - `PUT /api/tickets/:id/assignee { userId: number | null }` (lead): 400 `not_staff`. null gives it back, yourself is the same as `take`. Who gets a ticket is no longer a helper.
@@ -156,16 +156,24 @@ Only when outgoing mail is turned on. In the language of the reader, with a link
 
 | When | To |
 |---|---|
-| New report, or given back | `goesTo` of the category, those with `mailNew` on |
+| New report | `goesTo` of the category, those with `mailNew` on |
+| Given back or made free, also when Rond does it because someone lost their role | As with a new report, but chosen as if who had it and who gives it back are not there: the others in the category, else all other fixers, else the other administrators |
+| Somebody else gave your ticket to a colleague, took it over or made it free | Who had it |
 | Moved to another category while nobody works on it (no assignee, no helpers) | `goesTo` of the new category, those with `mailNew` on, except who already hears about it through the old one |
 | Assigned to you by someone else, asked for help | That person |
 | Taken or assigned for the first time, reply, question, closed | The reporter |
-| Reply of the reporter, reopened | Assignee and helpers; nobody on it: as with a new report |
+| Reply of the reporter, reopened | Assignee and helpers; nobody on it: as with a new report, and then the mail says that it is free |
 | Closed by the reporter | Assignee and helpers: there is nothing left to do, with the last reply when there is one |
 | Note | Assignee and helpers |
 
-One change gives nobody more than one mail. When staff reopens a ticket, the reporter gets the text as a reply. Mail goes to the address of the account, or else to the user name when that is an address.
+Assignees and helpers without a role do not count: a closed ticket can still have them. One change gives nobody more than one mail. When staff reopens a ticket, the reporter gets the text as a reply. Mail goes to the address of the account, or else to the user name when that is an address.
 
 Every mail has a plain text and an HTML version (`apps/rond/server/mail/layout.ts`) and the header `Auto-Submitted: auto-generated`. It says that answers belong in Rond, because nobody reads replies yet. The link is `<public address>/tickets/<id>`, with the public address from the settings and never from the request. The subject is `[#12] Title`.
 
-Mail waits in the database until the mail server takes it: tried again after 1, 5, 15 and 60 minutes and 6 hours, then dropped with a warning in the log. An address that the mail server refuses for good is dropped at once, also with a warning. One mail gets at most 30 seconds. After two mails in a row without contact with the mail server, all others wait a minute; that does not count as an attempt. When outgoing mail is turned off, everything that waits is dropped.
+Mail waits in the database until the mail server takes it: tried again after 1, 5, 15 and 60 minutes and 6 hours, then dropped with a warning in the log. An address that the mail server refuses for good is dropped at once, also with a warning. A refusal about the sender or about Rond itself is not about the address, so then it is tried again. After two mails in a row without contact with the mail server, all others wait a minute; that does not count as an attempt.
+
+- An attempt is written down before it is made. When that is not possible, on a full disk, nothing is sent. So the same mail never goes out again and again.
+- One mail gets at most 5 minutes, because some mail servers check a mail before they say that they have it. The test button and alerts get 30 seconds.
+- All attempts have the same `Message-ID` and the same `Date` (the moment it happened). Exchange and other mail systems recognise a second copy by those.
+- Saved settings count from the next mail on. When outgoing mail is turned off, everything that waits is dropped.
+- Mail whose turn was more than 3 days ago is dropped: it comes from an old backup, or Rond was off for days.

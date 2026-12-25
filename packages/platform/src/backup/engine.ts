@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { cpSync, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, statfsSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, statfsSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -9,6 +9,7 @@ import * as z from "zod";
 import { HttpError, type PlatformContext } from "../context.js";
 import { dbFile, openDb, type Db } from "../db.js";
 import { INITIAL_PASSWORD_FILE } from "../initial-password.js";
+import { compareVersions } from "../semver.js";
 import { diffManifest, scanTree, type Manifest } from "./manifest.js";
 import { createTarget, SECRET_KEYS, type BackupTarget, type Protocol } from "./targets/index.js";
 
@@ -63,15 +64,19 @@ const PENDING = "restore-pending.json";
 
 export class BackupEngine {
   private running = false;
+  /** A restore is ready and waits for the restart. */
+  private restored = false;
+  /** Why the last restore since the start failed. Whoever asked for it may have missed the answer: a proxy does not wait forever. */
+  restoreError: { error: string; message: string } | null = null;
   constructor(private ctx: PlatformContext, private sources: () => BackupSources) {}
 
   get isRunning() {
-    return this.running;
+    return this.running || this.restored;
   }
 
   /** One backup or restore at a time. */
   private async exclusive<T>(fn: () => Promise<T>): Promise<T> {
-    if (this.running) throw new HttpError(409, "backup_running", "A backup or restore is already running");
+    if (this.isRunning) throw new HttpError(409, "backup_running", "A backup or restore is already running");
     this.running = true;
     try {
       return await fn();
@@ -80,13 +85,13 @@ export class BackupEngine {
     }
   }
 
-  /** Clears up after a stop halfway a backup: the run would stay "running" and its files can be large. Call on start. */
+  /** Clears up after a stop halfway a backup or restore: the run would stay "running" and the files can be large. Call on start. */
   recover() {
     this.ctx.db
       .prepare("UPDATE backup_runs SET status = 'failed', error = 'Interrupted by a restart', finished_at = ? WHERE status = 'running'")
       .run(new Date().toISOString());
     for (const name of readdirSync(this.ctx.config.dataDir))
-      if (/^\.(backup|catalog)-/.test(name)) rmSync(join(this.ctx.config.dataDir, name), { recursive: true, force: true });
+      if (/^(\.(backup|catalog)-|restore$)/.test(name)) rmSync(join(this.ctx.config.dataDir, name), { recursive: true, force: true });
   }
 
   // ---- targets -----------------------------------------------------------
@@ -323,24 +328,39 @@ export class BackupEngine {
    */
   prepareRestore(targetId: number, backupId: string) {
     return this.exclusive(async () => {
-      const remote = await this.listRemote(targetId);
-      const byId = new Map(remote.map((m) => [m.id, m]));
-      const chain: Omit<BackupMeta, "manifest">[] = [];
-      for (let cur = byId.get(backupId); cur; cur = cur.parentId ? byId.get(cur.parentId) : undefined) {
-        chain.unshift(cur);
-        if (cur.kind === "full") break;
-      }
-      if (chain.length === 0 || chain[0]!.kind !== "full") throw new HttpError(409, "backup_incomplete", "Backup chain is incomplete: the full backup it depends on is missing");
-
+      this.restoreError = null;
       const dir = join(this.ctx.config.dataDir, "restore");
-      rmSync(dir, { recursive: true, force: true });
-      const tree = join(dir, "tree");
-      mkdirSync(tree, { recursive: true });
-      return await this.unpack(targetId, backupId, chain, dir, tree).catch((err) => {
+      try {
+        const chain = await this.chainOf(targetId, backupId);
+        rmSync(dir, { recursive: true, force: true });
+        const tree = join(dir, "tree");
+        mkdirSync(tree, { recursive: true });
+        const prepared = await this.unpack(targetId, backupId, chain, dir, tree);
+        this.restored = true;
+        return prepared;
+      } catch (err) {
         rmSync(dir, { recursive: true, force: true }); // it can be large and holds the secret key of the backup
+        this.restoreError = { error: err instanceof HttpError ? err.code : "error", message: (err as Error).message };
+        this.ctx.log.error({ err, targetId, backupId }, "restore failed, nothing has changed");
         throw err;
-      });
+      }
     });
+  }
+
+  /** The backups that are needed for this one: the full one it builds on and everything in between. */
+  private async chainOf(targetId: number, backupId: string) {
+    const remote = await this.listRemote(targetId);
+    const byId = new Map(remote.map((m) => [m.id, m]));
+    const chosen = byId.get(backupId);
+    // It can have something that this version does not know, such as another folder with files. That would be lost without a word.
+    if (chosen && compareVersions(chosen.version, this.ctx.config.version) > 0) throw new HttpError(409, "backup_newer", chosen.version);
+    const chain: Omit<BackupMeta, "manifest">[] = [];
+    for (let cur = chosen; cur; cur = cur.parentId ? byId.get(cur.parentId) : undefined) {
+      chain.unshift(cur);
+      if (cur.kind === "full") break;
+    }
+    if (chain[0]?.kind !== "full") throw new HttpError(409, "backup_incomplete", "Backup chain is incomplete: the full backup it depends on is missing");
+    return chain;
   }
 
   private async unpack(targetId: number, backupId: string, chain: Omit<BackupMeta, "manifest">[], dir: string, tree: string) {
@@ -414,6 +434,16 @@ export const safeArchiveName = (name: unknown) => typeof name === "string" && /^
 export const safeRelPath = (p: unknown) =>
   typeof p === "string" && p.length > 0 && !p.startsWith("/") && !p.includes("\0") && p.split("/").every((seg) => seg !== "..");
 
+/** Moves a folder, or copies it when it goes to another disk. */
+function move(from: string, to: string) {
+  try {
+    renameSync(from, to);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "EXDEV") throw err;
+    cpSync(from, to, { recursive: true, preserveTimestamps: true });
+  }
+}
+
 /** Applies a prepared restore. Must run before the database is opened. Returns true when a restore was applied. */
 export function applyPendingRestore(dataDir: string, confDir: string, log: (msg: string) => void = console.log): boolean {
   const pendingFile = join(dataDir, PENDING);
@@ -425,13 +455,13 @@ export function applyPendingRestore(dataDir: string, confDir: string, log: (msg:
   cpSync(dbFile(join(tree, "db")), dbFile(dataDir));
   // Configuration (includes secret.key, required to decrypt stored credentials).
   if (existsSync(join(tree, "conf"))) cpSync(join(tree, "conf"), confDir, { recursive: true, force: true, preserveTimestamps: true });
-  // App sources.
+  // App sources. Moved, because there may be no room for them twice. After a stop halfway the next start does the rest.
   for (const [label, path] of Object.entries(pending.sources ?? {})) {
     const src = join(tree, "files", label);
     if (!existsSync(src)) continue;
     rmSync(path, { recursive: true, force: true });
-    mkdirSync(path, { recursive: true });
-    cpSync(src, path, { recursive: true, preserveTimestamps: true });
+    mkdirSync(dirname(path), { recursive: true });
+    move(src, path);
   }
   rmSync(pendingFile);
   rmSync(dirname(tree), { recursive: true, force: true });

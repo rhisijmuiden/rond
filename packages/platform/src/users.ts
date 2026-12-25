@@ -8,6 +8,7 @@ import { clearInitialPassword } from "./initial-password.js";
 import { ROLES, parseRoles, requireRole, serializeRoles } from "./roles.js";
 import { endSessionsOf } from "./sessions.js";
 import type { SsoService } from "./sso.js";
+import { line } from "./text.js";
 
 /** Platform routes that only administrators may use, reading included. */
 const ADMIN_ONLY = [/^\/api\/settings(\/|$)/, /^\/api\/backup(\/|$)/, /^\/api\/users(\/|$)/, /^\/api\/system\/update(\/|$)/];
@@ -47,7 +48,7 @@ export function registerUsers(app: FastifyInstance, ctx: PlatformContext, sso: S
   app.get("/api/users", async () => ({ users: (ctx.db.prepare("SELECT * FROM users ORDER BY username COLLATE NOCASE").all() as Row[]).map(pub) }));
 
   const base = z.object({
-    displayName: z.string().trim().max(120).nullable().optional(),
+    displayName: line(0, 120).nullable().optional(),
     email: z.email().nullable().optional().or(z.literal("").transform(() => null)),
     roles: z.array(z.enum(ROLES)),
     language: z.enum(["en", "nl"]).optional(),

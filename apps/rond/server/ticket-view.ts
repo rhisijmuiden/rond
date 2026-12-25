@@ -60,11 +60,12 @@ export interface TicketRow extends TicketState {
   body: string;
   categoryId: number;
   urgent: number;
+  createdAt: string;
 }
 
 export const findTicket = (db: Db, id: number) =>
   db
-    .prepare("SELECT id, title, body, category_id AS categoryId, status, urgent, reporter_id AS reporterId, assignee_id AS assigneeId FROM tickets WHERE id = ?")
+    .prepare("SELECT id, title, body, category_id AS categoryId, status, urgent, reporter_id AS reporterId, assignee_id AS assigneeId, created_at AS createdAt FROM tickets WHERE id = ?")
     .get(id) as TicketRow | undefined;
 
 export const helperIds = (db: Db, ticketId: number) => (db.prepare("SELECT user_id AS id FROM ticket_helpers WHERE ticket_id = ?").all(ticketId) as { id: number }[]).map((r) => r.id);
@@ -169,8 +170,11 @@ function spellings(word: string): string[] {
   return [...new Set([small, small.toUpperCase(), first.toUpperCase() + small.slice(first.length)])];
 }
 
-/** Closed tickets with all words of `q` in the title or the report, or with `q` as number ("12" or "#12"). */
-export function doneTickets(db: Db, me: SessionUser, q: string, before: number | null) {
+/**
+ * Closed tickets with all words of `q` in the title or the report, or with `q` as number ("12" or "#12"). `before` is a
+ * place in the list, not a ticket: that can be open again or deleted by now.
+ */
+export function doneTickets(db: Db, me: SessionUser, q: string, before?: { closedAt: string; id: number }) {
   const patterns: Record<string, string> = {};
   const has = (text: string) => {
     const name = `text${Object.keys(patterns).length}`;
@@ -182,10 +186,10 @@ export function doneTickets(db: Db, me: SessionUser, q: string, before: number |
     db,
     me,
     `WHERE t.closed_at IS NOT NULL
-       AND (:before IS NULL OR (t.closed_at, t.id) < (SELECT b.closed_at, b.id FROM tickets b WHERE b.id = :before))
+       ${before ? "AND (t.closed_at, t.id) < (:closedAt, :id)" : ""}
        AND (t.id = :number OR ${words.join(" AND ") || "TRUE"})
      ORDER BY t.closed_at DESC, t.id DESC LIMIT ${PAGE + 1}`,
-    { before, number: Number(/^#?(\d{1,15})$/.exec(q)?.[1] ?? 0), ...patterns },
+    { ...before, number: Number(/^#?(\d{1,15})$/.exec(q)?.[1] ?? 0), ...patterns },
   );
   return { tickets: list.slice(0, PAGE), more: list.length > PAGE };
 }

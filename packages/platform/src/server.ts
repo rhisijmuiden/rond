@@ -47,6 +47,15 @@ export interface Platform {
   publicUrl(): string | null;
 }
 
+/** Longer than anything that is worth waiting for. A request that hangs must not keep Rond down after a restore or an update. */
+const STOP_WITHIN_MS = 10_000;
+
+/** Ends the process as soon as everything that is busy has finished, and otherwise after ten seconds. */
+export function stopServer(server: FastifyInstance) {
+  setTimeout(() => process.exit(0), STOP_WITHIN_MS).unref();
+  void server.close().finally(() => process.exit(0));
+}
+
 export async function createPlatform(opts: PlatformOptions): Promise<Platform> {
   const config = loadRuntimeConfig(opts.app);
   applyPendingRestore(config.dataDir, config.confDir);
@@ -94,7 +103,7 @@ export async function createPlatform(opts: PlatformOptions): Promise<Platform> {
   scheduler.reload();
   const restart = () => {
     server.log.warn("restarting to apply restore");
-    server.close().finally(() => process.exit(0));
+    stopServer(server);
   };
   registerBackup(server, ctx, backup, scheduler, restart);
 
@@ -137,6 +146,6 @@ export async function createPlatform(opts: PlatformOptions): Promise<Platform> {
 export async function startPlatform(opts: PlatformOptions) {
   const p = await createPlatform(opts);
   await p.server.listen({ port: p.ctx.config.port, host: p.ctx.config.host });
-  for (const sig of ["SIGINT", "SIGTERM"] as const) process.once(sig, () => p.server.close().finally(() => process.exit(0)));
+  for (const sig of ["SIGINT", "SIGTERM"] as const) process.once(sig, () => stopServer(p.server));
   return p;
 }

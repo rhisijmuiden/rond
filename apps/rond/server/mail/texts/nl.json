@@ -15,7 +15,7 @@
   "returned": {
     "heading": "Deze melding is weer vrij",
     "text": "Er is nu niemand mee bezig. Pak jij hem op?",
-    "why": "Je krijgt deze mail omdat nieuwe meldingen in deze categorie bij jou binnenkomen. Dat kun je uitzetten in Rond."
+    "why": "Je krijgt deze mail omdat je deze melding kunt oppakken. Mail over nieuwe meldingen kun je uitzetten in Rond."
   },
   "assigned": {
     "heading": "{{actor}} heeft jou deze melding gegeven",
@@ -26,6 +26,21 @@
     "heading": "{{actor}} vraagt je om hulp",
     "text": "Kun je even meekijken?",
     "why": "Je krijgt deze mail omdat iemand je om hulp vraagt."
+  },
+  "passedOn": {
+    "heading": "Deze melding ligt niet meer bij jou",
+    "text": "{{actor}} heeft hem aan {{person}} gegeven.",
+    "why": "Je krijgt deze mail omdat deze melding bij jou lag."
+  },
+  "takenOver": {
+    "heading": "Deze melding ligt niet meer bij jou",
+    "text": "{{actor}} heeft hem overgenomen.",
+    "why": "Je krijgt deze mail omdat deze melding bij jou lag."
+  },
+  "madeFree": {
+    "heading": "Deze melding ligt niet meer bij jou",
+    "text": "{{actor}} heeft hem weer vrijgegeven, zodat iemand anders hem kan oppakken.",
+    "why": "Je krijgt deze mail omdat deze melding bij jou lag."
   },
   "taken": {
     "heading": "{{person}} is met je melding bezig",
@@ -64,7 +79,7 @@
   },
   "note": {
     "heading": "{{actor}} heeft een notitie geschreven",
-    "text": "Alleen rondmakers kunnen hem lezen, de melder niet.",
+    "text": "Alleen Rondmakers kunnen hem lezen.",
     "why": "Je krijgt deze mail omdat je aan deze melding werkt."
   }
 }

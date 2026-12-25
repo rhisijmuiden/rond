@@ -8,7 +8,8 @@ import { peopleIn, shortNames } from "./names";
 import { TicketRow } from "./TicketRow";
 
 type Page = TicketList & { more: boolean };
-const addressOf = (query: string, before?: number) => `/api/tickets/done?q=${encodeURIComponent(query)}${before ? `&before=${before}` : ""}`;
+const addressOf = (query: string, last?: TicketSummary) =>
+  `/api/tickets/done?q=${encodeURIComponent(query)}${last ? `&before=${last.closedAt}&beforeId=${last.id}` : ""}`;
 
 function Results({ query }: { query: string }) {
   const { t } = useTranslation();
@@ -25,7 +26,7 @@ function Results({ query }: { query: string }) {
     setBusy(true);
     setProblem(null);
     try {
-      const page = await get<Page>(addressOf(query, tickets.at(-1)!.id));
+      const page = await get<Page>(addressOf(query, tickets.at(-1)));
       setOlder({ tickets: [...tickets, ...page.tickets], more: page.more });
       // On with the first one that came in, and not with the button that is below all of them now.
       requestAnimationFrame(() => document.getElementById(`ticket-${page.tickets[0]?.id}`)?.focus({ preventScroll: true }));

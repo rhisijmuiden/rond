@@ -12,8 +12,8 @@ import { MIGRATIONS } from "../server/schema.ts";
 import { ok, report, somebody, startRond, type Somebody, type TestPlatform } from "./helpers.ts";
 
 /** Puts something in the place of the mail server. */
-const mailServer = (p: Platform, send: (mail: MailMessage) => unknown) => {
-  p.mail.open = async () => ({ send: async (mail) => (await send(mail)) as never, close: () => undefined });
+const mailServer = (p: Platform, send: (mail: MailMessage, timeoutMs?: number) => unknown) => {
+  p.mail.open = async (timeoutMs) => ({ outdated: false, send: async (mail) => (await send(mail, timeoutMs)) as never, close: () => undefined });
 };
 /** What the mail server says about one mail, like nodemailer passes it on. */
 const refusal = (response: string, command = "DATA") =>
@@ -49,6 +49,8 @@ async function mailsAfter(action: () => Promise<unknown>) {
   return Object.fromEntries(sent.map((m) => [String(m.to).split("@")[0], m.text.split("\n")[0]]));
 }
 const act = (who: Somebody, id: number, action: string, body?: unknown) => ok(who("POST", `/api/tickets/${id}/${action}`, body));
+/** The text of the last mail to this person, without the line about answers that is in every mail. */
+const textFor = (who: Somebody) => sent.findLast((m) => m.to === `${who.person.name}@example.com`)!.text.replace(/ (Please answer in Rond|Reageer in Rond): .*\n$/, "");
 
 test("new report: who gets this category, unless they turned it off", async () => {
   assert.deepEqual(await mailsAfter(() => report(jan)), { fixer: "New report: Studio and broadcast", helper: "Nieuwe melding: Studio en uitzending" });
@@ -69,6 +71,7 @@ test("from taken to done", async () => {
   assert.deepEqual(await mailsAfter(() => act(jan, id, "messages", { body: "The left one" })), { fixer: "jan replied", helper: "jan heeft gereageerd" });
   assert.deepEqual(await mailsAfter(() => act(lead, id, "messages", { body: "Thanks" })), { jan: "lead heeft gereageerd op je melding" });
   assert.deepEqual(await mailsAfter(() => act(helper, id, "messages", { body: "Psst", note: true })), { fixer: "helper wrote a note" });
+  assert.match(textFor(fixer), /^helper wrote a note\n\nOnly fixers can read it\.\n\n> Psst\n/, "no promise about the reporter, who can be a fixer as well");
   assert.deepEqual(await mailsAfter(() => act(helper, id, "helpers", { userId: lead.id, body: "And you?" })), { lead: "helper asks for your help", fixer: "helper wrote a note" });
   assert.deepEqual(await mailsAfter(() => ok(fixer("PATCH", `/api/tickets/${id}`, { status: "waiting", categoryId: 2 }))), {});
   assert.deepEqual(await mailsAfter(() => act(helper, id, "close", { body: "Solved" })), { jan: "Je melding is rond" });
@@ -88,10 +91,75 @@ test("assigned by someone else; one mail for each person", async () => {
   const id = await report(jan);
   const assign = (who: number | null) => ok(lead("PUT", `/api/tickets/${id}/assignee`, { userId: who }));
   assert.deepEqual(await mailsAfter(() => assign(fixer.id)), { fixer: "lead gave you this report", jan: "fixer is met je melding bezig" });
-  assert.deepEqual(await mailsAfter(() => assign(helper.id)), { helper: "lead heeft jou deze melding gegeven" });
-  assert.deepEqual(await mailsAfter(() => assign(null)), { fixer: "This report is free again", helper: "Deze melding is weer vrij" });
+  assert.deepEqual(await mailsAfter(() => assign(helper.id)), { helper: "lead heeft jou deze melding gegeven", fixer: "This report is no longer with you" });
+  assert.deepEqual(await mailsAfter(() => assign(null)), { fixer: "This report is free again", helper: "Deze melding ligt niet meer bij jou" });
   const own = await report(helper);
   assert.deepEqual(await mailsAfter(() => ok(lead("PUT", `/api/tickets/${own}/assignee`, { userId: helper.id }))), { helper: "lead heeft jou deze melding gegeven" });
+});
+
+test("no longer with you: when somebody else gives it away, takes it over or makes it free", async () => {
+  const id = await report(jan);
+  const assign = (to: number | null) => mailsAfter(() => ok(lead("PUT", `/api/tickets/${id}/assignee`, { userId: to })));
+  await act(helper, id, "take");
+  await assign(fixer.id);
+  assert.equal(textFor(helper), "Deze melding ligt niet meer bij jou\n\nlead heeft hem aan fixer gegeven.\n\n--\nJe krijgt deze mail omdat deze melding bij jou lag.");
+  assert.deepEqual(await assign(lead.id), { fixer: "This report is no longer with you" });
+  assert.equal(textFor(fixer), "This report is no longer with you\n\nlead took it over.\n\n--\nYou get this mail because this report was with you.");
+  assert.deepEqual(await assign(helper.id), { helper: "lead heeft jou deze melding gegeven" }, "not about what you gave away yourself");
+  await assign(null);
+  assert.equal(textFor(helper), "Deze melding ligt niet meer bij jou\n\nlead heeft hem weer vrijgegeven, zodat iemand anders hem kan oppakken.\n\n--\nJe krijgt deze mail omdat deze melding bij jou lag.");
+
+  // Without a role somebody knows that it is no longer theirs, also when they reported it themselves.
+  const own = await report(helper);
+  await act(helper, own, "take");
+  assert.deepEqual(await mailsAfter(() => ok(admin("PUT", `/api/users/${helper.id}`, { roles: [] }))), { fixer: "This report is free again" });
+});
+
+test("given back: others hear about it, also when nobody else is in that category", async () => {
+  const release = (id: number) => mailsAfter(async () => (await act(fixer, id, "take"), await act(fixer, id, "release")));
+  await ok(fixer("PUT", "/api/team/me", { categoryIds: [3] }));
+  const id = await report(jan, { categoryId: 3 });
+  assert.deepEqual(await release(id), { jan: "fixer is met je melding bezig", helper: "Deze melding is weer vrij" });
+  assert.match(textFor(helper), /\nJe krijgt deze mail omdat je deze melding kunt oppakken\. Mail over nieuwe meldingen kun je uitzetten in Rond\.$/);
+
+  await act(helper, id, "take");
+  assert.deepEqual(await mailsAfter(() => act(helper, id, "release")), { fixer: "This report is free again" }, "the others in the category first");
+  await ok(helper("PUT", "/api/team/me", { mailNew: false }));
+  assert.deepEqual(await release(id), {}, "who does not want this mail is not passed over for somebody else");
+  t.p.ctx.db.prepare("UPDATE users SET roles = '[]' WHERE id = ?").run(helper.id);
+  assert.deepEqual(await release(id), { boss: "This report is free again" }, "no other fixers: the administrators");
+  assert.match(textFor(admin), /\nYou get this mail because you can take this report\. You can turn off mail about new reports in Rond\.$/);
+});
+
+test("an answer when whoever had it has no role any more", async () => {
+  const id = await report(jan);
+  await act(fixer, id, "take");
+  await act(fixer, id, "close");
+  await ok(admin("PUT", `/api/users/${fixer.id}`, { roles: [] }));
+  assert.deepEqual(await mailsAfter(() => act(jan, id, "messages", { body: "It is broken again" })), { helper: "jan heeft gereageerd" });
+});
+
+test("an answer about a report that nobody has does not say that it is with you", async () => {
+  const id = await report(jan);
+  const free = "Nobody is working on it now. Can you take it?";
+  const answer = "There is a new message from the person who reported this:";
+  const canTake = "--\nYou get this mail because you can take this report. You can turn off mail about new reports in Rond.";
+  const mailsAbout = (body: string, action = "messages") => mailsAfter(() => act(jan, id, action, { body }));
+
+  await mailsAbout("Anyone?");
+  assert.deepEqual(textFor(fixer).split("\n\n"), ["jan replied", free, answer, "> Anyone?", canTake]);
+  assert.match(textFor(helper), /^jan heeft gereageerd\n\nEr is nu niemand mee bezig\. Pak jij hem op\?\n\nEr is een nieuw bericht .*\n\n--\nJe krijgt deze mail omdat je deze melding kunt oppakken\./s);
+  await act(lead, id, "close");
+  await mailsAbout("Thank you!");
+  assert.deepEqual(textFor(fixer).split("\n\n"), ["jan replied", answer, "> Thank you!", canTake], "it is done, so there is nothing to take");
+  await mailsAbout("No, it is back", "reopen");
+  assert.deepEqual(textFor(fixer).split("\n\n"), ["This report is open again", free, "It is not solved yet, says jan:", "> No, it is back", canTake]);
+
+  await act(fixer, id, "take");
+  await act(fixer, id, "helpers", { userId: helper.id });
+  await mailsAbout("Thanks");
+  assert.deepEqual(textFor(fixer).split("\n\n"), ["jan replied", answer, "> Thanks", "--\nYou get this mail because this report is with you."]);
+  assert.match(textFor(helper), /omdat deze melding bij jou ligt\.$/, "who was asked for help has it too");
 });
 
 test("nobody on it: a reply goes to who gets new reports", async () => {
@@ -146,7 +214,10 @@ test("what is in it", async () => {
     ].join("\n\n"),
     html: forFixer.html,
     headers: { "Auto-Submitted": "auto-generated" },
+    id: forFixer.id,
+    date: new Date((t.p.ctx.db.prepare("SELECT created_at FROM tickets").get() as { created_at: string }).created_at),
   });
+  assert.match(forFixer.id!, /^[0-9a-f]{32}$/);
   assert.match(forFixer.html!, /lang="en"/);
   assert.ok(!forFixer.html!.includes("<script>") && !forFixer.html!.includes("/tickets/1"), "no link without a public address");
 
@@ -167,11 +238,11 @@ test("no address or mail turned off: nothing waits", async () => {
 });
 
 test("a slow or broken mail server is not in the way of anyone", async () => {
-  let busy = 0;
-  let most = 0;
+  let [busy, most, patience] = [0, 0, 0];
   let go = () => {};
   const gate = new Promise<void>((resolve) => (go = resolve));
-  mailServer(t.p, async () => {
+  mailServer(t.p, async (_mail, timeoutMs) => {
+    patience = timeoutMs!;
     most = Math.max(most, ++busy);
     await gate;
     busy--;
@@ -184,7 +255,7 @@ test("a slow or broken mail server is not in the way of anyone", async () => {
   go();
   const untried = () => (t.p.ctx.db.prepare("SELECT COUNT(*) AS n FROM mail_outbox WHERE attempts = 0").get() as { n: number }).n;
   while (untried()) await new Promise((resolve) => setTimeout(resolve, 1));
-  assert.deepEqual([most, waiting()], [1, 4], "one at a time, and all are kept for later");
+  assert.deepEqual([most, patience, waiting()], [1, 5 * 60_000, 4], "one at a time, each gets five minutes, and all are kept for later");
   assert.deepEqual(await ok(admin("DELETE", `/api/tickets/${id}`)), { ok: true });
   assert.equal(waiting(), 0);
 });
@@ -244,6 +315,52 @@ test("no contact with the mail server: two mails find that out, the others wait 
     assert.deepEqual(p.ctx.db.prepare("SELECT user_id AS id, attempts, next_at FROM mail_outbox").all().map((r) => ({ ...r })), [{ id: readers[0], attempts: 2, next_at: "2026-01-01T00:07:00.000Z" }]);
   }));
 
+test("an attempt is written down before the mail goes out", () =>
+  withClock(async ({ p }, outbox, clock) => {
+    const { db } = p.ctx;
+    const reader = somebody({ p } as TestPlatform, "reader", ["fixer"]).id;
+    const add = (attempts: number) => db.prepare("INSERT INTO mail_outbox (kind, user_id, ticket_id, attempts, next_at) VALUES ('new', ?, 1, ?, '2026-01-01T00:00:00.000Z')").run(reader, attempts);
+    const rows = () => db.prepare("SELECT attempts, next_at AS next FROM mail_outbox").all().map((r) => ({ ...r }));
+    const during: unknown[] = [];
+    mailServer(p, () => during.push(rows()));
+
+    add(0);
+    await outbox.run();
+    assert.deepEqual(during.splice(0), [[{ attempts: 1, next: "2026-01-01T00:01:00.000Z" }]]);
+    add(5);
+    await outbox.run();
+    assert.deepEqual([during.splice(0), rows()], [[[]], []], "the last attempt is not made again when Rond stops halfway");
+
+    const diskFull = (at: string) => db.exec(`CREATE TRIGGER disk_full BEFORE ${at} ON mail_outbox BEGIN SELECT RAISE(ABORT, 'disk is full'); END`);
+    add(0);
+    diskFull("UPDATE");
+    await assert.rejects(outbox.run(), /disk is full/);
+    assert.deepEqual([during, rows().length], [[], 1], "nothing goes out when that is not possible");
+    db.exec("DROP TRIGGER disk_full");
+    diskFull("DELETE");
+    await assert.rejects(outbox.run(), /disk is full/);
+    clock.minutes = 0.5;
+    await outbox.run();
+    assert.equal(during.length, 1, "full while it was on its way: not again every half minute");
+  }));
+
+test("mail that is turned off, or another mail server, counts from the next mail on", () =>
+  withClock(async ({ p }, outbox) => {
+    const readers = ["a", "b", "c", "d"].map((name) => somebody({ p } as TestPlatform, name, ["fixer"]).id);
+    const [first, second] = [await startSmtpMock(), await startSmtpMock()];
+    try {
+      p.mail.saveConfig(smtpMockConfig(first));
+      first.onMail = () => p.mail.saveConfig(smtpMockConfig(second));
+      second.onMail = () => second.mails.length === 2 && p.mail.saveConfig({ ...smtpMockConfig(second), enabled: false });
+      outbox.add(1, null, null, ["new", readers]);
+      await outbox.run();
+      assert.deepEqual([first, second].map(({ mails }) => mails.map(({ to }) => to[0]![0]).join("")), ["a", "bc"]);
+      assert.deepEqual([second.connections, waiting(p)], [1, 0]);
+    } finally {
+      await Promise.all([first.close(), second.close()]);
+    }
+  }));
+
 test("tried again after 1, 5, 15 and 60 minutes and 6 hours, then dropped", () =>
   withClock(async (bare, outbox, clock) => {
     const { db, log } = bare.p.ctx;
@@ -251,15 +368,18 @@ test("tried again after 1, 5, 15 and 60 minutes and 6 hours, then dropped", () =
     const insert = db.prepare("INSERT INTO ticket_messages (ticket_id, kind, internal, author_id, body, created_at) VALUES (1, 'note', 1, ?, 'Hi', '2026-01-01T00:00:00.000Z')");
     const note = Number(insert.run(author.id).lastInsertRowid);
     const tries: number[] = [];
+    const copies = new Set<string>();
     const warnings: unknown[] = [];
     log.warn = ((about: unknown) => void warnings.push(about)) as typeof log.warn;
-    mailServer(bare.p, () => {
+    mailServer(bare.p, ({ id, date }) => {
       tries.push(clock.minutes);
+      copies.add(`${id} ${date!.toISOString()}`);
       throw new Error("no answer");
     });
     outbox.add(1, note, author.id, ["note", [reader.id, author.id, null, reader.id]]);
     for (; clock.minutes <= 500; clock.minutes++) await outbox.run();
     assert.deepEqual(tries, [0, 1, 6, 21, 81, 441]);
+    assert.equal(copies.size, 1, "mail systems can see that it is the same mail");
     assert.deepEqual([waiting(bare.p), warnings.length], [0, 1]);
 
     // The mail server is back a minute later, but this person may not read notes any more.
@@ -279,17 +399,34 @@ test("tried again after 1, 5, 15 and 60 minutes and 6 hours, then dropped", () =
     assert.deepEqual([got, waiting(bare.p)], [[], 0], "turned off: what was waiting is gone");
   }));
 
-test("mail that was waiting when Rond stopped goes out after the start", async () => {
-  mailServer(t.p, () => Promise.reject(new Error("no")));
+test("stopping waits for the mail that is on its way, and starts no other", async () => {
+  let go = () => {};
+  const gate = new Promise<void>((resolve) => (go = resolve));
+  const onItsWay = new Promise<void>((resolve) => {
+    mailServer(t.p, (mail) => (sent.push(mail), resolve(), gate));
+  });
   await report(jan);
+  await onItsWay;
+  const stopped = t.p.server.close().then(() => "stopped");
+  assert.equal(await Promise.race([stopped, new Promise((resolve) => setTimeout(resolve, 30, "waiting"))]), "waiting");
+  go();
+  await stopped;
+  assert.deepEqual([sent.map((m) => m.to), waiting()], [["fixer@example.com"], 1]);
+});
+
+test("mail that was waiting when Rond stopped goes out after the start, unless that was days ago", async () => {
+  mailServer(t.p, () => Promise.reject(new Error("no")));
+  for (let i = 0; i < 2; i++) await report(jan);
   await new Promise((resolve) => setTimeout(resolve, 20));
-  assert.equal(waiting(), 2);
+  assert.equal(waiting(), 4);
   await t.p.server.close();
 
   const smtp = await startSmtpMock();
   try {
     t.p.mail.saveConfig(smtpMockConfig(smtp));
-    t.p.ctx.db.prepare("UPDATE mail_outbox SET next_at = '2026-01-01T00:00:00.000Z'").run();
+    const daysAgo = t.p.ctx.db.prepare("UPDATE mail_outbox SET next_at = strftime('%FT%H:%M:%fZ', 'now', ?) WHERE ticket_id = ?");
+    daysAgo.run("-70 hours", 1);
+    daysAgo.run("-74 hours", 2);
     t = await startRond(t.root);
     for (let i = 0; i < 200 && waiting(); i++) await new Promise((resolve) => setTimeout(resolve, 10));
     assert.deepEqual([smtp.mails.map((m) => m.to), smtp.connections], [[["fixer@example.com"], ["helper@example.com"]], 1]);

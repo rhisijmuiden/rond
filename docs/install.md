@@ -55,6 +55,7 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_read_timeout 1h;  # restoring a large backup takes longer than the usual minute
     }
 }
 ```
@@ -110,6 +111,8 @@ On the NAS, make a shared folder just for this, for example `rond-backup`, and a
 A backup holds everything, including the key that protects stored passwords. Let only administrators read the shared folder.
 
 **Restoring on a new machine:** install Rond, sign in as `admin` with the new first password, add the same location, choose the backup and restore it. Rond restarts, everybody has to sign in again, and from then on the accounts from the backup apply. `/etc/rond/env` is not in the backup.
+
+A backup only goes back into the version that made it, or a newer one. If Rond says that a backup is newer, install that version first.
 
 ## 8. Updates
 

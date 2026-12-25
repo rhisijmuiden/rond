@@ -287,7 +287,7 @@
     "restore": "Restore",
     "restoreConfirmTitle": "Restore this backup?",
     "restoreConfirm": "Everything in {{app}} is replaced by the backup from {{date}}. {{app}} then restarts and everyone has to sign in again.",
-    "restoring": "The backup is being restored. This page reloads in a moment."
+    "restoring": "The backup is being restored. That can take a while. Whatever anyone enters in {{app}} now will be gone. This page reloads when it is done."
   },
   "updates": {
     "title": "Updates",
@@ -359,6 +359,8 @@
     "backup_running": "A backup is already running. Try again in a moment.",
     "backup_incomplete": "The full backup that belongs to this one is gone. Pick another backup; nothing has changed.",
     "backup_damaged": "This backup is damaged. Pick another one; nothing has changed.",
+    "backup_newer": "This backup comes from version {{reason}}. Install that version or a newer one first; nothing has changed.",
+    "restore_stopped": "The backup was not restored. Nothing has changed; try again.",
     "sso_account": "This account signs in with Microsoft and has no password here.",
     "password_too_short": "The password needs at least 10 characters.",
     "invalid_current_password": "Your current password is not right.",

@@ -15,7 +15,7 @@
   "returned": {
     "heading": "This report is free again",
     "text": "Nobody is working on it now. Can you take it?",
-    "why": "You get this mail because new reports in this category come to you. You can turn that off in Rond."
+    "why": "You get this mail because you can take this report. You can turn off mail about new reports in Rond."
   },
   "assigned": {
     "heading": "{{actor}} gave you this report",
@@ -26,6 +26,21 @@
     "heading": "{{actor}} asks for your help",
     "text": "Can you have a look?",
     "why": "You get this mail because someone asked for your help."
+  },
+  "passedOn": {
+    "heading": "This report is no longer with you",
+    "text": "{{actor}} gave it to {{person}}.",
+    "why": "You get this mail because this report was with you."
+  },
+  "takenOver": {
+    "heading": "This report is no longer with you",
+    "text": "{{actor}} took it over.",
+    "why": "You get this mail because this report was with you."
+  },
+  "madeFree": {
+    "heading": "This report is no longer with you",
+    "text": "{{actor}} made it free again, so someone else can take it.",
+    "why": "You get this mail because this report was with you."
   },
   "taken": {
     "heading": "{{person}} is working on your report",
@@ -64,7 +79,7 @@
   },
   "note": {
     "heading": "{{actor}} wrote a note",
-    "text": "Only fixers can read it, the person who reported this cannot.",
+    "text": "Only fixers can read it.",
     "why": "You get this mail because you are working on this report."
   }
 }

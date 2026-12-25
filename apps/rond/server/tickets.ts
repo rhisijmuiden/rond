@@ -1,8 +1,8 @@
-import { HttpError, requireStaff, type Db, type Platform, type SessionUser } from "@rond/platform";
+import { HttpError, line, requireStaff, type Db, type Platform, type SessionUser } from "@rond/platform";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import * as z from "zod";
 import { attachmentIds, type AttachmentStore } from "./attachments.js";
-import { line, optionalText, rowId, text } from "./input.js";
+import { optionalText, rowId, text } from "./input.js";
 import type { Outbox } from "./mail/outbox.js";
 import { goesTo, staffIds, type Person } from "./people.js";
 import { maySee, refusal } from "./ticket-rules.js";
@@ -46,8 +46,11 @@ function registerReading(server: FastifyInstance, db: Db) {
 
   server.get("/api/tickets/done", async (req) => {
     requireStaff(req);
-    const { q, before } = z.object({ q: z.string().default(""), before: z.literal("").or(z.coerce.number().int().positive()).optional() }).parse(req.query);
-    return doneTickets(db, req.user!, q.trim().slice(0, 100), before || null);
+    const { q, before, beforeId } = z
+      .object({ q: z.string().default(""), before: z.iso.datetime().optional(), beforeId: z.coerce.number().int().positive().optional() })
+      .refine((v) => !v.before === !v.beforeId, { path: ["beforeId"], message: "before_needs_both" })
+      .parse(req.query);
+    return doneTickets(db, req.user!, q.trim().slice(0, 100), before && beforeId ? { closedAt: before, id: beforeId } : undefined);
   });
 
   server.get<IdParam>("/api/tickets/:id", async (req) => show(db, visible(db, req).id, req.user!));

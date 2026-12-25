@@ -1,15 +1,18 @@
 import { HttpError, type Db } from "@rond/platform";
 import type { AttachmentStore } from "./attachments.js";
-import type { Outbox } from "./mail/outbox.js";
+import type { Notice, Outbox } from "./mail/outbox.js";
 import { goesTo, staffIds, wantsMailAboutNew } from "./people.js";
 import type { Status } from "./ticket-rules.js";
 import { findTicket, helperIds, type EventType, type StoredEvent, type TicketRow } from "./ticket-view.js";
 
 const MAX_REPORTS_PER_HOUR = 20;
+/** Replies, closing and reopening, over all tickets of someone without a role: every one of them mails people. */
+const MAX_MESSAGES_PER_HOUR = 60;
 /** How staff divide the work is not something the reporter hears about. */
 const INTERNAL_EVENTS: EventType[] = ["help", "helpEnded", "urgent"];
 
 const now = () => new Date().toISOString();
+const hourAgo = () => new Date(Date.now() - 60 * 60_000).toISOString();
 
 /**
  * Everything that can happen to a ticket, each with its line in the history and its mail. Always call it in a transaction.
@@ -20,8 +23,7 @@ export class TicketWork {
 
   /** Gives the number of the new ticket. */
   create(reporterId: number, report: { categoryId: number; title: string; body: string; attachmentIds: string[] }): number {
-    const hourAgo = new Date(Date.now() - 60 * 60_000).toISOString();
-    const { n } = this.db.prepare("SELECT COUNT(*) AS n FROM tickets WHERE reporter_id = ? AND created_at > ?").get(reporterId, hourAgo) as { n: number };
+    const { n } = this.db.prepare("SELECT COUNT(*) AS n FROM tickets WHERE reporter_id = ? AND created_at > ?").get(reporterId, hourAgo()) as { n: number };
     if (n >= MAX_REPORTS_PER_HOUR) throw new HttpError(429, "too_many_tickets");
     this.mustBeOpenCategory(report.categoryId);
     const { lastInsertRowid } = this.db
@@ -35,6 +37,7 @@ export class TicketWork {
 
   /** A reply, a note for staff, or a question that waits for the reporter. */
   write(t: TicketRow, byId: number, message: { body: string; note: boolean; waiting: boolean; attachmentIds: string[] }) {
+    this.notTooMany(byId);
     const id = this.addMessage(t.id, byId, message.note ? "note" : "reply", message.body, message.attachmentIds);
     if (message.note) return this.outbox.add(t.id, id, byId, ["note", this.onIt(t)]);
 
@@ -50,13 +53,18 @@ export class TicketWork {
     this.db.prepare("UPDATE tickets SET assignee_id = ?, status = iif(status = 'new', 'busy', status) WHERE id = ?").run(personId, t.id);
     this.removeHelper(t.id, personId);
     const event = this.addEvent(t.id, byId, personId === byId ? { type: "taken" } : { type: "assigned", personId });
-    this.outbox.add(t.id, event, byId, ["assigned", [personId]], ["taken", first ? [t.reporterId] : []]);
+    // Whoever had it has to know, or two people go on with the same thing.
+    const hadIt: Notice = [personId === byId ? "takenOver" : "passedOn", [t.assigneeId]];
+    this.outbox.add(t.id, event, byId, ["assigned", [personId]], hadIt, ["taken", first ? [t.reporterId] : []]);
   }
 
   release(t: TicketRow, byId: number | null) {
     this.db.prepare("UPDATE tickets SET assignee_id = NULL, status = 'new' WHERE id = ?").run(t.id);
     const event = this.addEvent(t.id, byId, { type: "released", personId: t.assigneeId });
-    this.outbox.add(t.id, event, byId, ["returned", this.candidates(t.categoryId)]);
+    // Rond itself only does this to someone without a role: that person has nothing left to do here.
+    const hadIt: Notice = ["madeFree", byId === null ? [] : [t.assigneeId]];
+    // As if who had it and who gives it back are not there. Or nobody would hear it when they are the only one in the category.
+    this.outbox.add(t.id, event, byId, hadIt, ["returned", this.candidates(t.categoryId, [t.assigneeId, byId])]);
   }
 
   /** `body` becomes a note, also for the others who work on it. */
@@ -96,15 +104,18 @@ export class TicketWork {
 
   /** `body` becomes a last reply. */
   close(t: TicketRow, byId: number, body?: string) {
+    this.notTooMany(byId);
     const reply = body ? this.addMessage(t.id, byId, "reply", body) : null;
-    this.db.prepare("UPDATE tickets SET status = 'done', closed_at = ? WHERE id = ?").run(now(), t.id);
     const event = this.addEvent(t.id, byId, { type: "closed" });
+    // The time of the event, because closing it is also its last change.
+    this.db.prepare("UPDATE tickets SET status = 'done', closed_at = (SELECT created_at FROM ticket_messages WHERE id = ?) WHERE id = ?").run(event, t.id);
     // When the reporter closes it, whoever works on it has to know, or they go on for nothing.
     if (t.reporterId === byId) this.outbox.add(t.id, reply ?? event, byId, ["closedByReporter", this.onIt(t)]);
     else this.outbox.add(t.id, reply ?? event, byId, ["closed", [t.reporterId]]);
   }
 
   reopen(t: TicketRow, byId: number, body: string) {
+    this.notTooMany(byId);
     // Somebody can have lost their role while the ticket was closed.
     const working = staffIds(this.db);
     const assigneeId = working.has(t.assigneeId) ? t.assigneeId : null;
@@ -137,13 +148,19 @@ export class TicketWork {
 
   // ---- parts ---------------------------------------------------------------
 
-  /** Who works on it. */
+  private notTooMany(personId: number) {
+    const { n } = this.db.prepare("SELECT COUNT(*) AS n FROM ticket_messages WHERE author_id = ? AND created_at > ?").get(personId, hourAgo()) as { n: number };
+    if (n >= MAX_MESSAGES_PER_HOUR && !staffIds(this.db).has(personId)) throw new HttpError(429, "too_many_messages");
+  }
+
+  /** Who works on it. A closed ticket can still have the name of someone who has no role any more. */
   private onIt(t: TicketRow) {
-    return [...(t.assigneeId === null ? [] : [t.assigneeId]), ...helperIds(this.db, t.id)];
+    const working = staffIds(this.db);
+    return [t.assigneeId, ...helperIds(this.db, t.id)].filter((id) => working.has(id));
   }
   /** Who hears about a ticket in this category that nobody works on, and can take it. */
-  private candidates(categoryId: number) {
-    return goesTo(this.db)(categoryId)
+  private candidates(categoryId: number, except?: (number | null)[]) {
+    return goesTo(this.db, except)(categoryId)
       .map((p) => p.id)
       .filter((id) => wantsMailAboutNew(this.db, id));
   }

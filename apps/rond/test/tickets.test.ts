@@ -78,6 +78,18 @@ test("from report to done", async () => {
   assert.deepEqual([ticket.status, ticket.messages.at(-1)!.event], ["done", { type: "closed" }]);
 });
 
+test("closed at the time of its last change, also when the clock moves on meanwhile", async ({ mock }) => {
+  const id = await report(jan);
+  const { toISOString } = Date.prototype;
+  let looked = 0;
+  mock.method(Date.prototype, "toISOString", function (this: Date) {
+    return toISOString.call(new Date(this.getTime() + looked++));
+  });
+  const ticket = await act(fixer, id, "close", { body: "Solved" });
+  assert.ok(looked > 1);
+  assert.equal(ticket.closedAt, ticket.updatedAt);
+});
+
 test("two people take it at the same time: one of them gets it", async () => {
   const id = await report(jan);
   const answers = await Promise.all([fixer, helper, lead, fixer].map((who) => who("POST", `/api/tickets/${id}/take`)));
@@ -156,6 +168,27 @@ test("at most 20 reports an hour for one person", async () => {
   await report(fixer);
   t.p.ctx.db.prepare("UPDATE tickets SET created_at = ? WHERE id = 1").run(new Date(Date.now() - 61 * 60_000).toISOString());
   assert.equal(await report(jan), 22);
+});
+
+test("at most 60 replies, closings and reopenings an hour for someone without a role, over all their tickets", async () => {
+  const [one, two] = [await report(jan), await report(jan)];
+  const insert = t.p.ctx.db.prepare("INSERT INTO ticket_messages (ticket_id, author_id, kind, internal, body, created_at) VALUES (?, ?, 'reply', 0, 'x', ?)");
+  const wrote = (who: Somebody, times: number, minutesAgo: number) => {
+    for (let i = 0; i < times; i++) insert.run(one, who.id, new Date(Date.now() - minutesAgo * 60_000).toISOString());
+  };
+  wrote(jan, 57, 59);
+  wrote(jan, 5, 61);
+  wrote(fixer, 100, 1);
+  await act(jan, two, "messages", { body: "Number 58" });
+  await act(jan, two, "close");
+  await act(jan, two, "reopen", { body: "Number 60, with the event before it" });
+  await refused(jan("POST", `/api/tickets/${one}/messages`, { body: "One more" }), 429, "too_many_messages");
+  await refused(jan("POST", `/api/tickets/${two}/close`), 429, "too_many_messages");
+  await act(fixer, two, "close");
+  await refused(jan("POST", `/api/tickets/${two}/reopen`, { body: "And again" }), 429, "too_many_messages");
+  assert.equal((await read(jan, two)).messages.length, 5, "nothing was added");
+  t.p.ctx.db.prepare("UPDATE ticket_messages SET created_at = '2026-01-01T00:00:00.000Z' WHERE author_id = ? AND ticket_id = ?").run(jan.id, one);
+  await act(jan, two, "reopen", { body: "An hour later" });
 });
 
 test("numbers are never used again", async () => {
@@ -256,16 +289,21 @@ test("done: in pages, and search by number or words", async () => {
   const open = await report(jan, { title: "Printer is open" });
   const page = async (query: string) => ok<{ tickets: TicketSummary[]; more: boolean }>(fixer("GET", `/api/tickets/done?${query}`));
 
-  const seen: number[] = [];
+  const after = (last: TicketSummary) => `before=${last.closedAt}&beforeId=${last.id}`;
+  const seen: TicketSummary[] = [];
   const pages: [number, boolean][] = [];
-  for (let more = true, before = ""; more; ) {
-    const res = await page(`q=&before=${before}`);
+  for (let more = true; more; ) {
+    const last = seen.at(-1);
+    const res = await page(last ? after(last) : "q=");
     pages.push([res.tickets.length, res.more]);
-    seen.push(...res.tickets.map((x) => x.id));
-    [more, before] = [res.more, String(seen.at(-1))];
+    seen.push(...res.tickets);
+    more = res.more;
+    // The page goes on where it was, whatever happens to the last one meanwhile.
+    if (pages.length === 1) await ok(admin("DELETE", `/api/tickets/${seen.at(-1)!.id}`));
+    if (pages.length === 2) await act(jan, seen.at(-1)!.id, "reopen", { body: "It is back" });
   }
   assert.deepEqual(pages, [[50, true], [50, true], [20, false]]);
-  assert.deepEqual(seen, Array.from({ length: 120 }, (_, i) => 120 - i));
+  assert.deepEqual(seen.map((x) => x.id), Array.from({ length: 120 }, (_, i) => 120 - i));
 
   const search = async (q: string) => (await page(`q=${encodeURIComponent(q)}`)).tickets.map((x) => x.id);
   assert.deepEqual(await search("#8"), [8]);
@@ -273,10 +311,11 @@ test("done: in pages, and search by number or words", async () => {
   assert.deepEqual(await search("BROKEN_cable 100%"), [8], "words in any order");
   for (const [q, n] of [["%", 1], ["_", 1], ["\\", 1], ["printer studio", 50], ["printer cable", 0], ["  ", 50]] as const) assert.equal((await search(q)).length, n, q);
   assert.equal((await search(String(open))).length, 0, "only what is done");
-  const rest = await page("q=printer&before=60");
+  const rest = await page(`q=printer&${after(seen.find((x) => x.id === 60)!)}`);
   assert.deepEqual([rest.tickets[0]!.id, rest.tickets.length, rest.more], [59, 50, true]);
   assert.equal((await search("printer ".repeat(1000))).length, 50, "what is too long is cut off");
-  assert.equal((await fixer("GET", "/api/tickets/done?before=abc")).status, 400);
+  const time = "2026-01-02T00:00:12.000Z";
+  for (const half of ["before=abc&beforeId=3", `before=${time}`, "beforeId=3", `before=${time}&beforeId=x`]) assert.equal((await fixer("GET", `/api/tickets/done?${half}`)).status, 400, half);
 });
 
 test("search does not mind capitals, also not with accents", async () => {

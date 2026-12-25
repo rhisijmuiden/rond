@@ -1,13 +1,13 @@
 import { isStaff, parseRoles, type Db } from "@rond/platform";
 import { mailAddress, peopleById } from "../people.js";
 import { maySee } from "../ticket-rules.js";
-import { categoryNames, findTicket, type StoredEvent } from "../ticket-view.js";
+import { categoryNames, findTicket, helperIds, type StoredEvent } from "../ticket-view.js";
 import { mailHtml, type MailParts } from "./layout.js";
 import en from "./texts/en.json";
 import nl from "./texts/nl.json";
 
-/** Which mail it is. To whom and when: see the table under "Mail" in docs/api-contract.md. */
-export type MailKind = "new" | "moved" | "returned" | "assigned" | "help" | "taken" | "reply" | "question" | "closed" | "answer" | "reopened" | "closedByReporter" | "note";
+/** Which mail it is: each has its texts. To whom and when: see the table under "Mail" in docs/api-contract.md. */
+export type MailKind = Exclude<keyof typeof en, "someone" | "open" | "footer">;
 
 const TEXTS = { en, nl };
 /** These come with the report itself when there is no message to show. */
@@ -20,8 +20,8 @@ const plainText = (p: MailParts) =>
 export function renderMail(db: Db, kind: MailKind, ids: { userId: number; ticketId: number; messageId: number | null }, publicUrl: string | null) {
   const user = db.prepare("SELECT username, email, language, roles FROM users WHERE id = ?").get(ids.userId) as { username: string; email: string | null; language: string; roles: string } | undefined;
   const ticket = findTicket(db, ids.ticketId);
-  const message = db.prepare("SELECT author_id, body, event, internal FROM ticket_messages WHERE id = ?").get(ids.messageId) as
-    | { author_id: number | null; body: string; event: string | null; internal: number }
+  const message = db.prepare("SELECT author_id, body, event, internal, created_at FROM ticket_messages WHERE id = ?").get(ids.messageId) as
+    | { author_id: number | null; body: string; event: string | null; internal: number; created_at: string }
     | undefined;
   const to = user && mailAddress(user);
   if (!to || !ticket) return null;
@@ -41,6 +41,11 @@ export function renderMail(db: Db, kind: MailKind, ids: { userId: number; ticket
   };
   const fill = (text: string) => text.replace(/\{\{(\w+)\}\}/g, (_, key: string) => values[key] ?? "");
 
+  // When nobody works on it, an answer goes to who can take it. They do not have it, and have to hear that it is free.
+  const onIt = [ticket.assigneeId, ...helperIds(db, ticket.id)].filter((id) => id !== null);
+  const notTheirs = (kind === "answer" || kind === "reopened") && !onIt.includes(reader.id);
+  const free = notTheirs && onIt.length === 0 && ticket.status !== "done";
+
   const heading = fill(texts[kind].heading);
   const text = fill(texts[kind].text);
   const quote = message?.body || (SHOWS_REPORT.includes(kind) ? ticket.body : undefined);
@@ -48,10 +53,12 @@ export function renderMail(db: Db, kind: MailKind, ids: { userId: number; ticket
     language,
     preview: `${heading}. ${(quote ?? text).replace(/\s+/g, " ").slice(0, 120)}`,
     heading,
-    paragraphs: [text],
+    paragraphs: free ? [texts.returned.text, text] : [text],
     quote,
     button: publicUrl ? { label: texts.open, url: `${publicUrl}/tickets/${ticket.id}` } : undefined,
-    footer: `${texts[kind].why} ${texts.footer}`,
+    footer: `${texts[notTheirs ? "returned" : kind].why} ${texts.footer}`,
   };
-  return { to, subject: `[#${ticket.id}] ${ticket.title}`, text: plainText(parts), html: mailHtml(parts) };
+  // The moment it happened, also when the mail goes out later.
+  const date = new Date(message?.created_at ?? ticket.createdAt);
+  return { to, date, subject: `[#${ticket.id}] ${ticket.title}`, text: plainText(parts), html: mailHtml(parts) };
 }

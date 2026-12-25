@@ -39,6 +39,20 @@ test("people: create, change, delete", async () => {
   assert.equal((await admin("DELETE", `/api/users/${made.body.id}`)).status, 404);
 });
 
+test("a name is one line, or it could pose as a line of its own in a mail", async () => {
+  const written = "Jan\r\n\r\nYour session\thas ended.\u0000\n";
+  const shown = "Jan Your session has ended.";
+  const { body: made } = await admin("POST", "/api/users", { username: "lines", password: "0123456789ab", roles: [], displayName: written });
+  assert.equal(made.displayName, shown);
+  assert.equal((await admin("PUT", `/api/users/${made.id}`, { roles: [], displayName: `${written}2` })).body.displayName, `${shown} 2`);
+  const me = await signedIn(t.p, { username: "lines", password: "0123456789ab" });
+  const name = async (displayName: string) => {
+    assert.equal((await me("PUT", "/api/auth/profile", { displayName })).status, 200);
+    return (await me("GET", "/api/auth/status")).body.user.displayName;
+  };
+  assert.deepEqual([await name(`${written}3`), await name("\n")], [`${shown} 3`, null]);
+});
+
 test("people: the last administrator stays", async () => {
   const me = await idOf(ADMIN.username);
   assert.equal((await admin("PUT", `/api/users/${me}`, { roles: ["lead"] })).body.error, "last_admin");

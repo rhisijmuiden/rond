@@ -10,6 +10,8 @@ export interface SmtpMock {
   refuse: boolean;
   /** What it says to these recipients instead of "ok", such as "550 5.1.1 no such person". Empty: nothing, ever. */
   answers: Record<string, string>;
+  /** Called for every message that it keeps, before it says so. */
+  onMail: () => void;
   close: () => Promise<void>;
 }
 
@@ -46,7 +48,10 @@ export async function startSmtpMock(): Promise<SmtpMock> {
           command(part);
           continue;
         }
-        if (!mock.refuse) mock.mails.push({ to, raw: part });
+        if (!mock.refuse) {
+          mock.mails.push({ to, raw: part });
+          mock.onMail();
+        }
         say(mock.refuse ? "451 try again later" : "250 kept");
         [to, inMessage] = [[], false];
       }
@@ -59,6 +64,7 @@ export async function startSmtpMock(): Promise<SmtpMock> {
     connections: 0,
     refuse: false,
     answers: {},
+    onMail: () => undefined,
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
   return mock;

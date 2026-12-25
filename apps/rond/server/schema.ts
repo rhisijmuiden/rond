@@ -9,7 +9,8 @@ export const MIGRATIONS: string[] = [
   // ticket_messages.internal: 1 = only staff may know that it exists.
   // ticket_seen.message_id: the last message somebody saw.
   // attachments: without ticket_id it is an upload that is not used yet; without message_id it belongs to the report itself.
-  // mail_outbox: ids only, the text is made at the moment of sending. next_at = when to try (again).
+  // mail_outbox: ids only, the text is made at the moment of sending. next_at = when to try (again). uid is for the
+  // Message-ID, which is the same at every attempt; not the id, because a restore makes those start again.
   `CREATE TABLE categories (
      id INTEGER PRIMARY KEY AUTOINCREMENT,
      name_en TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -74,7 +75,7 @@ export const MIGRATIONS: string[] = [
      CHECK (kind != 'note' OR internal = 1)
    );
    CREATE INDEX ticket_messages_ticket ON ticket_messages(ticket_id, id, internal, author_id, created_at);
-   CREATE INDEX ticket_messages_author ON ticket_messages(author_id);
+   CREATE INDEX ticket_messages_author ON ticket_messages(author_id, created_at);
    CREATE TABLE ticket_seen (
      ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -103,6 +104,7 @@ export const MIGRATIONS: string[] = [
 
    CREATE TABLE mail_outbox (
      id INTEGER PRIMARY KEY AUTOINCREMENT,
+     uid TEXT NOT NULL DEFAULT (lower(hex(randomblob(16)))),
      kind TEXT NOT NULL,
      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
      ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,

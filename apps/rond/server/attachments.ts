@@ -1,7 +1,7 @@
 import { HttpError, isStaff, type Platform } from "@rond/platform";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, renameSync, rmSync, statfsSync } from "node:fs";
 import { open, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import * as z from "zod";
@@ -14,6 +14,8 @@ const MAX_PER_MESSAGE = 6;
 /** Uploads somebody can have that are not in a ticket yet. */
 const MAX_UNUSED = 20;
 const UNUSED_HOURS = 24;
+/** Pictures leave this much of the disk free. On a full disk nothing works any more, not even deleting something to make room. */
+const DISK_RESERVE = 500 * 1024 * 1024;
 
 export interface Attachment extends ImageInfo {
   id: string;
@@ -59,6 +61,11 @@ export class AttachmentStore {
 
   path(id: string) {
     return join(this.dir, id);
+  }
+
+  hasRoom() {
+    const { bavail, bsize } = statfsSync(this.dir);
+    return bavail * bsize >= DISK_RESERVE;
   }
 
   unusedOf(userId: number) {
@@ -168,6 +175,7 @@ export async function registerAttachments(server: FastifyInstance, platform: Pla
       {
         // Before the body is read.
         onRequest: async (req, reply) => {
+          if (!store.hasRoom()) throw new HttpError(507, "disk_full");
           const userId = req.user!.id;
           const busy = [...incoming.values()].filter((id) => id === userId).length;
           if (store.unusedOf(userId) + busy >= MAX_UNUSED) throw new HttpError(429, "too_many_uploads");

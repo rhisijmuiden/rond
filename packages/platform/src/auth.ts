@@ -7,6 +7,7 @@ import { clearInitialPassword, initialPasswordInUse } from "./initial-password.j
 import { hasRole } from "./roles.js";
 import { SESSION_MAX_MS, endSession, endSessionsOf, sessionUser, startSession, type SessionUser } from "./sessions.js";
 import { SSO_PUBLIC_PATHS, SsoService, registerSso } from "./sso.js";
+import { line } from "./text.js";
 
 export const SESSION_COOKIE = "rond_session";
 
@@ -82,17 +83,26 @@ export function registerAuth(app: FastifyInstance, ctx: PlatformContext, sso = n
 
   registerSso(app, ctx, sso, signIn);
 
-  app.addHook("onRequest", async (req) => {
-    // Checked on the routed path: "/%61pi/users" reaches the same handler as "/api/users".
-    if (!isUnder(req, "/api/")) return;
+  /** Who is asking, as it is now. Without a session only the public routes answer. */
+  const checkSession = (req: FastifyRequest) => {
     const token = req.cookies[SESSION_COOKIE];
-    if (token) req.user = sessionUser(ctx.db, token);
+    req.user = token ? sessionUser(ctx.db, token) : undefined;
     const { route, decoded } = requestPaths(req);
     const isPublic = route ? PUBLIC_API.has(route) && PUBLIC_API.has(decoded) : PUBLIC_API.has(decoded);
     if (!req.user && !isPublic) throw new HttpError(401, "unauthorized");
+  };
+
+  app.addHook("onRequest", async (req) => {
+    // Checked on the routed path: "/%61pi/users" reaches the same handler as "/api/users".
+    if (!isUnder(req, "/api/")) return;
+    checkSession(req);
     // SameSite cookies keep other sites out, but not the other names under our own domain, like www.example.com.
     const from = req.headers["sec-fetch-site"];
     if (req.method !== "GET" && req.method !== "HEAD" && from && from !== "same-origin" && from !== "none") throw new HttpError(403, "forbidden");
+  });
+  // Again when all of the request is in. That can take minutes, and meanwhile somebody can have lost a role.
+  app.addHook("preHandler", async (req) => {
+    if (isUnder(req, "/api/")) checkSession(req);
   });
 
   app.get("/api/auth/status", async (req) => ({
@@ -128,13 +138,13 @@ export function registerAuth(app: FastifyInstance, ctx: PlatformContext, sso = n
 
   app.put("/api/auth/profile", async (req) => {
     const body = z
-      .object({ displayName: z.string().max(120).nullable().optional(), email: z.email().nullable().optional(), language: z.enum(["en", "nl"]).optional() })
+      .object({ displayName: line(0, 120).nullable().optional(), email: z.email().nullable().optional(), language: z.enum(["en", "nl"]).optional() })
       .parse(req.body);
     const u = req.user!;
     ctx.db
       .prepare("UPDATE users SET display_name = ?, email = ?, language = ? WHERE id = ?")
       // null clears a field, a missing field stays as it is.
-      .run(body.displayName === undefined ? u.displayName : body.displayName, body.email === undefined ? u.email : body.email, body.language ?? u.language, u.id);
+      .run(body.displayName === undefined ? u.displayName : body.displayName || null, body.email === undefined ? u.email : body.email, body.language ?? u.language, u.id);
     return { ok: true };
   });
 
