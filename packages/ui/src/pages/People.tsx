@@ -108,7 +108,8 @@ function PersonDialog({ person, onClose, onSaved }: { /** null: add someone. */ 
             <Field label={t("account.name")} optional>
               {(f) => <Input {...f} value={displayName} autoComplete="off" onChange={(e) => setDisplayName(e.target.value)} />}
             </Field>
-            <Field label={t("account.email")} optional>
+            {/* Without one, mail goes to the user name when that is an address. */}
+            <Field label={t("account.email")} hint={!/@.+\../.test(username) && t("people.emailHint")} optional>
               {(f) => <Input {...f} type="email" value={email} autoComplete="off" onChange={(e) => setEmail(e.target.value)} />}
             </Field>
             <Field label={t(person ? "account.newPassword" : "auth.password")} hint={t(person ? "people.keepPassword" : "account.passwordHint")} className="md:col-span-2">

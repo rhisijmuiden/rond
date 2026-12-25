@@ -2,7 +2,7 @@ import { HttpError, line, type Platform } from "@rond/platform";
 import type { FastifyInstance } from "fastify";
 import * as z from "zod";
 import { rowIds } from "./input.js";
-import { goesTo, onlyPerson, staff, staffIds } from "./people.js";
+import { goesTo, staff, staffIds } from "./people.js";
 
 /** A name in both languages. */
 export interface Name {
@@ -45,7 +45,7 @@ export function registerCategories(server: FastifyInstance, { ctx: { db } }: Pla
         archived: c.archived === 1,
         tickets: tickets.find((t) => t.category_id === c.id)?.n ?? 0,
       })),
-      staff: staff(db).map(onlyPerson),
+      staff: staff(db).map(({ id, name, reachable }) => ({ id, name, reachable })),
     };
   };
 

@@ -248,7 +248,8 @@
     "noSkills": "No category picked yet.",
     "mail": "Mail about new reports",
     "mailHint": "About your categories, and about categories nobody has picked yet. You always get mail about your own tickets.",
-    "alone": "There are no other fixers yet."
+    "noAddress": "Your account has no e-mail address. So you get no mail, and nobody can give you a ticket. Add one under",
+    "alone": "There are no other fixers with an e-mail address yet."
   },
   "categories": {
     "title": "Categories",

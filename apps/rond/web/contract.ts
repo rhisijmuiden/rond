@@ -82,11 +82,13 @@ export interface CategorySettings {
 }
 export interface CategoriesAdmin {
   categories: CategorySettings[];
-  staff: Person[];
+  staff: Pick<Colleague, "id" | "name" | "reachable">[];
 }
 
 export interface Colleague extends Person {
   roles: Role[];
+  /** false: without a mail address, so nobody could tell this person. Only offer them to themselves. */
+  reachable: boolean;
   categoryIds: number[];
   /** Open tickets. */
   assigned: number;

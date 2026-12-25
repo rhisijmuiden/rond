@@ -15,13 +15,15 @@ export function registerTeam(server: FastifyInstance, { ctx: { db } }: Platform)
     const skills = db
       .prepare("SELECT f.user_id, f.category_id FROM category_fixers f JOIN categories c ON c.id = f.category_id WHERE c.archived = 0 ORDER BY c.position, c.id")
       .all() as { user_id: number; category_id: number }[];
+    const people = staff(db).map((p) => ({
+      ...p,
+      categoryIds: skills.filter((s) => s.user_id === p.id).map((s) => s.category_id),
+      assigned: assigned.get(p.id) ?? 0,
+      helping: helping.get(p.id) ?? 0,
+    }));
     return {
-      people: staff(db).map((p) => ({
-        ...p,
-        categoryIds: skills.filter((s) => s.user_id === p.id).map((s) => s.category_id),
-        assigned: assigned.get(p.id) ?? 0,
-        helping: helping.get(p.id) ?? 0,
-      })),
+      // Who has no mail address is not given anything, so the others only see them when they have something already.
+      people: people.filter((p) => p.reachable || p.id === myId || p.categoryIds.length + p.assigned + p.helping > 0),
       me: { mailNew: wantsMailAboutNew(db, myId) },
     };
   };

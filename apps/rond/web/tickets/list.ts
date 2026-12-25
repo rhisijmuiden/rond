@@ -20,7 +20,7 @@ export function arrivals(before: ReadonlySet<number> | null, tickets: TicketSumm
   return before ? tickets.filter((ticket) => !before.has(ticket.id)) : [];
 }
 
-/** The done tickets: the last ones as they are now, followed by the older ones that were fetched earlier. */
+/** A list that ends with the done tickets: the last ones as they are now, followed by the older ones that were fetched earlier. */
 export function joinPages(first: TicketSummary[], older: TicketSummary[]): TicketSummary[] {
   const end = first.at(-1)?.closedAt;
   const known = new Set(first.map((ticket) => ticket.id));

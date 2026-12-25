@@ -112,6 +112,7 @@
     "ssoOff": "Inloggen met Microsoft staat nog uit. Zet het eerst aan bij",
     "roles": "Wat mag deze persoon?",
     "rolesHint": "Niets aangevinkt? Dan is het een klant: melden en meekijken.",
+    "emailHint": "Zonder e-mailadres krijgt dit account geen mail, en kan niemand het een ticket geven.",
     "keepPassword": "Laat leeg om het wachtwoord te houden. Minstens 10 tekens.",
     "useLocal": "Geen Microsoft-account? Maak een lokaal account",
     "useMicrosoft": "Toch met een Microsoft-account"

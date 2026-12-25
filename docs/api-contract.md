@@ -130,8 +130,8 @@ What is in an event, next to `author` (who did it):
 `person` is null only when that account was deleted. Giving a ticket back is always `released`, also when a lead does it with `PUT .../assignee`. Only `PATCH` gives a `status` event. Taking, asking, answering, closing and so on change the status as well, but there the message or event itself tells it.
 
 ## Categories
-- `GET /api/categories` (everybody) -> `{ categories: { id, name: Name, goesTo: Person[] }[] }` without archived ones, in order. `goesTo` is who gets your report: the fixers of that category; nobody there: all fixers; no fixers at all: the administrators. It is chosen as if you are not there, because your report has to reach somebody else. Only when there is nobody else, it is you.
-- `GET /api/settings/categories` (admin) -> `{ categories: { id, name: Name, fixerIds: number[], archived: boolean, tickets: number }[], staff: Person[] }`
+- `GET /api/categories` (everybody) -> `{ categories: { id, name: Name, goesTo: Person[] }[] }` without archived ones, in order. `goesTo` is who gets your report: the fixers of that category; nobody there: all fixers; no fixers at all: the administrators. It is chosen as if you are not there, because your report has to reach somebody else. Only when there is nobody else, it is you. Somebody without a mail address (`reachable: false`, see [Team](#team)) would not hear about it, so they only count when nobody with a role has an address. Until then it rather is you, or a project lead.
+- `GET /api/settings/categories` (admin) -> `{ categories: { id, name: Name, fixerIds: number[], archived: boolean, tickets: number }[], staff: { id, name, reachable: boolean }[] }`. `staff` is everybody with a role.
 - `POST /api/settings/categories { name: { en?, nl? }, fixerIds }`, `PUT /api/settings/categories/:id { name?, fixerIds?, archived? }`, `DELETE /api/settings/categories/:id` (409 `category_in_use` when it has tickets: archive it), `PUT /api/settings/categories/order { ids: number[] }` (all ids, once each). All answer the same as the GET.
 - `PUT` leaves what is not sent as it is. So send only what somebody changed: with the whole list of when the page was loaded, you undo who joined or left the category since then.
 - 400 `category_name_required`, 409 `category_name_taken`, 409 `last_category` (one must stay open for reports), 400 `not_staff` (someone in `fixerIds` has no role), 404 `not_found`. A name has at most 60 characters. It is taken when another category has it in the same language, archived ones included.
@@ -149,10 +149,10 @@ What is in an event, next to `author` (who did it):
 
 ## Tickets
 - `POST /api/tickets { categoryId, title, body, attachmentIds? }` -> 201 `{ id, goesTo: Person[] }`, with the same people as in `GET /api/categories`. `title` 3 to 120 characters on one line, `body` 1 to 5000. Before the server counts, it cleans every title and text: characters that turn the reading direction go out, and so do control characters (a space comes in their place in a title; line breaks and tabs stay in a text). 400 `category_unknown` (also archived). At most 20 reports an hour for one person: 429 `too_many_tickets`.
-- `GET /api/tickets/mine` -> `{ tickets: TicketSummary[] }`: what you reported, open ones first (last changed on top), then the 20 last closed.
+- `GET /api/tickets/mine` -> `{ tickets: TicketSummary[], older: number }`: what you reported, open ones first (last changed on top), then the 20 last closed. `older` is how many closed ones are not in it. With `?all=1` you get those too, and `older` is 0.
 - `GET /api/tickets` (staff) -> `{ tickets: TicketSummary[] }`: all open ones, urgent first, then oldest first.
 - `GET /api/tickets/done?q=&before=&beforeId=` (staff) -> `{ tickets: TicketSummary[], more: boolean }`: 50 at a time, last closed first. For the next ones, `before` and `beforeId` are `closedAt` and `id` of the last one you have: both or neither (400). They are a place in the list, so it does not matter when that ticket is reopened or deleted. `q` looks in number (`12` or `#12`), title and report: all words have to be there. Capitals make no difference, accents do: `café` finds `CAFÉ`, but not `cafe`. Only the first 100 characters count.
-- `GET /api/tickets/counts` -> `{ mineUnread: number, open?: number, free?: number, assigned?: number, assignedUnread?: number }`; the last four for staff only, about open tickets (`assigned`: yours or asked for help). `mineUnread` counts what is in `mine`, so also what was just closed.
+- `GET /api/tickets/counts` -> `{ mineUnread: number, open?: number, free?: number, assigned?: number, assignedUnread?: number }`; the last four for staff only, about open tickets (`assigned`: yours or asked for help). `mineUnread` counts what is in `mine` without `all`, so also what was just closed.
 - `GET /api/tickets/:id` -> `Ticket`, and marks it as read for you.
 
 Every call below answers with the changed `Ticket`, and marks it as read for you. Every `body` has at most 5000 characters. Where it is optional, an empty one counts as none. Someone without a role can add 60 lines an hour to the history of tickets, all together: replies, closing and reopening. After that: 429 `too_many_messages`.
@@ -166,7 +166,8 @@ Every call below answers with the changed `Ticket`, and marks it as read for you
 - `DELETE /api/tickets/:id` (admin) -> `{ ok: true }`: with all messages and screenshots, for good.
 
 ## Team
-- `GET /api/team` (staff) -> `{ people: { id, name, roles: Role[], categoryIds: number[], assigned: number, helping: number }[], me: { mailNew: boolean } }`. Counts are open tickets.
+- `GET /api/team` (staff) -> `{ people: { id, name, roles: Role[], reachable: boolean, categoryIds: number[], assigned: number, helping: number }[], me: { mailNew: boolean } }`. Counts are open tickets.
+- `reachable` is whether there is an address to mail to (see [Mail](#mail)), also when outgoing mail is off. Do not offer anybody without one when somebody else assigns a ticket, asks for help or picks who knows about a category: nobody would tell them. The `admin` of the installation starts like that. They can take a ticket themselves, also one that a colleague has, and the server does not refuse them. In `people` they are only there for themselves, or when they have something: a category, a ticket or one they help with.
 - `categoryIds` has no archived categories. `mailNew` is on until someone turns it off.
 - `PUT /api/team/me { categoryIds?, mailNew? }` (staff) -> the same as the GET: what you are good at, and whether you get mail about new reports. 400 `category_unknown` (also archived).
 - When someone loses all roles or is deleted, their open tickets become free again and they leave all categories.
