@@ -3,3 +3,6 @@ packages:
   - "apps/*"
 onlyBuiltDependencies:
   - esbuild
+# A version has to be out for a week before it can come in. Broken and stolen
+# releases are mostly found and taken back within days. (In minutes.)
+minimumReleaseAge: 10080
