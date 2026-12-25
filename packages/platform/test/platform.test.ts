@@ -74,6 +74,14 @@ test("mail: checking a server that is not there gives its error", async () => {
   assert.match(res.body.error, /ECONNREFUSED/);
 });
 
+test("mail: a wrong field is said the same way by both buttons as when saving", async () => {
+  const config = { host: "127.0.0.1", alertRecipients: ["no address"] };
+  for (const [method, url, body] of [["PUT", "", config], ["POST", "/verify", { config }], ["POST", "/test", { config, to: "boss@example.com" }]] as const) {
+    const res = await api(method, `/api/settings/mail${url}`, body);
+    assert.deepEqual([res.status, res.body.error, res.body.issues?.[0].path], [400, "validation_failed", ["alertRecipients", 0]], url);
+  }
+});
+
 const targets: { name: string; protocol: "ftp" | "ftps" | "scp" | "smb" | "onedrive"; config: Record<string, unknown> }[] = [];
 let graph: GraphMock | undefined;
 targets.push({ name: "onedrive", protocol: "onedrive", config: { tenant: "contoso", clientId: "app-1", folder: "Back-ups/Rond" } });

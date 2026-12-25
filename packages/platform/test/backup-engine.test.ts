@@ -99,6 +99,28 @@ test("incremental needs a full backup in the same place; only the newest manifes
   assert.deepEqual((await t.p.backup.listRemote(id)).map((b) => b.id), [moved.id]);
 });
 
+test("the first backup after a restore is a full one: retention can have removed what it would build on", async () => {
+  const id = addTarget();
+  await admin("PUT", "/api/backup/schedule", { targetIds: [], retentionFull: 1 });
+  await t.p.backup.run(id, "full");
+  const { id: backupId } = await t.p.backup.run(id, "full"); // the first one goes, but the database in this one still has it
+  await t.p.backup.prepareRestore(id, backupId);
+  await t.p.server.close();
+  t = await startTestPlatform({ root: t.root, backupSources: () => ({ media }) });
+  const next = await t.p.backup.run(id, "incremental");
+  assert.equal(next.kind, "full");
+  await t.p.backup.prepareRestore(id, next.id);
+});
+
+test("an archive goes away again when its description does not get there", async () => {
+  const id = addTarget();
+  const target = t.p.backup.target(t.p.backup.getTarget(id));
+  const upload = target.upload.bind(target);
+  t.p.backup.target = () => Object.assign(target, { upload: async (file: string, name: string) => (name.endsWith(".json") ? Promise.reject(new Error("no connection")) : upload(file, name)) });
+  await assert.rejects(t.p.backup.run(id, "full"), /no connection/);
+  assert.deepEqual([...graph.files.keys()], []);
+});
+
 test("after a stop halfway a backup or restore: the run has failed and the files are gone", async () => {
   const id = addTarget();
   const { dataDir } = t.p.ctx.config;
@@ -242,6 +264,25 @@ test("why a restore failed can be asked for afterwards, until the next one begin
   await next;
   assert.deepEqual(await state(), [true, null], "busy until Rond has started again");
   await assert.rejects(t.p.backup.run(id, "full"), { code: "backup_running" });
+  assert.equal((await restore()).body.error, "backup_running");
+  await t.p.server.close();
+  assert.equal(applyPendingRestore(t.p.ctx.config.dataDir, t.p.ctx.config.confDir, () => undefined), true, "that second one did not touch what was ready");
+});
+
+test("a restore that has lost its database is skipped, and Rond starts with the data it has", async () => {
+  const id = addTarget();
+  const { id: backupId } = await t.p.backup.run(id, "full");
+  await t.p.backup.prepareRestore(id, backupId);
+  await t.p.server.close();
+  const { dataDir, confDir } = t.p.ctx.config;
+  rmSync(join(dataDir, "restore/tree/db/app.db"));
+  rmSync(join(dataDir, "restore/tree/files/media/photo.txt"));
+  const logged: string[] = [];
+  assert.equal(applyPendingRestore(dataDir, confDir, (line) => logged.push(line)), false);
+  assert.match(logged.join("\n"), /skipped/);
+  assert.equal(existsSync(join(media, "photo.txt")), true);
+  t = await startTestPlatform({ root: t.root });
+  assert.deepEqual([row(backupId).status, readdirSync(dataDir).filter((name) => name.startsWith("restore"))], ["success", []]);
 });
 
 test("a backup of a newer version is refused before it is fetched", async () => {
@@ -255,10 +296,10 @@ test("a backup of a newer version is refused before it is fetched", async () => 
 
 test("a restore moves the app folders, and the next start finishes one that was interrupted", async (ctx) => {
   const { dataDir, confDir } = t.p.ctx.config;
-  const { renameSync } = fs;
-  /** What `renameSync` does for as long as `use` takes. */
-  const withRename = (rename: typeof renameSync, use: () => void) => {
-    const { mock } = ctx.mock.method(fs, "renameSync", rename);
+  const { cpSync, renameSync } = fs;
+  /** Replaces a function of node:fs for as long as `use` takes. */
+  const withFs = (name: "cpSync" | "renameSync", replacement: (...args: Parameters<typeof cpSync>) => void, use: () => void) => {
+    const { mock } = ctx.mock.method(fs, name, replacement);
     syncBuiltinESMExports();
     try {
       use();
@@ -284,7 +325,8 @@ test("a restore moves the app folders, and the next start finishes one that was 
 
   await t.p.server.close();
   const unpacked = await prepare();
-  withRename(
+  withFs(
+    "renameSync",
     (from, to) => {
       renameSync(from, to);
       throw new Error("power cut");
@@ -295,14 +337,30 @@ test("a restore moves the app folders, and the next start finishes one that was 
   assert.equal(statSync(join(media, "photo.txt")).ino, unpacked, "the file itself, so it never takes room twice");
   assert.deepEqual([names(), existsSync(join(dataDir, "restore"))], [["photo.txt", "sub", "sub/deep.txt"], false]);
 
+  const onAnotherDisk = (use: () => void) =>
+    withFs(
+      "renameSync",
+      () => {
+        throw Object.assign(new Error("another disk"), { code: "EXDEV" });
+      },
+      use,
+    );
+  const complete = () => assert.deepEqual([names(), readFileSync(join(media, "sub/deep.txt"), "utf8")], [["photo.txt", "sub", "sub/deep.txt"], "from the backup"]);
   await prepare();
-  withRename(
-    () => {
-      throw Object.assign(new Error("another disk"), { code: "EXDEV" });
-    },
-    () => assert.equal(apply(), true),
-  );
-  assert.deepEqual([names(), readFileSync(join(media, "sub/deep.txt"), "utf8")], [["photo.txt", "sub", "sub/deep.txt"], "from the backup"]);
+  onAnotherDisk(() => assert.equal(apply(), true));
+  complete();
+
+  for (const full of [confDir, media]) {
+    await prepare();
+    /** Node on a full disk: when it copies a folder without a filter, it leaves files that stop halfway and says nothing. */
+    const copy: typeof cpSync = (from, to, options) => {
+      if (to !== full) cpSync(from, to, options);
+      else if (options?.filter) throw new Error("no space left");
+    };
+    onAnotherDisk(() => withFs("cpSync", copy, () => assert.throws(apply, /no space left/, full)));
+    onAnotherDisk(() => assert.equal(apply(), true, "with room again, the next start does it"));
+    complete();
+  }
 });
 
 test("the list survives strange files in the folder", async () => {

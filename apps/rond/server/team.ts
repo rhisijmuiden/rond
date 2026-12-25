@@ -1,7 +1,7 @@
 import { HttpError, requireStaff, type Platform } from "@rond/platform";
 import type { FastifyInstance } from "fastify";
 import * as z from "zod";
-import { rowId } from "./input.js";
+import { rowIds } from "./input.js";
 import { staff, wantsMailAboutNew } from "./people.js";
 
 /** Who works here, what they are good at and how much they have to do. */
@@ -34,7 +34,7 @@ export function registerTeam(server: FastifyInstance, { ctx: { db } }: Platform)
   server.put("/api/team/me", async (req) => {
     requireStaff(req);
     const me = req.user!.id;
-    const { categoryIds, mailNew } = z.object({ categoryIds: z.array(rowId).optional(), mailNew: z.boolean().optional() }).parse(req.body);
+    const { categoryIds, mailNew } = z.object({ categoryIds: rowIds.optional(), mailNew: z.boolean().optional() }).parse(req.body);
     return db.transaction(() => {
       if (categoryIds) {
         // Archived categories are not on this page, so what somebody had there stays.

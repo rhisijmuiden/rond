@@ -150,6 +150,23 @@ test("mail: one connection for several, and what went wrong with the others", as
   await assert.rejects(t.p.mail.send({ to: "one@example.com", subject: "Hello", text: "Hi" }), (err) => /sender/i.test(String(err)) && mailFailure(err) === "mail");
 });
 
+test("mail: the test button has a code for a mail server that takes too long, and for none at all", async (ctx) => {
+  const smtp = await startSmtpMock();
+  smtp.answers = { "hangs@example.com": "" };
+  const admin = await signedIn(t.p);
+  const answer = async (config: object) => (await admin("POST", "/api/settings/mail/test", { to: "hangs@example.com", config })).body;
+  const { timeout } = AbortSignal;
+  const limits: number[] = [];
+  ctx.mock.method(AbortSignal, "timeout", (ms: number) => (limits.push(ms), timeout.call(AbortSignal, 50)));
+  try {
+    assert.deepEqual(await answer(smtpMockConfig(smtp)), { ok: false, error: "mail_timeout" });
+    assert.deepEqual(limits, [30_000]);
+    assert.deepEqual(await answer({ ...smtpMockConfig(smtp), host: "" }), { ok: false, error: "mail_not_configured" });
+  } finally {
+    await smtp.close();
+  }
+});
+
 test("mail: nobody there is the mail server, not the mail", async () => {
   const smtp = await startSmtpMock();
   await smtp.close();

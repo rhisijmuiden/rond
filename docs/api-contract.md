@@ -18,8 +18,10 @@ Server: `requireRole(req, role)` (403 `forbidden`), `hasRole(user, role)`. Web: 
 
 ## Session
 - `GET /api/auth/status` -> `{ setupRequired: boolean, user: SessionUser | null, sso: { provider: "entra", label: string | null } | null, initialPasswordInUse?: boolean }` (last one only for admins)
-- `SessionUser = { id, username, displayName, email, roles: Role[], language: "en" | "nl", authProvider: "local" | "entra" }`. A `displayName` is one line, wherever it comes from: line breaks and other control characters become a space. An empty one is no name (`null`).
-- `POST /api/auth/login`, `POST /api/auth/logout`, `PUT /api/auth/profile`, `PUT /api/auth/password`: as in the code today. Changing the language in the menu is stored with `PUT /api/auth/profile { language }`. Wrong current passwords count as wrong sign-ins: 429 `too_many_attempts`.
+- `SessionUser = { id, username, displayName, email, roles: Role[], language: "en" | "nl", authProvider: "local" | "entra" }`. A `displayName` is one line, wherever it comes from: line breaks and other control characters become a space, and characters that turn the reading direction (such as U+202E) go out. An empty one is no name (`null`).
+- `PUT /api/auth/profile { displayName?, email?, language? }` -> `{ ok: true }`. null clears a name or address, a field that is not sent stays as it is. The language menu uses it too. Microsoft accounts can only change `language`: the rest comes from Microsoft (400 `sso_account`).
+- `PUT /api/auth/password { current, next }` -> `{ ok: true }`: 400 `invalid_current_password`, 400 `sso_account` (a Microsoft account has no password here), 429 `too_many_attempts` (wrong current passwords count as wrong sign-ins). `next` has at least 10 characters.
+- `POST /api/auth/logout` -> `{ ok: true }`.
 - `POST /api/auth/login { username, password }`: 401 `invalid_credentials`, 429 `too_many_attempts` after 10 wrong attempts in 15 minutes from one address for one user name, or 50 from anywhere. Every attempt counts from the moment it comes in; a successful one is taken back. A name over 128 or a password over 256 characters is a 400, a body over 16 KB a 413.
 - Everything under `/api` that is not `GET` or `HEAD` answers 403 `forbidden` when the browser says that it comes from another site or subdomain (`Sec-Fetch-Site`).
 - A session ends after 12 hours without use, always 7 days after signing in (administrators: 24 hours), and when a backup is restored. A new password or other roles end all sessions of that person, except the one that made the change.
@@ -27,11 +29,11 @@ Server: `requireRole(req, role)` (403 `forbidden`), `hasRole(user, role)`. Web: 
 
 ## People (admin only)
 - `GET /api/users` -> `{ users: User[] }`, `User = { id, username, displayName, email, roles, language, authProvider, linked: boolean, createdAt, lastSeenAt: string | null }`
-- `POST /api/users { username, authProvider: "entra" | "local", roles, displayName?, email?, language?, password? }`. For `entra`, `username` is the Microsoft sign-in address, must be in an allowed domain (400 `domain_not_allowed`, also when no domains are set up yet) and links at the first sign-in.
-- `PUT /api/users/:id { roles, displayName?, email?, language?, password? }` (a field that is not sent stays as it is), `DELETE /api/users/:id`. `last_admin`: Microsoft accounts that never signed in do not count as administrator. Errors: `username_taken`, `last_admin`, `cannot_delete_self`, `sso_account`, `password_too_short`.
+- `POST /api/users { username, authProvider: "entra" | "local", roles, displayName?, email?, language?, password? }`. For `entra`, `username` is the Microsoft sign-in address, must be in an allowed domain (400 `domain_not_allowed`, also when no domains are set up yet) and links at the first sign-in. For `local` it has only letters, digits and `_ . @ -`; if not, the message in `validation_failed` is `username_invalid`.
+- `PUT /api/users/:id { roles, displayName?, email?, language?, password? }` (a field that is not sent stays as it is), `DELETE /api/users/:id`. `last_admin`: Microsoft accounts that never signed in do not count as administrator. Errors: `username_taken`, `last_admin`, `cannot_delete_self`, `sso_account` (a password for a Microsoft account), `password_too_short`.
 
 ## Microsoft sign-in (admin only)
-- `GET | PUT /api/settings/sso`, `POST /api/settings/sso/test`
+- `GET | PUT /api/settings/sso`, `POST /api/settings/sso/test { config? }` (what is on the screen, saved or not) -> 200 `{ ok: true, issuer } | { ok: false, error: string }`, and 400 `validation_failed` for a wrong field
 - Config: `{ enabled, tenantId, clientId, clientSecret (masked), publicUrl, buttonLabel, allowedDomains: string[] }` plus read-only `redirectUri`, `callbackPath`. Turning it on needs at least one allowed domain and a `publicUrl` (400 `sso_incomplete`).
 - `publicUrl` is https without a path (http only for localhost). Messages in `validation_failed`: `tenant_id_guid`, `public_url_invalid`, `domain_invalid`.
 - New people are created as customer. The domain is checked on the sign-in name (`preferred_username`/`upn`), never on the `email` claim. Guests (`#EXT#`, or a token that says guest in `acct` or `idp`) are refused with `guest_not_allowed`. New accounts get the language of the browser.
@@ -39,21 +41,26 @@ Server: `requireRole(req, role)` (403 `forbidden`), `hasRole(user, role)`. Web: 
 
 ## Mail, backup, updates (admin only)
 Routes as in the code: `/api/settings/mail*`, `/api/backup/*`, `/api/system/update*`. All of them are admin only, reading included.
+- `POST /api/settings/mail/verify { config? }` connects and signs in, `POST /api/settings/mail/test { to, config? }` sends a mail. `config` is what is on the screen, saved or not. Both answer 200 `{ ok: true } | { ok: false, error: string }`, and 400 `validation_failed` for a wrong field, as when saving. `error` is `mail_not_configured` (no server address), `mail_timeout` (the test mail was not away after 30 seconds) or else what the mail server said, in English.
+- `mail_disabled` never comes from a route. It is what `mail.open()` and `mail.send()` on the server throw when outgoing mail is off.
+- With OAuth 2.0, Microsoft gives a new refresh token every time that Rond asks for access, and each ends after 90 days. Rond stores the newest one itself, so the sign-in only ends when there is no mail at all for 90 days. It never replaces a token that somebody saved meanwhile.
 - `GET /api/backup/schedule` -> `{ enabled, targetIds, fullCron, incrementalCron, retentionFull, notifyOnFailure, notifyOnSuccess, timeZone, nextRuns: (string | null)[] }`. `timeZone` (such as `Europe/Amsterdam`) is the zone of both cron lines. It comes from the server (`TZ`), so together with `nextRuns` it is read-only: `PUT` ignores them. `PUT` with a wrong cron line: 400 `cron_invalid`.
 - The schedule skips locations with `enabled: false`; starting a backup by hand still works for those. When the incremental backup falls at the moment of the full one, only the full one runs.
-- `POST /api/backup/run`: 404 `not_found` (location deleted), 409 `backup_running`.
+- `POST /api/backup/targets` with a new OneDrive sign-in (`refreshToken: "flow:<flowId>"`): 400 `onedrive_signin_expired` when Rond does not have that sign-in any more. It is kept for at least an hour, but not over a restart. `POST /api/backup/targets/test` gives the same code as `error` in `{ ok: false, error: string }`.
+- `POST /api/backup/run { targetId, kind: "full" | "incremental" }`: 404 `not_found` (location deleted), 409 `backup_running`. An incremental backup becomes a full one when there is nothing to build on: the first one of a location, and the first one after a change to that location or after a restore. That also goes for the schedule.
 - `GET /api/backup/remote/:targetId`: 404 `not_found`, 502 `target_unreachable` (`message` has what the location said, in English).
-- `GET /api/backup/runs` -> `{ running: boolean, runs, restoreError: { error: string, message?: string } | null }`. `restoreError` is why the last restore failed. It is null after a start and as soon as a new restore begins. After a restore that worked, `running` stays true until Rond restarts.
+- `GET /api/backup/runs` -> `{ running: boolean, runs, restoreError: { error: string, message?: string } | null }`. `restoreError` is why the last restore failed; the Backup page shows it. It is null after a start and as soon as a new restore begins. After a restore that worked, `running` stays true until Rond restarts.
 - `POST /api/backup/restore`: `not_found`, `backup_running` and `target_unreachable` as above, 409 `backup_newer` (made by a newer version than this one; `message` is that version: install that one or a newer one first), 409 `backup_incomplete` (the full backup it builds on is gone), 422 `backup_damaged` (cannot be read, has no database or secret key, holds anything but files and folders, or does not fit on the disk; `message` has the detail). After any error the current data is untouched.
 - The answer to a restore comes when everything is unpacked, and Rond restarts right after it. A proxy can give up earlier. So when an answer is not from Rond (no `error` in it, or no answer at all), the web app asks for `/api/backup/runs` every few seconds. A 401 means that Rond is back with the backup, because a restore signs everybody out. A `restoreError`, or nothing running any more, means that nothing has changed.
 - SCP: an empty `hostKeySha256` is filled in at the first successful test or the first real connection. After that only that server is accepted.
 - `GET /api/system/info` is open to every signed-in user, but returns only `{ app, version, channel }` to non-admins.
-- `GET /api/system/update` -> `{ settings, applying: boolean, lastCheck: UpdateCheck | null, state: { status: "installing" | "installed" | "failed", from?, to?, error?, at } | null }`. `POST .../check` -> `UpdateCheck = { current, channel, latest, available, isDowngrade, releaseName?, releaseNotes?, releaseUrl?, publishedAt?, canApply, reason?: "development_build", checkedAt }`.
+- `GET /api/system/update` -> `{ settings, applying: boolean, lastCheck: UpdateCheck | null, state: { status: "installing" | "installed" | "failed", from?, to?, error?, at } | null }`. `POST .../check` -> `UpdateCheck = { current, channel, latest, available, isDowngrade, releaseName?, releaseNotes?, releaseUrl?, publishedAt?, canApply, reason?: "development_build", checkedAt }`, or 502 `update_check_failed` (`message` says why, in English).
+- `POST /api/system/update/apply` -> `{ started: true, from, to }`; how it goes is in `state`. 400 `development_build`, 409 `update_in_progress`, 400 `no_update_available` (there was one at the last check, but not any more), 502 `update_check_failed`.
 - Update settings: `{ channel: "production" | "test", autoCheck: boolean, repository }`. `repository` is read-only and comes from `ROND_UPDATE_REPOSITORY` (default `rhisijmuiden/rond`). No GitHub token, no other release source: the repository is public. Until someone picks a channel, a test build follows `test`.
 
 # Tickets
 
-Everything in this part lives in `apps/rond`. "Staff" is everyone with at least one role (`fixer`, `lead` or `admin`). Server: `isStaff(user)`, `requireStaff(req)`. Web: `hasRole(user, "staff")`, also in `NavItem.role`, `NavGroup.role` and `AppRoute.role`.
+Everything in this part lives in `apps/rond`. "Staff" is everyone with at least one role (`fixer`, `lead` or `admin`). Server: `isStaff(user)`, `requireStaff(req)`. Web: `hasRole(user, "staff")`, also in `NavItem.role`, `NavGroup.role` and `AppRoute.role`. A list of ids that you send has at most 200.
 
 ## Who may do what
 
@@ -111,9 +118,10 @@ What is in an event, next to `author` (who did it):
 `person` is null only when that account was deleted. Giving a ticket back is always `released`, also when a lead does it with `PUT .../assignee`. Only `PATCH` gives a `status` event. Taking, asking, answering, closing and so on change the status as well, but there the message or event itself tells it.
 
 ## Categories
-- `GET /api/categories` (everybody) -> `{ categories: { id, name: Name, goesTo: Person[] }[] }` without archived ones, in order. `goesTo` is who gets the report: the fixers of that category; nobody there: all fixers; no fixers at all: the administrators.
+- `GET /api/categories` (everybody) -> `{ categories: { id, name: Name, goesTo: Person[] }[] }` without archived ones, in order. `goesTo` is who gets your report: the fixers of that category; nobody there: all fixers; no fixers at all: the administrators. It is chosen as if you are not there, because your report has to reach somebody else. Only when there is nobody else, it is you.
 - `GET /api/settings/categories` (admin) -> `{ categories: { id, name: Name, fixerIds: number[], archived: boolean, tickets: number }[], staff: Person[] }`
-- `POST /api/settings/categories { name: { en?, nl? }, fixerIds }`, `PUT /api/settings/categories/:id { name, fixerIds, archived }`, `DELETE /api/settings/categories/:id` (409 `category_in_use` when it has tickets: archive it), `PUT /api/settings/categories/order { ids: number[] }` (all ids, once each). All answer the same as the GET.
+- `POST /api/settings/categories { name: { en?, nl? }, fixerIds }`, `PUT /api/settings/categories/:id { name?, fixerIds?, archived? }`, `DELETE /api/settings/categories/:id` (409 `category_in_use` when it has tickets: archive it), `PUT /api/settings/categories/order { ids: number[] }` (all ids, once each). All answer the same as the GET.
+- `PUT` leaves what is not sent as it is. So send only what somebody changed: with the whole list of when the page was loaded, you undo who joined or left the category since then.
 - 400 `category_name_required`, 409 `category_name_taken`, 409 `last_category` (one must stay open for reports), 400 `not_staff` (someone in `fixerIds` has no role), 404 `not_found`. A name has at most 60 characters. It is taken when another category has it in the same language, archived ones included.
 - `category_in_use` also comes when a ticket was moved to this category once: its history shows the name. So it can happen with `tickets: 0`.
 - A new installation starts with: Studio and broadcast, Workplace and account, Website and app, Studio and building, Software bug, New idea, Not sure.
@@ -128,7 +136,7 @@ What is in an event, next to `author` (who did it):
 - A report or message has at most 6 (`attachmentIds`), shown in that order. An unknown, used or someone else's id: 400 `attachment_unknown`.
 
 ## Tickets
-- `POST /api/tickets { categoryId, title, body, attachmentIds? }` -> 201 `{ id, goesTo: Person[] }`. `title` 3 to 120 characters on one line, `body` 1 to 5000. 400 `category_unknown` (also archived). At most 20 reports an hour for one person: 429 `too_many_tickets`.
+- `POST /api/tickets { categoryId, title, body, attachmentIds? }` -> 201 `{ id, goesTo: Person[] }`, with the same people as in `GET /api/categories`. `title` 3 to 120 characters on one line, `body` 1 to 5000. Before the server counts, it cleans every title and text: characters that turn the reading direction go out, and so do control characters (a space comes in their place in a title; line breaks and tabs stay in a text). 400 `category_unknown` (also archived). At most 20 reports an hour for one person: 429 `too_many_tickets`.
 - `GET /api/tickets/mine` -> `{ tickets: TicketSummary[] }`: what you reported, open ones first (last changed on top), then the 20 last closed.
 - `GET /api/tickets` (staff) -> `{ tickets: TicketSummary[] }`: all open ones, urgent first, then oldest first.
 - `GET /api/tickets/done?q=&before=&beforeId=` (staff) -> `{ tickets: TicketSummary[], more: boolean }`: 50 at a time, last closed first. For the next ones, `before` and `beforeId` are `closedAt` and `id` of the last one you have: both or neither (400). They are a place in the list, so it does not matter when that ticket is reopened or deleted. `q` looks in number (`12` or `#12`), title and report: all words have to be there. Capitals make no difference, accents do: `café` finds `CAFÉ`, but not `cafe`. Only the first 100 characters count.
@@ -156,14 +164,14 @@ Only when outgoing mail is turned on. In the language of the reader, with a link
 
 | When | To |
 |---|---|
-| New report | `goesTo` of the category, those with `mailNew` on |
+| New report | Its `goesTo`, those with `mailNew` on |
 | Given back or made free, also when Rond does it because someone lost their role | As with a new report, but chosen as if who had it and who gives it back are not there: the others in the category, else all other fixers, else the other administrators |
 | Somebody else gave your ticket to a colleague, took it over or made it free | Who had it |
-| Moved to another category while nobody works on it (no assignee, no helpers) | `goesTo` of the new category, those with `mailNew` on, except who already hears about it through the old one |
+| Moved to another category while nobody works on it (no assignee, no helpers) | Who gets the new category, those with `mailNew` on, except who already hears about it through the old one. Who moves it to a category of their own wants to do it: then nobody else hears about it |
 | Assigned to you by someone else, asked for help | That person |
 | Taken or assigned for the first time, reply, question, closed | The reporter |
-| Reply of the reporter, reopened | Assignee and helpers; nobody on it: as with a new report, and then the mail says that it is free |
-| Closed by the reporter | Assignee and helpers: there is nothing left to do, with the last reply when there is one |
+| Reply of the reporter, reopened | Assignee and helpers; nobody on it: as with a new report, chosen as if whoever replies or reopens is not there, and then the mail says that it is free |
+| Closed by the reporter or by a colleague | Assignee and helpers: there is nothing left to do, with the last reply when there is one. Who reported it gets the mail for the reporter instead |
 | Note | Assignee and helpers |
 
 Assignees and helpers without a role do not count: a closed ticket can still have them. One change gives nobody more than one mail. When staff reopens a ticket, the reporter gets the text as a reply. Mail goes to the address of the account, or else to the user name when that is an address.

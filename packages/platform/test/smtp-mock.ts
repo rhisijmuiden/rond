@@ -8,6 +8,10 @@ export interface SmtpMock {
   connections: number;
   /** While true, every message is refused with a temporary error. */
   refuse: boolean;
+  /** When set: access tokens (OAuth 2.0), and nobody gets in without one of these. */
+  tokens: string[] | null;
+  /** How it refuses another token: like Google, which first wants an empty line, or else at once like Microsoft. */
+  likeGoogle: boolean;
   /** What it says to these recipients instead of "ok", such as "550 5.1.1 no such person". Empty: nothing, ever. */
   answers: Record<string, string>;
   /** Called for every message that it keeps, before it says so. */
@@ -15,7 +19,7 @@ export interface SmtpMock {
   close: () => Promise<void>;
 }
 
-/** A small mail server without encryption or accounts that keeps what it gets. */
+/** A small mail server without encryption that keeps what it gets. */
 export async function startSmtpMock(): Promise<SmtpMock> {
   const server = createServer((socket) => {
     let received = "";
@@ -28,6 +32,12 @@ export async function startSmtpMock(): Promise<SmtpMock> {
       const recipient = verb === "RCPT" ? /<(.*)>/.exec(line)![1]! : "";
       const answer = mock.answers[recipient];
       if (answer !== undefined) return answer && say(answer);
+      if (verb === "EHLO" && mock.tokens) return say("250-mail.example.com\r\n250 AUTH XOAUTH2");
+      if (verb === "AUTH") {
+        const token = /auth=Bearer (\S*?)\x01/.exec(Buffer.from(line.split(" ")[2]!, "base64").toString())![1]!;
+        return say(mock.tokens!.includes(token) ? "235 welcome" : mock.likeGoogle ? "334 e30=" : "535 5.7.3 Authentication unsuccessful");
+      }
+      if (!line) return say("535 5.7.8 Not accepted");
       if (verb === "RCPT") to.push(recipient);
       if (verb === "RSET") to = [];
       if (verb === "DATA") inMessage = true;
@@ -63,6 +73,8 @@ export async function startSmtpMock(): Promise<SmtpMock> {
     mails: [],
     connections: 0,
     refuse: false,
+    tokens: null,
+    likeGoogle: false,
     answers: {},
     onMail: () => undefined,
     close: () => new Promise((resolve) => server.close(() => resolve())),

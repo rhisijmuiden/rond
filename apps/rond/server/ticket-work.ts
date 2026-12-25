@@ -31,7 +31,7 @@ export class TicketWork {
       .run(report.title, report.body, report.categoryId, reporterId, now());
     const id = Number(lastInsertRowid);
     this.attachments.claim(report.attachmentIds, reporterId, id, null);
-    this.outbox.add(id, null, reporterId, ["new", this.candidates(report.categoryId)]);
+    this.outbox.add(id, null, reporterId, ["new", this.candidates(report.categoryId, [reporterId])]);
     return id;
   }
 
@@ -44,7 +44,7 @@ export class TicketWork {
     const byReporter = t.reporterId === byId;
     if (message.waiting) this.setStatus(t.id, "waiting");
     else if (byReporter && t.status === "waiting") this.setStatus(t.id, t.assigneeId === null ? "new" : "busy");
-    if (byReporter) this.outbox.add(t.id, id, byId, ["answer", this.onItOrCandidates(t)]);
+    if (byReporter) this.outbox.add(t.id, id, byId, ["answer", this.onItOrCandidates(t, byId)]);
     else this.outbox.add(t.id, id, byId, [message.waiting ? "question" : "reply", [t.reporterId]]);
   }
 
@@ -109,9 +109,9 @@ export class TicketWork {
     const event = this.addEvent(t.id, byId, { type: "closed" });
     // The time of the event, because closing it is also its last change.
     this.db.prepare("UPDATE tickets SET status = 'done', closed_at = (SELECT created_at FROM ticket_messages WHERE id = ?) WHERE id = ?").run(event, t.id);
-    // When the reporter closes it, whoever works on it has to know, or they go on for nothing.
-    if (t.reporterId === byId) this.outbox.add(t.id, reply ?? event, byId, ["closedByReporter", this.onIt(t)]);
-    else this.outbox.add(t.id, reply ?? event, byId, ["closed", [t.reporterId]]);
+    // Whoever works on it has to know as well, or they go on for nothing.
+    const onIt: Notice = [t.reporterId === byId ? "closedByReporter" : "closedByColleague", this.onIt(t)];
+    this.outbox.add(t.id, reply ?? event, byId, ["closed", [t.reporterId]], onIt);
   }
 
   reopen(t: TicketRow, byId: number, body: string) {
@@ -123,7 +123,7 @@ export class TicketWork {
     this.db.prepare("UPDATE tickets SET status = ?, assignee_id = ?, closed_at = NULL WHERE id = ?").run(assigneeId === null ? "new" : "busy", assigneeId, t.id);
     this.addEvent(t.id, byId, { type: "reopened" });
     const reply = this.addMessage(t.id, byId, "reply", body);
-    this.outbox.add(t.id, reply, byId, ["reopened", this.onItOrCandidates({ ...t, assigneeId })], ["reply", [t.reporterId]]);
+    this.outbox.add(t.id, reply, byId, ["reopened", this.onItOrCandidates({ ...t, assigneeId }, byId)], ["reply", [t.reporterId]]);
   }
 
   /** For good. Gives the ids of its screenshots: delete those files after the transaction. */
@@ -158,15 +158,15 @@ export class TicketWork {
     const working = staffIds(this.db);
     return [t.assigneeId, ...helperIds(this.db, t.id)].filter((id) => working.has(id));
   }
-  /** Who hears about a ticket in this category that nobody works on, and can take it. */
+  /** Who hears about a ticket in this category that nobody works on, and can take it. As if the people in `except` are not there. */
   private candidates(categoryId: number, except?: (number | null)[]) {
     return goesTo(this.db, except)(categoryId)
       .map((p) => p.id)
       .filter((id) => wantsMailAboutNew(this.db, id));
   }
-  private onItOrCandidates(t: TicketRow) {
+  private onItOrCandidates(t: TicketRow, byId: number) {
     const onIt = this.onIt(t);
-    return onIt.length > 0 ? onIt : this.candidates(t.categoryId);
+    return onIt.length > 0 ? onIt : this.candidates(t.categoryId, [byId]);
   }
 
   private mustBeOpenCategory(id: number) {

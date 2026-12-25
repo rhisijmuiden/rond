@@ -1,7 +1,7 @@
 import { HttpError, line, type Platform } from "@rond/platform";
 import type { FastifyInstance } from "fastify";
 import * as z from "zod";
-import { rowId } from "./input.js";
+import { rowIds } from "./input.js";
 import { goesTo, onlyPerson, staff, staffIds } from "./people.js";
 
 /** A name in both languages. */
@@ -26,8 +26,8 @@ export function registerCategories(server: FastifyInstance, { ctx: { db } }: Pla
   const all = () => db.prepare("SELECT id, name_en, name_nl, archived FROM categories ORDER BY position, id").all() as unknown as Category[];
   const nameOf = (c: Category): Name => ({ en: c.name_en, nl: c.name_nl });
 
-  server.get("/api/categories", async () => {
-    const people = goesTo(db);
+  server.get("/api/categories", async (req) => {
+    const people = goesTo(db, [req.user!.id]);
     const open = all().filter((c) => !c.archived);
     return { categories: open.map((c) => ({ id: c.id, name: nameOf(c), goesTo: people(c.id) })) };
   });
@@ -72,7 +72,7 @@ export function registerCategories(server: FastifyInstance, { ctx: { db } }: Pla
   server.get("/api/settings/categories", async () => overview());
 
   server.post("/api/settings/categories", async (req) => {
-    const b = z.object({ name: nameSchema, fixerIds: z.array(rowId) }).parse(req.body);
+    const b = z.object({ name: nameSchema, fixerIds: rowIds }).parse(req.body);
     return db.transaction(() => {
       const name = completeName(b.name);
       const { lastInsertRowid } = db
@@ -86,7 +86,7 @@ export function registerCategories(server: FastifyInstance, { ctx: { db } }: Pla
   server.put("/api/settings/categories/order", async (req) => {
     const known = all().map((c) => c.id);
     const everyIdOnce = (ids: number[]) => ids.length === known.length && known.every((id) => ids.includes(id));
-    const { ids } = z.object({ ids: z.array(rowId).refine(everyIdOnce, "every_id_once") }).parse(req.body);
+    const { ids } = z.object({ ids: rowIds.refine(everyIdOnce, "every_id_once") }).parse(req.body);
     return db.transaction(() => {
       ids.forEach((id, i) => db.prepare("UPDATE categories SET position = ? WHERE id = ?").run(i + 1, id));
       return overview();
@@ -97,11 +97,14 @@ export function registerCategories(server: FastifyInstance, { ctx: { db } }: Pla
     const id = Number(req.params.id);
     return db.transaction(() => {
       mustExist(id);
-      const b = z.object({ name: nameSchema, fixerIds: z.array(rowId), archived: z.boolean() }).parse(req.body);
-      const name = completeName(b.name, id);
+      const b = z.object({ name: nameSchema, fixerIds: rowIds, archived: z.boolean() }).partial().parse(req.body);
+      if (b.name) {
+        const name = completeName(b.name, id);
+        db.prepare("UPDATE categories SET name_en = ?, name_nl = ? WHERE id = ?").run(name.en, name.nl, id);
+      }
       if (b.archived) keepOneOpen(id);
-      db.prepare("UPDATE categories SET name_en = ?, name_nl = ?, archived = ? WHERE id = ?").run(name.en, name.nl, Number(b.archived), id);
-      setFixers(id, b.fixerIds);
+      if (b.archived !== undefined) db.prepare("UPDATE categories SET archived = ? WHERE id = ?").run(Number(b.archived), id);
+      if (b.fixerIds) setFixers(id, b.fixerIds);
       return overview();
     });
   });

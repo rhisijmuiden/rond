@@ -34,11 +34,11 @@ const counts = async (who: Somebody): Promise<Record<string, number>> => {
 };
 
 test("from report to done", async () => {
-  const made = await ok<object>(jan("POST", "/api/tickets", { categoryId: 1, title: " No  sound\n on microphone 2 ", body: "\r\nSince this morning.\r\nHelp!\u0007 ", attachmentIds: [await upload(jan)] }), 201);
+  const made = await ok<object>(jan("POST", "/api/tickets", { categoryId: 1, title: " No  sound\n on \u202e microphone 2 ", body: "\r\nSince this\u2066 morning\u2069.\r\nHelp!\u0007 \u{1f469}\u200d\u{1f4bb} ", attachmentIds: [await upload(jan)] }), 201);
   assert.deepEqual(made, { id: 1, goesTo: [fixer.person, helper.person] });
 
   let ticket = await read(jan, 1);
-  assert.deepEqual([ticket.title, ticket.body, ticket.attachments.length], ["No sound on microphone 2", "Since this morning.\nHelp!", 1]);
+  assert.deepEqual([ticket.title, ticket.body, ticket.attachments.length], ["No sound on microphone 2", "Since this morning.\nHelp! \u{1f469}\u200d\u{1f4bb}", 1]);
   assert.deepEqual([ticket.status, ticket.reporter, ticket.assignee, ticket.helpers, ticket.messages, ticket.unread, ticket.closedAt], ["new", jan.person, null, [], [], false, null]);
   assert.deepEqual(ticket.category, { id: 1, name: { en: "Studio and broadcast", nl: "Studio en uitzending" } });
   assert.deepEqual([ticket.createdAt, ticket.updatedAt], [ticket.createdAt, ticket.createdAt]);

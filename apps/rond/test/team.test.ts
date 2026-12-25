@@ -69,7 +69,19 @@ test("categories: add, change, order, archive, delete", async () => {
   list = (await ok<Settings>(save("PUT", `/${id}`, change))).categories;
   assert.deepEqual([list.at(-1)!.name, list.at(-1)!.fixerIds], [change.name, []]);
   await refused(save("PUT", `/${id}`, { ...change, name: { en: "Not sure" } }), 409, "category_name_taken");
-  assert.equal((await save("PUT", `/${id}`, { name: change.name })).status, 400, "what is not sent must not quietly change");
+
+  // While an administrator has the page open, somebody can join or leave a category. So each part can be sent alone.
+  await ok(fixer("PUT", "/api/team/me", { categoryIds: [id] }));
+  const only = async (part: object) => {
+    const { name, fixerIds, archived } = (await ok<Settings>(save("PUT", `/${id}`, part))).categories.at(-1)!;
+    return [name, fixerIds, archived];
+  };
+  assert.deepEqual(await only({ name: { nl: "Bus" } }), [{ en: "Bus", nl: "Bus" }, [fixer.id], false]);
+  assert.deepEqual(await only({ archived: true }), [{ en: "Bus", nl: "Bus" }, [fixer.id], true]);
+  assert.deepEqual(await only({ fixerIds: [] }), [{ en: "Bus", nl: "Bus" }, [], true]);
+  assert.deepEqual(await only({}), [{ en: "Bus", nl: "Bus" }, [], true]);
+  assert.deepEqual(await only(change), [change.name, [], false]);
+
   await refused(save("PUT", "/99", change), 404, "not_found");
   await refused(save("DELETE", "/99"), 404, "not_found");
 
@@ -86,6 +98,17 @@ test("categories: add, change, order, archive, delete", async () => {
   await refused(jan("POST", "/api/tickets", { categoryId: id, title: "Title", body: "x" }), 400, "category_unknown");
   assert.deepEqual((await ok(jan("GET", `/api/tickets/${ticket}`))).category, { id, name: change.name }, "the ticket keeps it");
   assert.equal((await ok<Settings>(save("DELETE", "/7"))).categories.length, 7);
+});
+
+test("a very long list is refused without looking at everything in it", async () => {
+  const fixer = somebody(t, "fixer", ["fixer"]);
+  const zeros = Array(100_000).fill(0);
+  for (const answer of [
+    await fixer("PUT", "/api/team/me", { categoryIds: zeros }),
+    await save("POST", "", { name: { en: "Travel" }, fixerIds: zeros }),
+    await save("PUT", "/1", { fixerIds: zeros }),
+    await save("PUT", "/order", { ids: zeros }),
+  ]) assert.deepEqual([answer.status, answer.body.error, answer.body.issues.length < 3], [400, "validation_failed", true]);
 });
 
 test("a category that a ticket passed through is part of its history", async () => {
@@ -165,7 +188,7 @@ for (const how of ["loses the last role", "is deleted", "lost the role while Ron
     assert.deepEqual([ticket.status, ticket.assignee, ticket.messages.at(-1)!.event, ticket.messages.at(-1)!.author], ["new", null, { type: "released", person }, null]);
     ticket = await read(helping);
     assert.deepEqual([ticket.helpers, ticket.messages.at(-1)!.event], [[], { type: "helpEnded", person }]);
-    const { categories: list } = await ok<Open>(again("GET", "/api/categories"));
+    const { categories: list } = await ok<Open>(somebody(t, "visitor")("GET", "/api/categories"));
     assert.deepEqual(list[0]!.goesTo.map((p) => p.name), ["helper", "later"]);
 
     // What was done stays as it was, until it opens again.

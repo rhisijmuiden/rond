@@ -8,6 +8,7 @@ import { Outbox } from "../server/mail/outbox.ts";
 import { renderMail } from "../server/mail/render.ts";
 import en from "../server/mail/texts/en.json";
 import nl from "../server/mail/texts/nl.json";
+import type { Person } from "../server/people.ts";
 import { MIGRATIONS } from "../server/schema.ts";
 import { ok, report, somebody, startRond, type Somebody, type TestPlatform } from "./helpers.ts";
 
@@ -58,7 +59,26 @@ test("new report: who gets this category, unless they turned it off", async () =
   assert.deepEqual(await mailsAfter(() => report(jan)), { fixer: "New report: Studio and broadcast" });
   await ok(helper("PUT", "/api/team/me", { mailNew: true, categoryIds: [1] }));
   assert.deepEqual(await mailsAfter(() => report(jan)), { helper: "Nieuwe melding: Studio en uitzending" });
-  assert.deepEqual(await mailsAfter(() => report(helper)), {}, "not about your own report");
+});
+
+test("the only one in a category reports something in it: somebody else hears about it, and the page says who", async () => {
+  type GoesTo = { goesTo: Person[] };
+  const beforehand = async (who: Somebody) => (await ok<{ categories: GoesTo[] }>(who("GET", "/api/categories"))).categories[0]!.goesTo;
+  let own!: GoesTo & { id: number };
+  const send = async () => (own = await ok(helper("POST", "/api/tickets", { categoryId: 1, title: "No sound", body: "Not my kind of thing" }), 201));
+
+  await ok(helper("PUT", "/api/team/me", { categoryIds: [1] }));
+  assert.deepEqual([await beforehand(jan), await beforehand(helper)], [[helper.person], [fixer.person]]);
+  assert.deepEqual(await mailsAfter(send), { fixer: "New report: Studio and broadcast" });
+  assert.deepEqual(own.goesTo, [fixer.person]);
+  assert.match(textFor(fixer), /\nYou get this mail because you can take this report\./, "other reports in this category do not come to them");
+  assert.deepEqual(await mailsAfter(() => act(helper, own.id, "messages", { body: "Anyone?" })), { fixer: "helper replied" });
+  await act(helper, own.id, "close");
+  assert.deepEqual(await mailsAfter(() => act(helper, own.id, "reopen", { body: "It is back" })), { fixer: "This report is open again" });
+
+  t.p.ctx.db.prepare("UPDATE users SET roles = '[]' WHERE id != ?").run(helper.id);
+  assert.deepEqual(await mailsAfter(send), {});
+  assert.deepEqual([await beforehand(helper), own.goesTo], [[helper.person], [helper.person]], "nobody else is there");
 });
 
 test("from taken to done", async () => {
@@ -74,7 +94,7 @@ test("from taken to done", async () => {
   assert.match(textFor(fixer), /^helper wrote a note\n\nOnly fixers can read it\.\n\n> Psst\n/, "no promise about the reporter, who can be a fixer as well");
   assert.deepEqual(await mailsAfter(() => act(helper, id, "helpers", { userId: lead.id, body: "And you?" })), { lead: "helper asks for your help", fixer: "helper wrote a note" });
   assert.deepEqual(await mailsAfter(() => ok(fixer("PATCH", `/api/tickets/${id}`, { status: "waiting", categoryId: 2 }))), {});
-  assert.deepEqual(await mailsAfter(() => act(helper, id, "close", { body: "Solved" })), { jan: "Je melding is rond" });
+  assert.deepEqual(await mailsAfter(() => act(helper, id, "close", { body: "Solved" })), { jan: "Je melding is rond", fixer: "helper closed this report", lead: "helper closed this report" });
   assert.deepEqual(await mailsAfter(() => act(jan, id, "messages", { body: "Thank you" })), { fixer: "jan replied", helper: "jan heeft gereageerd", lead: "jan replied" });
   assert.deepEqual(await mailsAfter(() => act(jan, id, "reopen", { body: "No, it is back" })), { fixer: "This report is open again", helper: "Deze melding is weer open", lead: "This report is open again" });
   assert.deepEqual(await mailsAfter(() => act(jan, id, "close")), { fixer: "jan closed this report", helper: "jan heeft deze melding afgerond", lead: "jan closed this report" });
@@ -113,6 +133,20 @@ test("no longer with you: when somebody else gives it away, takes it over or mak
   const own = await report(helper);
   await act(helper, own, "take");
   assert.deepEqual(await mailsAfter(() => ok(admin("PUT", `/api/users/${helper.id}`, { roles: [] }))), { fixer: "This report is free again" });
+});
+
+test("closed by a colleague: whoever works on it has nothing left to do", async () => {
+  const id = await report(jan);
+  await act(helper, id, "take");
+  await act(helper, id, "helpers", { userId: fixer.id });
+  assert.deepEqual(await mailsAfter(() => act(lead, id, "close", { body: "New cable" })), { jan: "Je melding is rond", helper: "lead heeft deze melding afgerond", fixer: "lead closed this report" });
+  assert.equal(textFor(helper), "lead heeft deze melding afgerond\n\nJe hoeft er niets meer aan te doen.\n\n> New cable\n\n--\nJe krijgt deze mail omdat je aan deze melding werkte.");
+
+  const own = await report(helper);
+  await act(helper, own, "take");
+  await act(helper, own, "helpers", { userId: fixer.id });
+  assert.deepEqual(await mailsAfter(() => act(lead, own, "close")), { helper: "Je melding is rond", fixer: "lead closed this report" }, "one mail for who reported it as well");
+  assert.equal(textFor(fixer), "lead closed this report\n\nThere is nothing left for you to do.\n\n--\nYou get this mail because you were working on this report.");
 });
 
 test("given back: others hear about it, also when nobody else is in that category", async () => {
@@ -187,6 +221,9 @@ test("moved while nobody works on it: the people of the new category hear about 
   assert.deepEqual(await mailsAfter(move(web, id, 1)), {}, "it is there already");
   assert.deepEqual(await mailsAfter(move(helper, id, 3)), { web: "helper heeft deze melding verplaatst naar Website en app" });
   assert.deepEqual(await mailsAfter(move(web, id, 2)), { fixer: "web moved this report to Workplace and account", helper: "web heeft deze melding verplaatst naar Werkplek en account" }, "nobody there: all fixers");
+  assert.deepEqual(await mailsAfter(move(web, id, 3)), {}, "so they have all heard about it");
+  await ok(lead("PUT", "/api/team/me", { categoryIds: [4] }));
+  assert.deepEqual(await mailsAfter(move(lead, id, 4)), {}, "who moves it to a category of their own wants to do it");
   await act(fixer, id, "helpers", { userId: lead.id });
   assert.deepEqual(await mailsAfter(move(fixer, id, 3)), {}, "somebody was asked for help, so it is not free");
 

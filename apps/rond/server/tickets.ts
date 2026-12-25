@@ -79,7 +79,7 @@ function registerChanges(server: FastifyInstance, db: Db, work: TicketWork, atta
     const report = z.object({ categoryId: rowId, title: line(3, 120), body: text, attachmentIds }).parse(req.body);
     const id = db.transaction(() => work.create(req.user!.id, report));
     reply.status(201);
-    return { id, goesTo: goesTo(db)(report.categoryId) };
+    return { id, goesTo: goesTo(db, [req.user!.id])(report.categoryId) };
   });
 
   server.post<IdParam>("/api/tickets/:id/messages", async (req) =>

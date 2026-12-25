@@ -1,10 +1,17 @@
 import { ApiError, get, post } from "./api.ts";
 
+/** Why the last restore failed. */
+export interface RestoreError {
+  error: string;
+  message?: string;
+}
 interface Progress {
   running: boolean;
-  /** Why the last restore failed. */
-  restoreError: { error: string; message?: string } | null;
+  restoreError: RestoreError | null;
 }
+
+/** The same error as when Rond had refused right away, so it reads the same. */
+export const asRefusal = (e: RestoreError) => new ApiError(0, e.error, e.message ?? e.error, e);
 
 /** A proxy answers with a page of its own when it is tired of waiting, and a lost connection has no answer at all. */
 const isFromRond = (e: unknown) => e instanceof ApiError && typeof (e.body as { error?: unknown } | null)?.error === "string";
@@ -27,7 +34,7 @@ export async function restoreBackup(targetId: number, backupId: string, askEvery
       continue; // away, or still behind that proxy
     }
     const { running, restoreError } = progress;
-    if (restoreError) throw new ApiError(0, restoreError.error, restoreError.message ?? restoreError.error, restoreError);
+    if (restoreError) throw asRefusal(restoreError);
     // Still signed in and nothing busy: Rond never got the question, or it stopped halfway.
     if (!running) throw new ApiError(0, "restore_stopped", "restore_stopped");
   }

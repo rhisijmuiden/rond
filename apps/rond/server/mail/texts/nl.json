@@ -77,6 +77,11 @@
     "text": "De melder heeft hem zelf afgerond. Je hoeft er niets meer aan te doen.",
     "why": "Je krijgt deze mail omdat je aan deze melding werkte."
   },
+  "closedByColleague": {
+    "heading": "{{actor}} heeft deze melding afgerond",
+    "text": "Je hoeft er niets meer aan te doen.",
+    "why": "Je krijgt deze mail omdat je aan deze melding werkte."
+  },
   "note": {
     "heading": "{{actor}} heeft een notitie geschreven",
     "text": "Alleen Rondmakers kunnen hem lezen.",

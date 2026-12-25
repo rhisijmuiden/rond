@@ -77,6 +77,11 @@
     "text": "The person who reported it closed it. There is nothing left for you to do.",
     "why": "You get this mail because you were working on this report."
   },
+  "closedByColleague": {
+    "heading": "{{actor}} closed this report",
+    "text": "There is nothing left for you to do.",
+    "why": "You get this mail because you were working on this report."
+  },
   "note": {
     "heading": "{{actor}} wrote a note",
     "text": "Only fixers can read it.",

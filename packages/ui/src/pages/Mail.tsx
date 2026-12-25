@@ -42,7 +42,8 @@ export function MailPage() {
   const call = (name: string, url: string, body: object, success: string) =>
     run(name, async () => {
       const r = await post<{ ok: boolean; error?: string }>(url, body);
-      return r.ok ? { tone: "ok", text: success } : { tone: "bad", text: t("mail.failed", { reason: r.error ?? "" }) };
+      // A code of our own, or else what the mail server said.
+      return r.ok ? { tone: "ok", text: success } : { tone: "bad", text: t([`errors.${r.error}`, "mail.failed"], { reason: r.error ?? "" }) };
     });
   const verify = () => call("verify", "/api/settings/mail/verify", { config: payload() }, t("mail.verifyOk"));
   const sendTest = () => call("test", "/api/settings/mail/test", { to: testTo.trim(), config: payload() }, t("mail.testSent", { address: testTo.trim() }));

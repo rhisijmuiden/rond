@@ -67,9 +67,9 @@ Nothing runs `ANALYZE`, so SQLite does not know how large a table is and picks a
 
 ## Backup
 
-The database is copied with `VACUUM INTO`, everything else is read where it is. The archive is packed and compressed as a stream, so memory does not grow with the data. While it runs, `/var/lib/rond` needs free space for one archive and one copy of the database. An incremental backup builds on the last backup of the same location; after a change to the settings of a location the next one is full.
+The database is copied with `VACUUM INTO`, everything else is read where it is. The archive is packed and compressed as a stream, so memory does not grow with the data. While it runs, `/var/lib/rond` needs free space for one archive and one copy of the database. An incremental backup builds on the last backup of the same location. After a change to the settings of a location the next one is full, and also after a restore: the database that came back can name a last backup that was cleared up long ago.
 
-A restore unpacks everything next to the data first. The data itself changes at the next start, before the database is opened: the database is copied; the folders of the app are the large part, so those are moved and need no room twice. When that start is cut off, the next one goes on with it.
+A restore unpacks everything next to the data first. The data itself changes at the next start, before the database is opened: the database is copied; the folders of the app are the large part, so those are moved and need no room twice. When that start is cut off, the next one goes on with it. When what was unpacked is no longer there, it leaves the data alone.
 
 A restore does not trust the location: it unpacks files and folders only, never links, and stops when the disk would get too full. But a backup is not signed, so whoever can write to the location can prepare one with other accounts in it. Use a location that only Rond and its administrators can write to.
 

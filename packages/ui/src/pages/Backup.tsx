@@ -7,7 +7,7 @@ import { WeeklyPicker } from "../components/WeeklyPicker";
 import { Alert, Button, Card, CardTitle, Chip, Field, IconButton, Input, LoadFailed, Loading, Mono, PageHeader, Pill, Select, Switch, cx, type Tone } from "../components/ui";
 import { useErrorText } from "../errors";
 import { formatDateTime } from "../i18n";
-import { restoreBackup } from "../restore";
+import { asRefusal, restoreBackup, type RestoreError } from "../restore";
 import { useSettingsForm, type Result } from "../settings";
 import { parseCron } from "../weekly";
 import { TargetDialog, targetWhere, type Target } from "./BackupTarget";
@@ -25,6 +25,7 @@ interface Run {
 interface Runs {
   running: boolean;
   runs: Run[];
+  restoreError: RestoreError | null;
 }
 interface Schedule {
   enabled: boolean;
@@ -117,7 +118,7 @@ function ScheduleCard({ targets }: { targets: Target[] }) {
   );
 }
 
-function RestoreCard({ targets }: { targets: Target[] }) {
+function RestoreCard({ targets, lastError, onFailed }: { targets: Target[]; /** Why the last restore failed. */ lastError: RestoreError | null; onFailed: () => void }) {
   const { t, i18n } = useTranslation();
   const errorText = useErrorText();
   const [picked, setPicked] = useState<number>();
@@ -127,6 +128,8 @@ function RestoreCard({ targets }: { targets: Target[] }) {
   const [busy, setBusy] = useState(false);
   const [restoring, setRestoring] = useState<string | null>(null);
   const targetId = picked ?? targets[0]?.id;
+  // Also for who opens the page later, or saw it fail and then asks for the list again.
+  const shown = message ?? (lastError && { tone: "bad" as const, text: errorText(asRefusal(lastError)) });
   const list = async () => {
     setBusy(true);
     setBackups(null);
@@ -148,6 +151,7 @@ function RestoreCard({ targets }: { targets: Target[] }) {
     } catch (e) {
       setMessage({ tone: "bad", text: errorText(e) });
       setRestoring(null);
+      onFailed();
     }
   };
   return (
@@ -171,7 +175,7 @@ function RestoreCard({ targets }: { targets: Target[] }) {
           {t("backup.list")}
         </Button>
       </div>
-      {message && <Alert tone={message.tone}>{message.text}</Alert>}
+      {shown && <Alert tone={shown.tone}>{shown.text}</Alert>}
       {backups?.length === 0 && <p className="text-muted">{t("backup.nothingThere")}</p>}
       {!!backups?.length && (
         <ul className="max-h-80 overflow-y-auto">
@@ -256,7 +260,7 @@ export function BackupPage() {
   const { t } = useTranslation();
   const errorText = useErrorText();
   const [targets, setTargets] = useState<Target[] | null>(null);
-  const [runs, setRuns] = useState<Runs>({ running: false, runs: [] });
+  const [runs, setRuns] = useState<Runs>({ running: false, runs: [], restoreError: null });
   const [failed, setFailed] = useState(false);
   const [editing, setEditing] = useState<Target | "new" | null>(null);
   const [removing, setRemoving] = useState<Target | null>(null);
@@ -345,7 +349,7 @@ export function BackupPage() {
                 </div>
               </Card>
             )}
-            <RestoreCard targets={targets} />
+            <RestoreCard targets={targets} lastError={runs.restoreError} onFailed={() => void loadRuns().catch(() => undefined)} />
           </div>
           <ScheduleCard targets={targets} />
           <div className="xl:col-span-2">

@@ -247,7 +247,10 @@ export class BackupEngine {
       // 4. Upload archive first, then metadata (metadata marks the backup as complete on the remote).
       const target = this.target(row);
       await target.upload(archivePath, archive);
-      await target.upload(metaPath, `${archive}.json`);
+      await target.upload(metaPath, `${archive}.json`).catch(async (err) => {
+        await target.remove(archive).catch(() => undefined); // nobody can restore it now, and retention would never find it
+        throw err;
+      });
 
       this.ctx.db
         .prepare("UPDATE backup_runs SET status = 'success', remote_name = ?, size_bytes = ?, file_count = ?, manifest = ?, finished_at = ? WHERE id = ?")
@@ -416,7 +419,8 @@ function cleanSnapshot(dir: string) {
     db = openDb(dir);
     // Everybody signs in again: a session in the backup may have been ended since, by signing out or with a new password.
     // The run that made this backup was still "running" in its own copy.
-    db.exec("DELETE FROM sessions; DELETE FROM backup_runs WHERE status = 'running'");
+    // And the next backup is a full one: retention can have removed what it would build on since then.
+    db.exec("DELETE FROM sessions; DELETE FROM backup_runs WHERE status = 'running'; UPDATE backup_runs SET manifest = NULL");
   } catch (err) {
     throw damaged((err as Error).message);
   } finally {
@@ -434,13 +438,19 @@ export const safeArchiveName = (name: unknown) => typeof name === "string" && /^
 export const safeRelPath = (p: unknown) =>
   typeof p === "string" && p.length > 0 && !p.startsWith("/") && !p.includes("\0") && p.split("/").every((seg) => seg !== "..");
 
+/**
+ * Copies a folder. The filter lets everything through, but it makes Node copy file by file. Without one Node takes a
+ * shortcut that says nothing about a full disk: a file then stops halfway, and nobody hears about it.
+ */
+const copyFolder = (from: string, to: string) => cpSync(from, to, { recursive: true, preserveTimestamps: true, filter: () => true });
+
 /** Moves a folder, or copies it when it goes to another disk. */
 function move(from: string, to: string) {
   try {
     renameSync(from, to);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "EXDEV") throw err;
-    cpSync(from, to, { recursive: true, preserveTimestamps: true });
+    copyFolder(from, to);
   }
 }
 
@@ -450,11 +460,16 @@ export function applyPendingRestore(dataDir: string, confDir: string, log: (msg:
   if (!existsSync(pendingFile)) return false;
   const pending = JSON.parse(readFileSync(pendingFile, "utf8")) as { tree: string; backupId: string; sources: BackupSources };
   const { tree } = pending;
+  if (!existsSync(dbFile(join(tree, "db")))) {
+    rmSync(pendingFile);
+    log(`Restore of backup ${pending.backupId} skipped: its files are gone. Nothing has changed`);
+    return false;
+  }
   // Database.
   for (const suffix of ["", "-wal", "-shm"]) rmSync(`${dbFile(dataDir)}${suffix}`, { force: true });
   cpSync(dbFile(join(tree, "db")), dbFile(dataDir));
   // Configuration (includes secret.key, required to decrypt stored credentials).
-  if (existsSync(join(tree, "conf"))) cpSync(join(tree, "conf"), confDir, { recursive: true, force: true, preserveTimestamps: true });
+  if (existsSync(join(tree, "conf"))) copyFolder(join(tree, "conf"), confDir);
   // App sources. Moved, because there may be no room for them twice. After a stop halfway the next start does the rest.
   for (const [label, path] of Object.entries(pending.sources ?? {})) {
     const src = join(tree, "files", label);

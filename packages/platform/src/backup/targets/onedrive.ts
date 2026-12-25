@@ -145,7 +145,12 @@ export class OneDriveTarget implements BackupTarget {
       refresh_token: refresh,
       scope: ONEDRIVE_SCOPES,
     });
-    if (!ok || !json.access_token) throw new Error(friendlyAuthError(json.error, (json as { error_description?: string }).error_description));
+    if (!ok || !json.access_token) {
+      tokenCache.delete(key);
+      // Somebody has connected again: the stored one is newer than the one in memory.
+      if (refresh !== this.cfg.refreshToken) return this.refreshAccess(key);
+      throw new Error(friendlyAuthError(json.error, (json as { error_description?: string }).error_description));
+    }
     const next = json.refresh_token ?? refresh;
     tokenCache.set(key, { access: json.access_token, expires: Date.now() + json.expires_in * 1000, refresh: next });
     if (next !== this.cfg.refreshToken) {

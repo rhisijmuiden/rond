@@ -141,6 +141,8 @@ export function registerAuth(app: FastifyInstance, ctx: PlatformContext, sso = n
       .object({ displayName: line(0, 120).nullable().optional(), email: z.email().nullable().optional(), language: z.enum(["en", "nl"]).optional() })
       .parse(req.body);
     const u = req.user!;
+    // Microsoft says who somebody is. Otherwise anyone could take the name of a colleague, or of all fixers together.
+    if (u.authProvider !== "local" && (body.displayName !== undefined || body.email !== undefined)) throw new HttpError(400, "sso_account");
     ctx.db
       .prepare("UPDATE users SET display_name = ?, email = ?, language = ? WHERE id = ?")
       // null clears a field, a missing field stays as it is.

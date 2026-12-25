@@ -186,8 +186,7 @@ export class SsoService {
    * Checks tenant, client ID and secret without a user: OIDC discovery plus a
    * client-credentials token request (Entra rejects a wrong secret there).
    */
-  async test(input?: unknown) {
-    const cfg = input ? this.merge(input) : this.getConfig();
+  async test(cfg: SsoConfig) {
     if (!cfg.tenantId || !cfg.clientId || !cfg.clientSecret) throw new HttpError(400, "sso_incomplete"); // works before the rest is filled in
     const config = await this.client(cfg, true);
     await oidc.clientCredentialsGrant(config, { scope: "https://graph.microsoft.com/.default" });
@@ -346,8 +345,10 @@ export function registerSso(app: FastifyInstance, ctx: PlatformContext, sso: Sso
     return { ...sso.getPublicConfig(), redirectUri: sso.redirectUri(req), callbackPath: SSO_CALLBACK_PATH };
   });
   app.post("/api/settings/sso/test", async (req) => {
+    const { config } = (req.body ?? {}) as { config?: unknown };
+    const cfg = config ? sso.merge(config) : sso.getConfig();
     try {
-      return { ok: true, ...(await sso.test((req.body as { config?: unknown })?.config)) };
+      return { ok: true, ...(await sso.test(cfg)) };
     } catch (err) {
       const e = err as { error?: string; error_description?: string; message?: string };
       return { ok: false, error: e.error_description?.split("\r\n")[0] ?? e.error ?? e.message ?? String(err) };
