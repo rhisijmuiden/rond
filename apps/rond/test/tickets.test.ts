@@ -264,8 +264,12 @@ test("lists: urgent first, then the oldest; mine with the last 20 that are done"
 
   const insert = t.p.ctx.db.prepare("INSERT INTO tickets (title, body, category_id, status, reporter_id, created_at, closed_at) VALUES (?, 'x', 1, 'done', ?, ?, ?)");
   for (let i = 0; i < 25; i++) insert.run(`Old ${i}`, jan.id, "2026-01-01T00:00:00.000Z", `2026-01-02T00:00:${10 + i}.000Z`);
-  const mine = await list(jan, "/api/tickets/mine");
-  assert.deepEqual([mine.length, mine[1]!.id, mine[2]!.title, mine.at(-1)!.title], [21, c, "Old 24", "Old 6"]);
+  const mineOf = (who: Somebody, query = "") => ok<{ tickets: TicketSummary[]; older: number }>(who("GET", `/api/tickets/mine${query}`));
+  const { tickets: mine, older } = await mineOf(jan);
+  assert.deepEqual([mine.length, mine[1]!.id, mine[2]!.title, mine.at(-1)!.title, older], [21, c, "Old 24", "Old 6", 6]);
+  const all = await mineOf(jan, "?all=1");
+  assert.deepEqual([all.tickets.slice(0, 21), all.tickets.slice(21).map((x) => x.title), all.older], [mine, ["Old 5", "Old 4", "Old 3", "Old 2", "Old 1", "Old 0"], 0]);
+  assert.deepEqual([await mineOf(fixer), await mineOf(fixer, "?all=1")], [{ tickets: await list(fixer, "/api/tickets/mine"), older: 0 }, await mineOf(fixer)], "without older ones it is the same");
   t.p.ctx.db.prepare("INSERT INTO ticket_messages (ticket_id, author_id, kind, internal, body, created_at) SELECT id, ?, 'reply', 0, 'x', closed_at FROM tickets WHERE title LIKE 'Old %'").run(fixer.id);
   assert.deepEqual(await counts(jan), { mineUnread: 20 }, "what is no longer in the list does not count");
 });
@@ -275,7 +279,7 @@ test("what every open browser keeps asking for does not walk through everything 
   const prepare = db.prepare.bind(db);
   const asked = new Set<string>();
   db.prepare = (sql) => prepare((asked.add(sql), sql));
-  for (const url of ["/api/tickets/counts", "/api/tickets", "/api/tickets/mine", "/api/categories", "/api/team"]) await ok(fixer("GET", url));
+  for (const url of ["/api/tickets/counts", "/api/tickets", "/api/tickets/mine", "/api/tickets/mine?all=1", "/api/categories", "/api/team"]) await ok(fixer("GET", url));
   const steps = [...asked].flatMap((sql) => (prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as { detail: string }[]).map((step) => step.detail));
   const walks = steps.filter((step) => /^SCAN (t|m|h|s|tickets|ticket_\w+)\b/.test(step));
   assert.ok(walks.length > 0);

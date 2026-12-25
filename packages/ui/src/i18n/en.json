@@ -112,6 +112,7 @@
     "ssoOff": "Microsoft sign-in is still off. Turn it on first under",
     "roles": "What can this person do?",
     "rolesHint": "Nothing ticked? Then they are a customer: report and follow along.",
+    "emailHint": "Without an e-mail address this account gets no mail, and nobody can give it a ticket.",
     "keepPassword": "Leave empty to keep the password. At least 10 characters.",
     "useLocal": "No Microsoft account? Create a local account",
     "useMicrosoft": "Use a Microsoft account after all"

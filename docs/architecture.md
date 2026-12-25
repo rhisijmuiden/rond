@@ -41,7 +41,7 @@ All in `apps/rond/server`. The routes, the rules and the steps are apart, so som
 | `ticket-view.ts` | What somebody gets to see. Internal messages are left out here, also from times and counts |
 | `tickets.ts` | The routes: read the input, ask the rules, do the step |
 
-Every open browser asks for `/api/tickets/counts` twice a minute, and for the lists on the screen. So those queries only touch open tickets, however many are closed: the indexes in `schema.ts` are made for them, and a test looks at the query plans.
+Every open browser asks for `/api/tickets/counts` twice a minute, and for the lists on the screen. So those queries never go through everything that was ever closed: the indexes in `schema.ts` are made for them, and a test looks at the query plans.
 
 ### Screenshots
 

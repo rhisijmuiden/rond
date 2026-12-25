@@ -282,6 +282,13 @@ test("no address or mail turned off: nothing waits", async () => {
   const [none, account] = [somebody(t, "none", ["fixer"], { email: null }), somebody(t, "sam@example.com", ["fixer"], { email: null })];
   for (const who of [none, account]) await ok(who("PUT", "/api/team/me", { categoryIds: [3] }));
   assert.deepEqual(await mailsAfter(() => report(jan, { categoryId: 3 })), { sam: "New report: Website and app" }, "the user name of a Microsoft account is an address");
+
+  // Only somebody without an address in the category: then others hear about it, and they are who the reporter reads about.
+  await ok(account("PUT", "/api/team/me", { categoryIds: [] }));
+  let goesTo: Person[] = [];
+  const mails = await mailsAfter(async () => ({ goesTo } = await ok(jan("POST", "/api/tickets", { categoryId: 3, title: "No sound", body: "x" }), 201)));
+  assert.deepEqual([goesTo, Object.keys(mails).sort()], [[fixer.person, helper.person, account.person], ["fixer", "helper", "sam"]]);
+
   t.p.mail.saveConfig({ enabled: false });
   const id = await report(jan);
   await act(fixer, id, "take");

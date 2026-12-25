@@ -12,10 +12,10 @@ interface Open {
 }
 interface Settings {
   categories: { id: number; name: Name; fixerIds: number[]; archived: boolean; tickets: number }[];
-  staff: Person[];
+  staff: (Person & { reachable: boolean })[];
 }
 interface Team {
-  people: { id: number; name: string; roles: Role[]; categoryIds: number[]; assigned: number; helping: number }[];
+  people: { id: number; name: string; roles: Role[]; reachable: boolean; categoryIds: number[]; assigned: number; helping: number }[];
   me: { mailNew: boolean };
 }
 
@@ -31,7 +31,7 @@ test.afterEach(() => t.stop());
 const categories = async () => (await ok<Open>(jan("GET", "/api/categories"))).categories;
 const settings = () => ok<Settings>(admin("GET", "/api/settings/categories"));
 const save = (method: string, path: string, body?: unknown) => admin(method, `/api/settings/categories${path}`, body);
-/** The first administrator is made by the platform. */
+/** The first administrator is made by the platform, without a mail address. */
 const FIRST = { id: 1, name: "admin" };
 
 test("a new installation has seven categories in two languages", async () => {
@@ -41,9 +41,9 @@ test("a new installation has seven categories in two languages", async () => {
 
 test("who gets a report: the people of the category, or all fixers, or the administrators", async () => {
   const goesTo = async () => (await categories())[0]!.goesTo.map((p) => p.name);
-  assert.deepEqual(await goesTo(), ["admin", "boss"]);
+  assert.deepEqual(await goesTo(), ["boss"]);
   const lead = somebody(t, "lead", ["lead"]);
-  assert.deepEqual(await goesTo(), ["admin", "boss"], "a project lead does not get everything");
+  assert.deepEqual(await goesTo(), ["boss"], "a project lead does not get everything");
   const [zoe, fixer] = [somebody(t, "Zoe", ["fixer"]), somebody(t, "fixer", ["fixer", "lead"])];
   assert.deepEqual(await goesTo(), ["fixer", "Zoe"], "by name");
   await ok(lead("PUT", "/api/team/me", { categoryIds: [1] }));
@@ -52,12 +52,32 @@ test("who gets a report: the people of the category, or all fixers, or the admin
   assert.deepEqual((await ok<{ goesTo: Person[] }>(jan("POST", "/api/tickets", { categoryId: 1, title: "Title", body: "x" }), 201)).goesTo, [lead.person]);
 });
 
+test("a report passes over accounts without a mail address, as long as there is anybody else", async () => {
+  const change = (sql: string) => t.p.ctx.db.prepare(`UPDATE users SET ${sql}`).run();
+  const goesTo = async (who: Somebody) => (await ok<Open>(who("GET", "/api/categories"))).categories[0]!.goesTo.map((p) => p.name);
+  const [silent, zoe, lead] = [somebody(t, "silent", ["fixer"], { email: null }), somebody(t, "zoe"), somebody(t, "lead", ["lead"])];
+  await ok(silent("PUT", "/api/team/me", { categoryIds: [1] }));
+  assert.deepEqual([await goesTo(jan), await goesTo(admin)], [["boss"], ["boss"]], "also when that is only who reports it");
+  change("roles = '[\"fixer\"]' WHERE username = 'zoe'");
+  await ok(zoe("PUT", "/api/team/me", { categoryIds: [1] }));
+  assert.deepEqual([await goesTo(jan), await goesTo(zoe)], [["zoe"], ["boss"]]);
+
+  change("email = NULL WHERE username != 'lead'");
+  assert.deepEqual([await goesTo(jan), await goesTo(lead)], [["lead"], ["lead"]], "the only one who can be told");
+  somebody(t, "mia", ["lead"]);
+  assert.deepEqual(await goesTo(lead), ["mia"]);
+  change("email = NULL");
+  assert.deepEqual([await goesTo(jan), await goesTo(silent)], [["silent", "zoe"], ["zoe"]], "nobody can be told: the same as when everybody can");
+  change("roles = '[]' WHERE username != 'admin'");
+  assert.deepEqual(await goesTo(jan), ["admin"], "a new installation");
+});
+
 test("categories: add, change, order, archive, delete", async () => {
   const fixer = somebody(t, "fixer", ["fixer"]);
   let { categories: list, staff } = await ok<Settings>(save("POST", "", { name: { nl: "  Bus en  vervoer " }, fixerIds: [fixer.id, fixer.id] }));
   const id = list.at(-1)!.id;
   assert.deepEqual(list.at(-1), { id, name: { en: "Bus en vervoer", nl: "Bus en vervoer" }, fixerIds: [fixer.id], archived: false, tickets: 0 });
-  assert.deepEqual(staff, [FIRST, admin.person, fixer.person]);
+  assert.deepEqual(staff, [{ ...FIRST, reachable: false }, { ...admin.person, reachable: true }, { ...fixer.person, reachable: true }]);
 
   await refused(save("POST", "", { name: { en: " " }, fixerIds: [] }), 400, "category_name_required");
   await refused(save("POST", "", { name: { en: "STUDIO and broadcast" }, fixerIds: [] }), 409, "category_name_taken");
@@ -138,15 +158,14 @@ test("team: what everybody is good at and has to do", async () => {
   let team = await ok<Team>(fixer("PUT", "/api/team/me", { categoryIds: [4, 1, 4] }));
   assert.deepEqual(team, {
     people: [
-      { ...FIRST, roles: ["admin"], categoryIds: [], assigned: 0, helping: 0 },
-      { ...admin.person, roles: ["admin"], categoryIds: [], assigned: 0, helping: 0 },
-      { ...fixer.person, roles: ["fixer"], categoryIds: [1, 4], assigned: 2, helping: 0 },
-      { ...helper.person, roles: ["fixer", "lead"], categoryIds: [], assigned: 0, helping: 1 },
+      { ...admin.person, roles: ["admin"], reachable: true, categoryIds: [], assigned: 0, helping: 0 },
+      { ...fixer.person, roles: ["fixer"], reachable: true, categoryIds: [1, 4], assigned: 2, helping: 0 },
+      { ...helper.person, roles: ["fixer", "lead"], reachable: true, categoryIds: [], assigned: 0, helping: 1 },
     ],
     me: { mailNew: true },
   });
   team = await ok<Team>(fixer("PUT", "/api/team/me", { mailNew: false }));
-  assert.deepEqual([team.me.mailNew, team.people[2]!.categoryIds], [false, [1, 4]], "what is not sent stays");
+  assert.deepEqual([team.me.mailNew, team.people[1]!.categoryIds], [false, [1, 4]], "what is not sent stays");
   assert.equal((await ok<Team>(helper("GET", "/api/team"))).me.mailNew, true);
   assert.equal((await ok<Team>(fixer("PUT", "/api/team/me", { mailNew: true }))).me.mailNew, true);
 
@@ -156,8 +175,35 @@ test("team: what everybody is good at and has to do", async () => {
   await archived(true);
   await refused(fixer("PUT", "/api/team/me", { categoryIds: [1] }), 400, "category_unknown");
   team = await ok<Team>(fixer("PUT", "/api/team/me", { categoryIds: [5] }));
-  assert.deepEqual(team.people[2]!.categoryIds, [5]);
+  assert.deepEqual(team.people[1]!.categoryIds, [5]);
   assert.deepEqual((await settings()).categories[0]!.fixerIds, [fixer.id]);
+});
+
+test("without a mail address: not on the team page, until there is something to do", async () => {
+  const [silent, fixer] = [somebody(t, "silent", ["fixer"], { email: null }), somebody(t, "fixer", ["fixer"])];
+  const id = await report(jan);
+  const team = async (who: Somebody) => (await ok<Team>(who("GET", "/api/team"))).people.map((p) => [p.name, p.reachable]);
+  const [others, all] = [[["boss", true], ["fixer", true]], [["boss", true], ["fixer", true], ["silent", false]]];
+  assert.deepEqual([await team(fixer), await team(silent)], [others, all], "for yourself you are always there");
+
+  // They keep their role, so whatever they do and whatever somebody sends still works.
+  await ok(silent("PUT", "/api/team/me", { categoryIds: [1] }));
+  assert.deepEqual(await team(fixer), all);
+  assert.deepEqual((await ok<Settings>(save("PUT", "/1", { fixerIds: [] }))).staff.at(-1), { ...silent.person, reachable: false });
+  assert.deepEqual(await team(fixer), others);
+  await ok(fixer("POST", `/api/tickets/${id}/helpers`, { userId: silent.id }));
+  assert.deepEqual(await team(fixer), all);
+  await ok(silent("POST", `/api/tickets/${id}/take`));
+  assert.deepEqual(await team(fixer), all);
+
+  await ok(admin("PUT", `/api/tickets/${id}/assignee`, { userId: FIRST.id }));
+  await ok(save("PUT", "/2", { fixerIds: [FIRST.id] }));
+  await ok(admin("PUT", `/api/users/${silent.id}`, { roles: [] }));
+  const first = async () => (await ok<Team>(fixer("GET", "/api/team"))).people[0];
+  const row = { ...FIRST, roles: ["admin"], reachable: false, categoryIds: [2], assigned: 1, helping: 0 };
+  assert.deepEqual(await first(), row, "their work does not become free when somebody else loses a role");
+  await ok(admin("PUT", `/api/users/${FIRST.id}`, { roles: ["admin"], email: "admin@example.com" }));
+  assert.deepEqual(await first(), { ...row, reachable: true });
 });
 
 for (const how of ["loses the last role", "is deleted", "lost the role while Rond was not running"]) {

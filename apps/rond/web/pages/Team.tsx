@@ -57,14 +57,22 @@ function MyCard({ me, mailNew, categories }: { me: Colleague; mailNew: boolean; 
     }
     setShown({});
   };
+  const noAddress = (
+    <>
+      {t("team.noAddress")}{" "}
+      <Link to="/account" className="font-semibold text-link underline underline-offset-3">
+        {t("account.title")}
+      </Link>
+    </>
+  );
   return (
     <Card className="mb-5 grid gap-x-10 gap-y-6 p-5 md:p-[22px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.9fr)]">
       <Head person={me} />
       <div className="space-y-6">
         <fieldset>
           <legend className="font-semibold">{t("team.skills")}</legend>
-          <p className="mt-0.5 mb-2.5 text-[13px] text-muted">{t("team.skillsHint")}</p>
-          <div className="flex flex-wrap gap-2">
+          {me.reachable && <p className="mt-0.5 text-small text-muted">{t("team.skillsHint")}</p>}
+          <div className="mt-2.5 flex flex-wrap gap-2">
             {categories.map((c) => (
               <Pill key={c.id} on={mine.includes(c.id)} onClick={() => void save({ categoryIds: mine.includes(c.id) ? mine.filter((id) => id !== c.id) : [...mine, c.id] })}>
                 {nameOf(c.name)}
@@ -72,7 +80,7 @@ function MyCard({ me, mailNew, categories }: { me: Colleague; mailNew: boolean; 
             ))}
           </div>
         </fieldset>
-        <Switch checked={shown.mailNew ?? mailNew} onChange={(on) => void save({ mailNew: on })} label={t("team.mail")} description={t("team.mailHint")} />
+        <Switch checked={me.reachable && (shown.mailNew ?? mailNew)} disabled={!me.reachable} onChange={(on) => void save({ mailNew: on })} label={t("team.mail")} description={me.reachable ? t("team.mailHint") : noAddress} />
         {problem && <Alert tone="bad">{problem}</Alert>}
       </div>
     </Card>
@@ -97,6 +105,7 @@ function PersonCard({ person, categories }: { person: Colleague; categories: Cat
       ) : (
         <p className="text-[13px] text-muted">{t("team.noSkills")}</p>
       )}
+      {!person.reachable && <p className="text-small text-muted">{t("people.emailHint")}</p>}
     </Card>
   );
 }

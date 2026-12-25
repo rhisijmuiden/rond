@@ -10,7 +10,7 @@ const URL = "/api/settings/categories";
 interface DialogProps {
   /** null: a new one. */
   category: CategorySettings | null;
-  staff: Person[];
+  staff: CategoriesAdmin["staff"];
   onClose: () => void;
   onSave: (value: Pick<CategorySettings, "name" | "fixerIds">) => Promise<void>;
   onDelete: () => void;
@@ -24,6 +24,8 @@ function CategoryDialog({ category, staff, onClose, onSave, onDelete }: DialogPr
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const languages = currentLanguage() === "nl" ? (["nl", "en"] as const) : (["en", "nl"] as const);
+  // Without a mail address nobody could tell them about a report. Who is in it or ticked stays here, so that can be changed.
+  const people = staff.filter((p) => p.reachable || fixerIds.includes(p.id) || category?.fixerIds.includes(p.id));
   const save = async () => {
     setBusy(true);
     setProblem(null);
@@ -68,10 +70,10 @@ function CategoryDialog({ category, staff, onClose, onSave, onDelete }: DialogPr
         </div>
         <fieldset>
           <legend className="font-semibold">{t("categories.who")}</legend>
-          <p className="mt-0.5 mb-2.5 text-[13px] text-muted">{t("categories.whoHint")}</p>
+          <p className="mt-0.5 mb-2.5 text-small text-muted">{t(people.length > 0 ? "categories.whoHint" : "team.alone")}</p>
           <div className="grid gap-2 md:grid-cols-2">
-            {staff.map((p) => (
-              <Tick key={p.id} checked={fixerIds.includes(p.id)} onChange={(on) => setFixerIds(on ? [...fixerIds, p.id] : fixerIds.filter((id) => id !== p.id))} label={p.name} />
+            {people.map((p) => (
+              <Tick key={p.id} checked={fixerIds.includes(p.id)} onChange={(on) => setFixerIds(on ? [...fixerIds, p.id] : fixerIds.filter((id) => id !== p.id))} label={p.name} description={!p.reachable && t("people.emailHint")} />
             ))}
           </div>
         </fieldset>

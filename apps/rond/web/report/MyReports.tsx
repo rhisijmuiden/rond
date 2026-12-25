@@ -1,13 +1,15 @@
 import { Button, Card, LoadFailed, Loading, Mono, Ring, cx, useLive } from "@rond/ui";
 import { ChevronRight } from "lucide-react";
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import type { TicketList, TicketSummary } from "../contract";
+import { joinPages } from "../tickets/list";
 import { firstName } from "../tickets/names";
 import { News, StatusRing } from "../tickets/parts";
 
-const useMine = () => useLive<TicketList>("/api/tickets/mine");
+type Mine = TicketList & { /** How many closed ones are not in it. */ older: number };
+const MINE = "/api/tickets/mine";
+const useMine = () => useLive<Mine>(MINE);
 /** More than this only on request, except when there is news: the form next to it matters more. */
 const FEW = 6;
 
@@ -35,8 +37,15 @@ function Report({ ticket }: { ticket: TicketSummary }) {
 export function MyReports() {
   const { t } = useTranslation();
   const { data, error, refresh } = useMine();
-  const [all, setAll] = useState(false);
-  const shown = data?.tickets.filter((ticket, i) => all || i < FEW || ticket.unread) ?? [];
+  // In the address, so whoever looks at an old report and goes back finds the list as it was.
+  const [params, setParams] = useSearchParams();
+  const all = params.get("mine") === "all";
+  // The older ones only for who wants them: every open browser keeps asking for the short list.
+  const everything = useLive<Mine>(all && data?.older ? `${MINE}?all=1` : null);
+  // Until the answer is there, that can be the list of last time. So the short one, which is fresh, goes first.
+  const tickets = joinPages(data?.tickets ?? [], everything.data?.tickets ?? []);
+  const total = data ? data.tickets.length + data.older : 0;
+  const shown = tickets.filter((ticket, i) => all || i < FEW || ticket.unread);
   return (
     <Card className="p-5 md:p-[22px]">
       <h2 className="pb-2 text-lg leading-snug tracking-tight">{t("mine.title")}</h2>
@@ -58,11 +67,14 @@ export function MyReports() {
               <Report key={ticket.id} ticket={ticket} />
             ))}
           </ul>
-          {shown.length < data.tickets.length && (
-            <Button variant="ghost" size="sm" className="-ml-3.5" onClick={() => setAll(true)}>
-              {t("mine.all", { total: data.tickets.length })}
-            </Button>
-          )}
+          {shown.length < total &&
+            (everything.error ? (
+              <LoadFailed onRetry={() => void everything.refresh()} />
+            ) : (
+              <Button variant="ghost" size="sm" className="-ml-3.5" loading={all} onClick={() => setParams({ mine: "all" }, { replace: true })}>
+                {t("mine.all", { total })}
+              </Button>
+            ))}
         </>
       )}
     </Card>

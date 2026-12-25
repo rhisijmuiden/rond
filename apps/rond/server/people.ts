@@ -7,14 +7,22 @@ export interface Person {
 }
 export interface Colleague extends Person {
   roles: Role[];
+  /** There is an address to mail to, so somebody who gets a ticket also hears about it. */
+  reachable: boolean;
 }
 
 const NAME = "COALESCE(NULLIF(TRIM(display_name), ''), username)";
 
 /** Everyone with a role, by name. */
 export function staff(db: Db): Colleague[] {
-  const rows = db.prepare(`SELECT id, ${NAME} AS name, roles FROM users WHERE roles != '[]' ORDER BY name COLLATE NOCASE, id`).all() as { id: number; name: string; roles: string }[];
-  return rows.map(({ id, name, roles }) => ({ id, name, roles: parseRoles(roles) })).filter((p) => p.roles.length > 0);
+  const rows = db.prepare(`SELECT id, ${NAME} AS name, roles, email, username FROM users WHERE roles != '[]' ORDER BY name COLLATE NOCASE, id`).all() as {
+    id: number;
+    name: string;
+    roles: string;
+    email: string | null;
+    username: string;
+  }[];
+  return rows.map((r) => ({ id: r.id, name: r.name, roles: parseRoles(r.roles), reachable: mailAddress(r) !== null })).filter((p) => p.roles.length > 0);
 }
 
 export const staffIds = (db: Db) => new Set<number | null>(staff(db).map((p) => p.id));
@@ -30,15 +38,19 @@ export function peopleById(db: Db, wanted: (number | null | undefined)[]): (id: 
 
 /**
  * Who gets the reports of a category: the people in it; nobody there: all fixers; no fixers at all: the administrators.
- * It is chosen as if the people in `except` are not there, unless there is nobody else.
+ * It is chosen as if the people in `except` are not there, unless there is nobody else. Whoever has no mail address would
+ * not hear about it, so they only count when nobody has one: anybody else with a role comes first, also a project lead.
  */
 export function goesTo(db: Db, except: (number | null)[] = []): (categoryId: number) => Person[] {
   const everyone = staff(db);
-  const others = everyone.filter((p) => !except.includes(p.id));
   const members = db.prepare("SELECT category_id, user_id FROM category_fixers").all() as { category_id: number; user_id: number }[];
   return (categoryId) => {
     const inCategory = new Set(members.filter((m) => m.category_id === categoryId).map((m) => m.user_id));
-    const choices = [others, everyone].flatMap((people) => [people.filter((p) => inCategory.has(p.id)), people.filter((p) => p.roles.includes("fixer")), people.filter((p) => p.roles.includes("admin"))]);
+    const inOrder = (people: Colleague[]) => [people.filter((p) => inCategory.has(p.id)), people.filter((p) => p.roles.includes("fixer")), people.filter((p) => p.roles.includes("admin"))];
+    const choices = [everyone.filter((p) => p.reachable), everyone].flatMap((people) => {
+      const others = people.filter((p) => !except.includes(p.id));
+      return [...inOrder(others), ...inOrder(people), others, people];
+    });
     return (choices.find((list) => list.length > 0) ?? []).map(onlyPerson);
   };
 }

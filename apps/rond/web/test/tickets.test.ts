@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Message, Person, Ticket, TicketSummary } from "../contract";
+import type { Message, Person, Status, Ticket, TicketSummary } from "../contract";
 import { sentenceOf } from "../tickets/events";
 import { splitLinks } from "../tickets/links";
 import { arrivals, joinPages, matching } from "../tickets/list";
@@ -59,6 +59,10 @@ test("the done list: the first page stays up to date, the older ones follow it",
   assert.deepEqual(ids(joinPages([done(7, 25), ...first], [done(9, 24), done(8, 23), done(7, 22), done(6, 21)])), [7, 9, 8, 6]);
   assert.deepEqual(ids(joinPages([done(8, 23)], [done(9, 24), done(8, 23), done(6, 21)])), [8, 6], "9 was opened again");
   assert.deepEqual(ids(joinPages([], [done(6, 21)])), [], "nothing left on the first page, so nothing after it either");
+  // My reports start with the open ones. The older ones come from before 11 was sent, 10 was taken and 9 was closed.
+  const open = (id: number, status: Status) => ticket(id, { status, closedAt: null });
+  const now = [open(11, "new"), open(10, "busy"), done(9, 24), done(8, 23)];
+  assert.deepEqual(joinPages(now, [open(10, "new"), open(9, "busy"), done(8, 23), done(7, 22)]), [...now, done(7, 22)]);
 });
 
 test("what an event says depends on who did it", () => {

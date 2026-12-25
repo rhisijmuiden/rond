@@ -128,14 +128,17 @@ function summaries(db: Db, me: SessionUser, rest: string, params: Record<string,
   }));
 }
 
-/** Open ones first, the last changed on top, then the last closed on top. */
-export const myTickets = (db: Db, me: SessionUser) =>
-  summaries(db, me, `WHERE ${MINE} ORDER BY t.closed_at IS NOT NULL, COALESCE(t.closed_at, updated_at) DESC, t.id DESC`);
+/** Open ones first, the last changed on top, then the last closed on top. `older`: how many closed ones are not in it. */
+export function myTickets(db: Db, me: SessionUser, all: boolean) {
+  const tickets = summaries(db, me, `WHERE ${all ? "t.reporter_id = :me" : MINE} ORDER BY t.closed_at IS NOT NULL, COALESCE(t.closed_at, updated_at) DESC, t.id DESC`);
+  const { n } = db.prepare("SELECT COUNT(*) AS n FROM tickets WHERE reporter_id = ?").get(me.id) as { n: number };
+  return { tickets, older: n - tickets.length };
+}
 
 export const openTickets = (db: Db, me: SessionUser) => summaries(db, me, "WHERE t.closed_at IS NULL ORDER BY t.urgent DESC, t.id");
 
 export interface TicketCounts {
-  /** In `myTickets`. */
+  /** In `myTickets`, without the older ones. */
   mineUnread: number;
   /** In `openTickets`, for staff only. `assigned`: yours, or you were asked for help. */
   open?: number;

@@ -2,13 +2,14 @@
   "apps": ["rond"],
   "changes": [
     { "kind": "added", "en": "Report something in under a minute: pick a category, ask your question, done. On a phone too, with a photo.", "nl": "Meld iets binnen een minuut: kies een categorie, stel je vraag, klaar. Ook op je telefoon, met een foto erbij." },
-    { "kind": "added", "en": "My reports: a ring for each report that closes as it gets done, and a mark when there is news.", "nl": "Mijn meldingen: bij elke melding een ring die steeds verder dichtgaat, en een teken als er nieuws is." },
+    { "kind": "added", "en": "My reports: everything you ever reported, with a ring for each report that closes as it gets done, and a mark when there is news.", "nl": "Mijn meldingen: alles wat je ooit hebt gemeld, met bij elke melding een ring die steeds verder dichtgaat, en een teken als er nieuws is." },
     { "kind": "added", "en": "Fixers see all open tickets and who is on them, take one with a single click and ask each other for help.", "nl": "Rondmakers zien alle open tickets en wie ermee bezig is, pakken er een op met één klik en vragen elkaar om hulp." },
     { "kind": "added", "en": "All around us: a picture of everything that is open. The closer to the centre, the closer to done.", "nl": "Rondom ons: een plaatje van alles wat openstaat. Hoe dichter bij het midden, hoe dichter bij rond." },
     { "kind": "added", "en": "Reply to who reported it, or write a note that only fixers can read.", "nl": "Antwoord aan de melder, of schrijf een notitie die alleen Rondmakers kunnen lezen." },
     { "kind": "added", "en": "Screenshots with a report and a reply: pick, drop, paste or take a photo. The place where a photo was taken is removed first.", "nl": "Screenshots bij een melding en een antwoord: kiezen, slepen, plakken of een foto maken. De plek waar een foto is gemaakt, gaat er eerst uit." },
     { "kind": "added", "en": "Team: who is good at what. New reports go to the people with the right skills.", "nl": "Team: wie is waar goed in. Nieuwe meldingen gaan naar de mensen met de juiste kennis." },
     { "kind": "added", "en": "Mail when something happens with your report or your ticket, in your own language.", "nl": "Mail als er iets gebeurt met je melding of je ticket, in je eigen taal." },
+    { "kind": "added", "en": "You only give a ticket to someone who can get mail about it: accounts without an e-mail address are not in the list.", "nl": "Een ticket geef je alleen aan iemand die er mail over kan krijgen: accounts zonder e-mailadres staan niet in de lijst." },
     { "kind": "added", "en": "Administrators decide on the categories, in Dutch and in English, and who gets them.", "nl": "Beheerders bepalen de categorieën, in het Nederlands en in het Engels, en bij wie ze binnenkomen." }
   ]
 }

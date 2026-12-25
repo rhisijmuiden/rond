@@ -12,7 +12,7 @@ import { useNameOf } from "./parts";
  * A choice that is only made with the button next to it. With the arrow keys someone passes every option on the way,
  * and each of those would be a change with a message to somebody.
  */
-function Choice({ label, value, action, onSave, children }: { label: string; value: string; /** What the button says when this is picked. */ action: (value: string) => string; onSave: (value: string) => Promise<void>; children: ReactNode }) {
+function Choice({ label, hint, value, action, onSave, children }: { label: string; hint?: ReactNode; value: string; /** What the button says when this is picked. */ action: (value: string) => string; onSave: (value: string) => Promise<void>; children: ReactNode }) {
   const [picked, setPicked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const save = async () => {
@@ -22,7 +22,7 @@ function Choice({ label, value, action, onSave, children }: { label: string; val
     setPicked(null);
   };
   return (
-    <Field label={label}>
+    <Field label={label} hint={hint}>
       {(f) => (
         <div className="flex gap-2">
           <Select {...f} className="min-w-0 flex-1" value={picked ?? value} onChange={(e) => setPicked(e.target.value === value ? null : e.target.value)}>
@@ -81,7 +81,8 @@ export function Manage({ ticket }: { ticket: Ticket }) {
   /** Shown right away, also when the line is slow. */
   const [next, setNext] = useState<Partial<Pick<Ticket, "status" | "urgent">>>({});
   const { status, urgent } = { ...ticket, ...next };
-  const people = useColleagues(can.assign);
+  // With yourself, to take it over. When that is all, there is nobody to give it to.
+  const people = useColleagues(can.assign, user!.id);
   const categories = useLive<{ categories: Category[] }>(can.category ? "/api/categories" : null).data?.categories ?? [];
   if (!can.assign && !can.category && !can.status && !can.urgent && !can.delete) return null;
 
@@ -103,7 +104,7 @@ export function Manage({ ticket }: { ticket: Ticket }) {
     <Card className="space-y-5 p-5">
       <h2 className="text-lg leading-snug tracking-tight">{t("ticket.manage")}</h2>
       {can.assign && (
-        <Choice label={t("ticket.assign")} action={(id) => t(id ? "ticket.assignSave" : "ticket.assignNobody")} value={String(assignee?.id ?? "")} onSave={(id) => save(put<Ticket>(`${ticketUrl(ticket.id)}/assignee`, { userId: id ? Number(id) : null }))}>
+        <Choice label={t("ticket.assign")} hint={people.length === 1 && t("team.alone")} action={(id) => t(id ? "ticket.assignSave" : "ticket.assignNobody")} value={String(assignee?.id ?? "")} onSave={(id) => save(put<Ticket>(`${ticketUrl(ticket.id)}/assignee`, { userId: id ? Number(id) : null }))}>
           <option value="">{t("who.nobody")}</option>
           {assignee && !people.some((p) => p.id === assignee.id) && <option value={assignee.id}>{assignee.name}</option>}
           <ColleagueOptions people={people} ticket={ticket} />

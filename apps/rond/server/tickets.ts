@@ -35,7 +35,10 @@ function show(db: Db, id: number, me: SessionUser): Ticket {
 }
 
 function registerReading(server: FastifyInstance, db: Db) {
-  server.get("/api/tickets/mine", async (req) => ({ tickets: myTickets(db, req.user!) }));
+  server.get("/api/tickets/mine", async (req) => {
+    const { all } = z.object({ all: z.stringbool().default(false) }).parse(req.query);
+    return myTickets(db, req.user!, all);
+  });
 
   server.get("/api/tickets/counts", async (req) => ticketCounts(db, req.user!));
 

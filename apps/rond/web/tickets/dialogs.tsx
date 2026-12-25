@@ -5,7 +5,7 @@ import type { Colleague, Team, Ticket } from "../contract";
 import { useNameOf } from "./parts";
 
 /** Everyone who can work on tickets, once someone may choose from them. */
-export const useColleagues = (wanted: boolean) => useLive<Team>(wanted ? "/api/team" : null).data?.people ?? [];
+export const useColleagues = (wanted: boolean, /** You, to choose yourself as well. */ me?: number) => useLive<Team>(wanted ? "/api/team" : null).data?.people.filter((p) => p.reachable || p.id === me) ?? [];
 
 /** The options of a list of colleagues: first who knows about this category, each with how much they have on their plate. */
 export function ColleagueOptions({ people, ticket }: { people: Colleague[]; ticket: Ticket }) {

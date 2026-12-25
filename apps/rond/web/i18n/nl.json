@@ -248,7 +248,8 @@
     "noSkills": "Nog geen categorie gekozen.",
     "mail": "Mail bij nieuwe meldingen",
     "mailHint": "Over jouw categorieën, en over categorieën waar nog niemand bij staat. Mail over je eigen tickets krijg je altijd.",
-    "alone": "Er zijn nog geen andere Rondmakers."
+    "noAddress": "Je account heeft geen e-mailadres. Daarom krijg je geen mail, en kan niemand je een ticket geven. Vul het in bij",
+    "alone": "Er zijn nog geen andere Rondmakers met een e-mailadres."
   },
   "categories": {
     "title": "Categorieën",
