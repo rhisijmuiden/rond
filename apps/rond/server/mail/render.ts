@@ -45,8 +45,8 @@ export function renderMail(db: Db, kind: MailKind, ids: { userId: number; ticket
   const onIt = [ticket.assigneeId, ...helperIds(db, ticket.id)].filter((id) => id !== null);
   const notTheirs = (kind === "answer" || kind === "reopened") && !onIt.includes(reader.id);
   const free = notTheirs && onIt.length === 0 && ticket.status !== "done";
-  // Or it is new, and only comes to them because whoever gets this category reported it.
-  const thisOnce = kind === "new" && !goesTo(db)(ticket.categoryId).some((p) => p.id === reader.id);
+  // Or it is new here, and only comes to them because whoever gets this category reported it.
+  const thisOnce = (kind === "new" || kind === "moved") && !goesTo(db)(event?.categoryId ?? ticket.categoryId).some((p) => p.id === reader.id);
 
   const heading = fill(texts[kind].heading);
   const text = fill(texts[kind].text);

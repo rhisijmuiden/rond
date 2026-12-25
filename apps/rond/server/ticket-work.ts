@@ -94,7 +94,8 @@ export class TicketWork {
     if (this.onIt(t).length > 0) return;
     // It is still free, and now up to other people. Whoever is in the old category as well has already heard about it.
     const known = this.candidates(t.categoryId);
-    this.outbox.add(t.id, event, byId, ["moved", this.candidates(categoryId).filter((id) => !known.includes(id))]);
+    // As if who reported it is not there, like with a new report. Unless they move it themselves: then they want to do it.
+    this.outbox.add(t.id, event, byId, ["moved", this.candidates(categoryId, byId === t.reporterId ? [] : [t.reporterId]).filter((id) => !known.includes(id))]);
   }
 
   setUrgent(t: TicketRow, urgent: boolean, byId: number) {

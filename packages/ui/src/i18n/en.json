@@ -250,7 +250,7 @@
       "registrationHint": "Taken from Microsoft sign-in, if that is set up. The registration needs the permission Files.ReadWrite, and Allow public client flows must be on. For a personal Microsoft account, enter common as tenant."
     },
     "runNow": "Back up now",
-    "runNowIntro": "Full is a complete copy. Incremental is only what changed since the last one. The first one is always full, also after a restore.",
+    "runNowIntro": "Full is a complete copy. Incremental is only what changed since the last one. The first one is always full, also after a restore or when files are gone from the location.",
     "location": "Location",
     "kinds": { "full": "Full", "incremental": "Incremental" },
     "schedule": "Schedule",

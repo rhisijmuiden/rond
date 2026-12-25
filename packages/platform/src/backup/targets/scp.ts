@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream, statSync } from "node:fs";
 import { posix } from "node:path";
+import { pipeline } from "node:stream/promises";
 import type { Client, ClientChannel, ConnectConfig } from "ssh2";
 import type { BackupTarget, RemoteFile, ScpConfig, TargetHooks } from "./types.js";
 
@@ -113,6 +114,8 @@ export class ScpTarget implements BackupTarget {
         if (/verification failed/i.test(err.message)) reject(new Error(`Host key mismatch (got SHA256:${this.seenHostKey})`));
         else reject(err);
       });
+      // No error when the other side ends it neatly. What was still running would then wait for ever, or seem to be done.
+      c.on("close", () => reject(new Error("scp: connection closed")));
       c.connect(opts);
     });
   }
@@ -149,7 +152,9 @@ export class ScpTarget implements BackupTarget {
     const size = statSync(localPath).size;
     const finalPath = posix.join(this.dir(), remoteName);
     const tmpName = `${remoteName}.part`;
+    let connected = false;
     return this.connect(async (c) => {
+      connected = true;
       await this.run(c, `mkdir -p ${q(this.dir())}`);
       await new Promise<void>((resolve, reject) => {
         c.exec(`scp -t ${q(posix.join(this.dir(), tmpName))}`, async (err, ch) => {
@@ -159,9 +164,7 @@ export class ScpTarget implements BackupTarget {
             await r.ack();
             ch.write(`C0640 ${size} ${tmpName}\n`);
             await r.ack();
-            for await (const chunk of createReadStream(localPath)) {
-              if (!ch.write(chunk)) await new Promise<void>((res) => ch.once("drain", () => res()));
-            }
+            await pipeline(createReadStream(localPath), ch, { end: false }).catch(() => r.ack()); // which knows the reason
             ch.write(Buffer.from([0]));
             await r.ack();
             ch.end();
@@ -173,6 +176,9 @@ export class ScpTarget implements BackupTarget {
         });
       });
       await this.run(c, `mv -f ${q(posix.join(this.dir(), tmpName))} ${q(finalPath)}`);
+    }).catch(async (err) => {
+      if (connected) await this.remove(tmpName).catch(() => undefined); // over a new connection: the first one can be broken
+      throw err;
     });
   }
 
@@ -194,11 +200,7 @@ export class ScpTarget implements BackupTarget {
               const m = /^C\d{4} (\d+) /.exec(header);
               if (!m) throw new Error(`scp: unexpected header ${JSON.stringify(header)}`);
               ch.write(Buffer.from([0]));
-              const out = createWriteStream(localPath);
-              for await (const chunk of r.chunks(Number(m[1]))) {
-                if (!out.write(chunk)) await new Promise<void>((res) => out.once("drain", () => res()));
-              }
-              await new Promise<void>((res, rej) => out.end((e?: Error | null) => (e ? rej(e) : res())));
+              await pipeline(r.chunks(Number(m[1])), createWriteStream(localPath));
               await r.ack();
               ch.write(Buffer.from([0]));
               ch.end();
@@ -215,10 +217,10 @@ export class ScpTarget implements BackupTarget {
   list(): Promise<RemoteFile[]> {
     return this.connect(async (c) => {
       await this.run(c, `mkdir -p ${q(this.dir())}`);
-      // Portable listing: name<TAB>size per regular file.
+      // Portable listing: name<TAB>size per regular file. Not every system has this `stat`, but the `wc` of many a NAS reads the whole file.
       const out = await this.run(
         c,
-        `cd ${q(this.dir())} && for f in *; do [ -f "$f" ] && printf '%s\\t%s\\n' "$f" "$(wc -c < "$f" | tr -d ' ')"; done; true`,
+        `cd ${q(this.dir())} && for f in *; do [ -f "$f" ] && printf '%s\\t%s\\n' "$f" "$(stat -c %s "$f" 2>/dev/null || wc -c < "$f" | tr -d ' ')"; done; true`,
       );
       return out
         .split("\n")

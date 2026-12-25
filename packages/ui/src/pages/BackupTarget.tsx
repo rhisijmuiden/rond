@@ -170,7 +170,8 @@ export function TargetDialog({ initial, onClose, onSaved }: { /** null: a new lo
     run("test", async () => {
       const r = await post<{ ok: boolean; details?: string; error?: string; hostKeySha256?: string }>("/api/backup/targets/test", target);
       if (r.ok && r.hostKeySha256 && !c.hostKeySha256) change({ hostKeySha256: r.hostKeySha256 });
-      setMessage(r.ok ? { tone: "ok", text: t("backup.testOk", { details: r.details }) } : { tone: "bad", text: t("backup.testFailed", { reason: r.error }) });
+      // A code of our own, or else what the location said.
+      setMessage(r.ok ? { tone: "ok", text: t("backup.testOk", { details: r.details }) } : { tone: "bad", text: t([`errors.${r.error}`, "backup.testFailed"], { reason: r.error ?? "" }) });
     });
   const save = () =>
     run("save", async () => {

@@ -250,7 +250,7 @@
       "registrationHint": "Overgenomen van Inloggen met Microsoft, als dat is ingesteld. De registratie heeft de machtiging Files.ReadWrite nodig, en Openbare clientstromen toestaan moet aan staan. Voor een persoonlijk Microsoft-account vul je bij tenant common in."
     },
     "runNow": "Nu een back-up maken",
-    "runNowIntro": "Volledig is een complete kopie. Aanvullend is alleen wat er sinds de vorige is veranderd. De eerste is altijd volledig, ook na terugzetten.",
+    "runNowIntro": "Volledig is een complete kopie. Aanvullend is alleen wat er sinds de vorige is veranderd. De eerste is altijd volledig, ook na terugzetten of als er bestanden van de locatie weg zijn.",
     "location": "Locatie",
     "kinds": { "full": "Volledig", "incremental": "Aanvullend" },
     "schedule": "Planning",

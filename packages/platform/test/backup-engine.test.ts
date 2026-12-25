@@ -121,6 +121,70 @@ test("an archive goes away again when its description does not get there", async
   assert.deepEqual([...graph.files.keys()], []);
 });
 
+test("half a file that a stop left at the location goes before the next backup, and no other name does", async () => {
+  const id = addTarget();
+  const own = `cloud/testapp_${t.p.ctx.config.hostname}`;
+  const [full, incr] = ["_20261224T020000Z_full_0a1b2c3d.tar.gz", "_20261225T020000Z_incr_ffffffff.tar.gz"];
+  const others = [
+    `${own}_2${full}.part`, // of a computer that is called that
+    `cloud/testapp_elsewhere${full}.part`,
+    `cloud/other_${t.p.ctx.config.hostname}${full}.part`,
+    `${own}${incr}`,
+    `${own}_notes.tar.gz.part`,
+    "cloud/holiday.part",
+  ];
+  for (const name of [`${own}${full}.part`, `${own}${full}.json.part`, `${own}${incr}.part`, ...others]) graph.files.set(name, Buffer.from("x"));
+  const target = t.p.backup.target(t.p.backup.getTarget(id));
+  const list = target.list.bind(target);
+  const seen: unknown[] = [];
+  t.p.backup.target = () => Object.assign(target, { list: () => (seen.push(...t.p.backup.listRuns()), list()) });
+  const { remoteName } = await t.p.backup.run(id, "full");
+  assert.deepEqual([...graph.files.keys()].sort(), [...others, `cloud/${remoteName}`, `cloud/${remoteName}.json`].sort());
+  assert.equal((seen[0] as { status: string }).status, "running", "the page shows the run while the location is still answering");
+});
+
+test("a location that gives no list or keeps half a file does not stop a backup", async () => {
+  const id = addTarget();
+  await t.p.backup.run(id, "full");
+  const halves = ["0a1b2c3d", "ffffffff"].map((end) => `testapp_${t.p.ctx.config.hostname}_20261224T020000Z_full_${end}.tar.gz.part`);
+  for (const name of halves) graph.files.set(`cloud/${name}`, Buffer.from("x"));
+  const target = t.p.backup.target(t.p.backup.getTarget(id));
+  const [list, remove] = [target.list.bind(target), target.remove.bind(target)];
+  const logged: unknown[] = [];
+  t.p.ctx.log.warn = ((about: { name?: string }) => void logged.push(about.name)) as typeof t.p.ctx.log.warn;
+  const refuse = () => Promise.reject(new Error("not allowed"));
+
+  t.p.backup.target = () => Object.assign(target, { list: refuse });
+  assert.equal((await t.p.backup.run(id, "incremental")).kind, "incremental");
+  t.p.backup.target = () => Object.assign(target, { list, remove: (name: string) => (name === halves[0] ? refuse() : remove(name)) });
+  assert.equal((await t.p.backup.run(id, "incremental")).kind, "incremental");
+  assert.deepEqual(logged, [undefined, halves[0]]);
+  assert.deepEqual(halves.map((name) => graph.files.has(`cloud/${name}`)), [true, false], "the other one is gone");
+});
+
+test("an incremental backup becomes a full one when the location has lost a file it builds on", async () => {
+  const id = addTarget();
+  const run = (kind: "full" | "incremental") => t.p.backup.run(id, kind);
+  // The full one, one in between, and the description of the last one.
+  for (const [nr, end] of [[0, ""], [1, ""], [2, ".json"]] as const) {
+    const chain = [await run("full"), await run("incremental"), await run("incremental")];
+    assert.deepEqual(chain.map((r) => r.kind), ["full", "incremental", "incremental"]);
+    graph.files.delete(`cloud/${chain[nr]!.remoteName}${end}`);
+    const next = await run("incremental");
+    const { kind, parentId, baseId } = (t.p.backup.listRuns() as Record<string, unknown>[])[0]!;
+    assert.deepEqual([next.kind, kind, parentId, baseId], ["full", "full", null, next.id], `without ${nr}${end}`);
+  }
+  // One that failed never had a file there.
+  const target = t.p.backup.target(t.p.backup.getTarget(id));
+  const upload = target.upload.bind(target);
+  t.p.backup.target = () => Object.assign(target, { upload: () => Promise.reject(new Error("no connection")) });
+  await assert.rejects(run("incremental"), /no connection/);
+  t.p.backup.target = () => Object.assign(target, { upload });
+  const last = await run("incremental");
+  assert.equal(last.kind, "incremental", "and then it goes on as usual");
+  await t.p.backup.prepareRestore(id, last.id);
+});
+
 test("after a stop halfway a backup or restore: the run has failed and the files are gone", async () => {
   const id = addTarget();
   const { dataDir } = t.p.ctx.config;

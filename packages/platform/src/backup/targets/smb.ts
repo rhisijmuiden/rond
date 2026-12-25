@@ -142,7 +142,7 @@ export class SmbTarget implements BackupTarget {
       await this.smb(`put ${smbQuote(localPath, true)} ${smbQuote(part)}`, { inDir: true, timeoutMs: 6 * 3600_000 });
       await this.smb(`rename ${smbQuote(part)} ${smbQuote(remoteName)} -f`, { inDir: true });
     } catch (err) {
-      await this.remove(part).catch(() => undefined); // or it would stay for good, and keep a full share full
+      await this.remove(part).catch(() => undefined); // or it would keep a full share full
       throw err;
     }
   }

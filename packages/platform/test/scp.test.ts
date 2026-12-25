@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -13,9 +13,12 @@ import { createTarget } from "../src/index.ts";
 const dir = mkdtempSync(join(tmpdir(), "rond-scp-"));
 const { private: hostKey } = ssh2.utils.generateKeyPairSync("ed25519");
 const unquote = (s: string) => s.replace(/^'|'$/g, "");
+/** What goes wrong with an upload. The server keeps what it had until then. */
+let trouble: "disk full" | "connection lost" | "scp killed" | "connection lost at the rename" | null = null;
+let connections = 0;
 
 /** `scp -t <file>`: receives one file. */
-function receive(ch: ServerChannel, path: string) {
+function receive(ch: ServerChannel, path: string, hangUp: () => void) {
   let head = "";
   let size = -1;
   let got = 0;
@@ -31,9 +34,14 @@ function receive(ch: ServerChannel, path: string) {
     }
     parts.push(d);
     got += d.length;
+    if (trouble === "connection lost" || trouble === "scp killed") {
+      writeFileSync(path, d);
+      return trouble === "scp killed" ? (ch.stderr.write("Killed"), ch.exit(1), ch.close()) : hangUp();
+    }
     if (got < size + 1) return; // the file and a closing 0
-    writeFileSync(path, Buffer.concat(parts).subarray(0, size));
-    ch.write(Buffer.from([0]));
+    const full = trouble === "disk full"; // the real one also takes everything first
+    writeFileSync(path, Buffer.concat(parts).subarray(0, full ? size / 2 : size));
+    ch.write(full ? "\x01scp: No space left on device\n" : Buffer.from([0]));
     ch.exit(0);
     ch.end();
   });
@@ -51,13 +59,15 @@ function send(ch: ServerChannel, path: string) {
 }
 
 const server = new ssh2.Server({ hostKeys: [hostKey] }, (client) => {
+  connections++;
   client.on("authentication", (ctx) => (ctx.method === "password" && ctx.password === "secret" ? ctx.accept() : ctx.reject(["password"])));
   client.on("error", () => undefined);
   client.on("session", (accept) =>
     accept().on("exec", (acceptExec, _reject, { command }) => {
       const ch = acceptExec();
       const scp = /^scp -(t|f) (.+)$/.exec(command);
-      if (scp) return scp[1] === "t" ? receive(ch, unquote(scp[2]!)) : send(ch, unquote(scp[2]!));
+      if (scp) return scp[1] === "t" ? receive(ch, unquote(scp[2]!), () => client.end()) : send(ch, unquote(scp[2]!));
+      if (trouble === "connection lost at the rename" && command.startsWith("mv ")) return client.end();
       execFile("sh", ["-c", command], (err, stdout, stderr) => {
         ch.stderr.write(stderr);
         ch.write(stdout);
@@ -69,6 +79,7 @@ const server = new ssh2.Server({ hostKeys: [hostKey] }, (client) => {
 });
 
 test.before(() => new Promise<void>((r) => server.listen(0, "127.0.0.1", r)));
+test.afterEach(() => void (trouble = null));
 test.after(() => {
   server.close();
   rmSync(dir, { recursive: true, force: true });
@@ -88,6 +99,32 @@ test("scp: upload, list, download and remove", async () => {
   assert.ok(readFileSync(join(dir, "copy.bin")).equals(readFileSync(src)));
   await t.remove("a.tar.gz");
   assert.deepEqual(await t.list(), []);
+});
+
+test("scp: an upload that fails ends, says why and leaves nothing behind", { timeout: 20_000 }, async () => {
+  const src = join(dir, "source.bin");
+  writeFileSync(src, randomBytes(5 * 1024 * 1024)); // more than the other side takes without an answer
+  const failing = join(dir, "failing");
+  for (const [what, reason] of [
+    ["disk full", /No space left/],
+    ["connection lost", /connection closed/],
+    ["scp killed", /connection closed: Killed/],
+    ["connection lost at the rename", /connection closed/],
+  ] as const) {
+    trouble = what;
+    await assert.rejects(target({ directory: failing }).upload(src, "a.tar.gz"), reason, what);
+    assert.deepEqual(readdirSync(failing), [], what);
+  }
+  connections = 0;
+  await assert.rejects(target({ password: "wrong" }).upload(src, "a.tar.gz"), /authentication/i);
+  assert.equal(connections, 1, "nothing to clear up, and a server can lock out who keeps trying");
+});
+
+test("scp: a download that cannot be saved is an error like any other", { timeout: 20_000 }, async () => {
+  const t = target({ directory: join(dir, "saving") });
+  await t.list(); // makes the folder
+  writeFileSync(join(dir, "saving", "a.tar.gz"), "content");
+  await assert.rejects(t.download("a.tar.gz", join(dir, "no such folder", "copy.bin")), /ENOENT/);
 });
 
 test("scp: a wrong password, another host key and no server give an error", async () => {
