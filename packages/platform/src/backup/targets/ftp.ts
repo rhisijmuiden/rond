@@ -1,4 +1,6 @@
 import type { Client } from "basic-ftp";
+import { once } from "node:events";
+import { createReadStream, createWriteStream, type ReadStream, type WriteStream } from "node:fs";
 import { posix } from "node:path";
 import { Readable } from "node:stream";
 import type { BackupTarget, FtpConfig, RemoteFile } from "./types.js";
@@ -37,17 +39,20 @@ export class FtpTarget implements BackupTarget {
   }
 
   upload(localPath: string, remoteName: string) {
+    const part = `${remoteName}.part`;
+    let connected = false;
     return this.connect(async (c) => {
-      const tmp = `${remoteName}.part`;
-      await c.uploadFrom(localPath, tmp);
-      await c.rename(tmp, remoteName);
+      connected = true;
+      await transfer(createReadStream(localPath), (file) => c.uploadFrom(file, part));
+      await c.rename(part, remoteName);
+    }).catch(async (err) => {
+      if (connected) await this.remove(part).catch(() => undefined); // over a new connection: the first one can be broken
+      throw err;
     });
   }
 
   download(remoteName: string, localPath: string) {
-    return this.connect(async (c) => {
-      await c.downloadTo(localPath, posix.basename(remoteName));
-    });
+    return this.connect((c) => transfer(createWriteStream(localPath), (file) => c.downloadTo(file, posix.basename(remoteName))));
   }
 
   list(): Promise<RemoteFile[]> {
@@ -58,5 +63,18 @@ export class FtpTarget implements BackupTarget {
     return this.connect(async (c) => {
       await c.remove(remoteName);
     });
+  }
+}
+
+/**
+ * With streams of our own: given a path, basic-ftp closes the file twice when a transfer fails, and
+ * the second time its number can already be another file or connection.
+ */
+async function transfer<T extends ReadStream | WriteStream>(file: T, run: (file: T) => Promise<unknown>): Promise<void> {
+  try {
+    await once(file, "open"); // or the reason why it cannot be opened
+    await run(file);
+  } finally {
+    file.destroy(); // a transfer that never began leaves it open
   }
 }

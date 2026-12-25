@@ -62,6 +62,9 @@ export type BackupSources = Record<string, string>;
 
 const PENDING = "restore-pending.json";
 
+/** The end of the name that `backUp` gives an archive or its description, while the upload is not complete. */
+const HALF = /^\d{8}T\d{6}Z_(full|incr)_[\da-f]{8}\.tar\.gz(\.json)?\.part$/;
+
 export class BackupEngine {
   private running = false;
   /** A restore is ready and waits for the restart. */
@@ -166,10 +169,48 @@ export class BackupEngine {
 
   // ---- backup ------------------------------------------------------------
 
-  private lastSuccessful(targetId: number) {
-    return this.ctx.db
+  /** What an incremental backup builds on. Nothing when a file of it is gone from the location: then nobody could restore it. */
+  private lastSuccessful(targetId: number, there: string[] | null) {
+    const last = this.ctx.db
       .prepare("SELECT id, base_id, manifest FROM backup_runs WHERE target_id = ? AND status = 'success' AND manifest IS NOT NULL ORDER BY started_at DESC LIMIT 1")
       .get(targetId) as { id: string; base_id: string; manifest: string } | undefined;
+    if (!last || !there) return last;
+    const chain = this.ctx.db
+      .prepare("SELECT remote_name AS name FROM backup_runs WHERE target_id = ? AND base_id = ? AND status = 'success'")
+      .all(targetId, last.base_id) as { name: string }[];
+    const gone = chain.flatMap(({ name }) => [name, `${name}.json`]).filter((name) => !there.includes(name));
+    if (gone.length === 0) return last;
+    this.ctx.log.warn({ gone }, "files are gone from the backup location, so this backup is a full one");
+    return undefined;
+  }
+
+  /** What the names of our own archives begin with. Another installation can use the same folder. */
+  private get prefix() {
+    return `${this.ctx.config.app.id}_${this.ctx.config.hostname}_`;
+  }
+
+  /**
+   * The names of the files at the location, or null when it gives no list. Clears up what a stop halfway an upload left
+   * there: only one backup runs at a time, so nobody is still busy with it.
+   */
+  private async tidy(target: BackupTarget): Promise<string[] | null> {
+    let names: string[];
+    try {
+      names = (await target.list()).map((f) => f.name);
+    } catch (err) {
+      this.ctx.log.warn({ err }, "the backup location gives no list");
+      return null;
+    }
+    for (const name of names) {
+      if (!name.startsWith(this.prefix) || !HALF.test(name.slice(this.prefix.length))) continue;
+      try {
+        await target.remove(name);
+        this.ctx.log.info({ name }, "half a backup removed");
+      } catch (err) {
+        this.ctx.log.warn({ err, name }, "half a backup could not be removed");
+      }
+    }
+    return names;
   }
 
   run(targetId: number, requested: BackupKind) {
@@ -180,16 +221,21 @@ export class BackupEngine {
     const row = this.getTarget(targetId);
     const id = randomUUID();
     const startedAt = new Date();
-    const prev = requested === "incremental" ? this.lastSuccessful(targetId) : undefined;
-    const kind: BackupKind = prev ? "incremental" : "full";
-    const parentId = prev?.id ?? null;
-    const baseId = prev?.base_id ?? id;
+    // Before anything that takes time, so the page shows it at once. The kind can still change.
     this.ctx.db
-      .prepare("INSERT INTO backup_runs (id, target_id, kind, parent_id, base_id, status, started_at) VALUES (?, ?, ?, ?, ?, 'running', ?)")
-      .run(id, targetId, kind, parentId, baseId, startedAt.toISOString());
+      .prepare("INSERT INTO backup_runs (id, target_id, kind, status, started_at) VALUES (?, ?, ?, 'running', ?)")
+      .run(id, targetId, requested, startedAt.toISOString());
 
     let work: string | undefined;
     try {
+      const target = this.target(row);
+      const there = await this.tidy(target);
+      const prev = requested === "incremental" ? this.lastSuccessful(targetId, there) : undefined;
+      const kind: BackupKind = prev ? "incremental" : "full";
+      const parentId = prev?.id ?? null;
+      const baseId = prev?.base_id ?? id;
+      this.ctx.db.prepare("UPDATE backup_runs SET kind = ?, parent_id = ?, base_id = ? WHERE id = ?").run(kind, parentId, baseId, id);
+
       work = await mkdtemp(join(this.ctx.config.dataDir, ".backup-"));
       // 1. Snapshot of the database. One synchronous statement on our own connection, so nothing is written in between.
       const dbDir = join(work, "db");
@@ -220,7 +266,7 @@ export class BackupEngine {
         symlinkSync(join(roots[rootKey]!, e.path.slice(rootKey.length + 1)), link);
       }
       const stamp = startedAt.toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
-      const archive = `${this.ctx.config.app.id}_${this.ctx.config.hostname}_${stamp}_${kind === "full" ? "full" : "incr"}_${id.slice(0, 8)}.tar.gz`;
+      const archive = `${this.prefix}${stamp}_${kind === "full" ? "full" : "incr"}_${id.slice(0, 8)}.tar.gz`;
       const meta: BackupMeta = {
         format: 1,
         id,
@@ -245,7 +291,6 @@ export class BackupEngine {
       writeFileSync(metaPath, JSON.stringify(meta));
 
       // 4. Upload archive first, then metadata (metadata marks the backup as complete on the remote).
-      const target = this.target(row);
       await target.upload(archivePath, archive);
       await target.upload(metaPath, `${archive}.json`).catch(async (err) => {
         await target.remove(archive).catch(() => undefined); // nobody can restore it now, and retention would never find it

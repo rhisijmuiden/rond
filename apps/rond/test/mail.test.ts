@@ -228,7 +228,21 @@ test("moved while nobody works on it: the people of the new category hear about 
   assert.deepEqual(await mailsAfter(move(fixer, id, 3)), {}, "somebody was asked for help, so it is not free");
 
   const { messageId } = t.p.ctx.db.prepare("SELECT MIN(id) AS messageId FROM ticket_messages WHERE event ->> 'categoryId' = 2").get() as { messageId: number };
-  assert.match(renderMail(t.p.ctx.db, "moved", { userId: fixer.id, ticketId: id, messageId }, null)!.text, /^web moved this report to Workplace and account\n/, "also when it moved on before the mail went out");
+  assert.match(renderMail(t.p.ctx.db, "moved", { userId: fixer.id, ticketId: id, messageId }, null)!.text, /^web moved this report to Workplace and account\n[^]*\nYou get this mail because new reports in this category come to you\./, "also when it moved on before the mail went out");
+});
+
+test("moved to a category with nobody but the person who reported it: somebody else hears about it", async () => {
+  const web = somebody(t, "web", ["fixer"]);
+  await ok(fixer("PUT", "/api/team/me", { categoryIds: [1] }));
+  await ok(helper("PUT", "/api/team/me", { categoryIds: [3] }));
+  const move = (who: Somebody, id: number, categoryId: number) => () => ok(who("PATCH", `/api/tickets/${id}`, { categoryId }));
+  assert.deepEqual(await mailsAfter(move(lead, await report(helper), 3)), { web: "lead moved this report to Website and app" }, "the fixer already heard about it");
+  assert.match(textFor(web), /\nYou get this mail because you can take this report\./, "other reports in this category do not come to them");
+
+  const id = await report(helper, { title: "I can do this one" });
+  assert.deepEqual(await mailsAfter(move(helper, id, 3)), {}, "who moves it to a category of their own wants to do it");
+  const moved = "lead moved this report to Workplace and account";
+  assert.deepEqual(await mailsAfter(move(lead, id, 2)), { fixer: moved, web: moved }, "nobody was told in between");
 });
 
 test("work that is free because somebody lost the role", async () => {
