@@ -7,6 +7,11 @@
     "text": "{{actor}} heeft iets gemeld. Pak jij het op?",
     "why": "Je krijgt deze mail omdat nieuwe meldingen in deze categorie bij jou binnenkomen. Dat kun je uitzetten in Rond."
   },
+  "moved": {
+    "heading": "{{actor}} heeft deze melding verplaatst naar {{category}}",
+    "text": "Er is nog niemand mee bezig. Pak jij hem op?",
+    "why": "Je krijgt deze mail omdat nieuwe meldingen in deze categorie bij jou binnenkomen. Dat kun je uitzetten in Rond."
+  },
   "returned": {
     "heading": "Deze melding is weer vrij",
     "text": "Er is nu niemand mee bezig. Pak jij hem op?",
@@ -51,6 +56,11 @@
     "heading": "Deze melding is weer open",
     "text": "Het is nog niet opgelost, zegt {{actor}}:",
     "why": "Je krijgt deze mail omdat deze melding bij jou ligt."
+  },
+  "closedByReporter": {
+    "heading": "{{actor}} heeft deze melding afgerond",
+    "text": "De melder heeft hem zelf afgerond. Je hoeft er niets meer aan te doen.",
+    "why": "Je krijgt deze mail omdat je aan deze melding werkte."
   },
   "note": {
     "heading": "{{actor}} heeft een notitie geschreven",

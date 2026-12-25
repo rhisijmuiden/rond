@@ -2,7 +2,10 @@
 export const MIGRATIONS: string[] = [
   // Times are ISO 8601 in UTC with milliseconds and come from the server, not from SQLite.
   // tickets.id: AUTOINCREMENT, so a number is never used again. closed_at is filled exactly when the status is 'done'.
-  // ticket_messages.event: JSON of `StoredEvent` (tickets.ts) with ids; names are looked up when somebody reads it.
+  // body comes last in a table, because it is long and the lists do not need it.
+  // Indexes for what every open browser asks twice a minute: they hold open tickets only, and ticket_messages_ticket has
+  // all that the time of the last change and "unread" need, so those never touch the messages themselves.
+  // ticket_messages.event: JSON of `StoredEvent` (ticket-view.ts) with ids; names are looked up when somebody reads it.
   // ticket_messages.internal: 1 = only staff may know that it exists.
   // ticket_seen.message_id: the last message somebody saw.
   // attachments: without ticket_id it is an upload that is not used yet; without message_id it belongs to the report itself.
@@ -36,7 +39,6 @@ export const MIGRATIONS: string[] = [
    CREATE TABLE tickets (
      id INTEGER PRIMARY KEY AUTOINCREMENT,
      title TEXT NOT NULL,
-     body TEXT NOT NULL,
      category_id INTEGER NOT NULL REFERENCES categories(id),
      status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'busy', 'waiting', 'done')),
      urgent INTEGER NOT NULL DEFAULT 0 CHECK (urgent IN (0, 1)),
@@ -44,12 +46,13 @@ export const MIGRATIONS: string[] = [
      assignee_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
      created_at TEXT NOT NULL,
      closed_at TEXT,
+     body TEXT NOT NULL,
      CHECK ((status = 'done') = (closed_at IS NOT NULL))
    );
    CREATE INDEX tickets_open ON tickets(urgent DESC, id) WHERE closed_at IS NULL;
+   CREATE INDEX tickets_open_assignee ON tickets(assignee_id) WHERE closed_at IS NULL;
    CREATE INDEX tickets_closed ON tickets(closed_at, id) WHERE closed_at IS NOT NULL;
-   CREATE INDEX tickets_reporter ON tickets(reporter_id, created_at);
-   CREATE INDEX tickets_assignee ON tickets(assignee_id);
+   CREATE INDEX tickets_reporter ON tickets(reporter_id, closed_at);
    CREATE INDEX tickets_category ON tickets(category_id);
    CREATE TABLE ticket_helpers (
      ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
@@ -64,13 +67,13 @@ export const MIGRATIONS: string[] = [
      kind TEXT NOT NULL CHECK (kind IN ('reply', 'note', 'event')),
      internal INTEGER NOT NULL CHECK (internal IN (0, 1)),
      author_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-     body TEXT NOT NULL,
      event TEXT CHECK (event IS NULL OR json_valid(event)),
      created_at TEXT NOT NULL,
+     body TEXT NOT NULL,
      CHECK ((kind = 'event') = (event IS NOT NULL)),
      CHECK (kind != 'note' OR internal = 1)
    );
-   CREATE INDEX ticket_messages_ticket ON ticket_messages(ticket_id, id);
+   CREATE INDEX ticket_messages_ticket ON ticket_messages(ticket_id, id, internal, author_id, created_at);
    CREATE INDEX ticket_messages_author ON ticket_messages(author_id);
    CREATE TABLE ticket_seen (
      ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
@@ -106,6 +109,5 @@ export const MIGRATIONS: string[] = [
      message_id INTEGER REFERENCES ticket_messages(id) ON DELETE CASCADE,
      attempts INTEGER NOT NULL DEFAULT 0,
      next_at TEXT NOT NULL
-   );
-   CREATE INDEX mail_outbox_next ON mail_outbox(next_at);`,
+   );`,
 ];

@@ -11,7 +11,7 @@ One Node process serves the API and the built web app on port 8080, with one SQL
 
 ## Access
 
-- `packages/platform/src/auth.ts` checks the session for everything under `/api`. `users.ts` keeps the system routes for administrators. App routes call `requireRole(req, role)` themselves.
+- `packages/platform/src/auth.ts` checks the session for everything under `/api`. `users.ts` keeps the system routes for administrators. App routes call `requireRole(req, role)` or `requireStaff(req)` themselves; for tickets see below.
 - Both checks look at the route that was matched, not at the text of the address, so `/%61pi/users` is no way around them.
 - Sessions (`sessions.ts`): the browser has a random token, the database only its SHA-256. A session ends after 12 hours without use and always 7 days after signing in (administrators: 24 hours). A restore ends all sessions.
 - `test/access.test.ts` walks through all routes with every role. A new platform route is refused by default there: put it on a list on purpose.
@@ -22,11 +22,33 @@ One Node process serves the API and the built web app on port 8080, with one SQL
 |---|---|---|
 | `/etc/rond/env` | root, readable for `rond` | Settings: port, proxy, update repository |
 | `/var/lib/rond/app.db` | `rond` | Database |
+| `/var/lib/rond/attachments` | `rond` | Screenshots, one file each. The name is a random id without extension; the rest is in the table `attachments` |
 | `/var/lib/rond/conf/secret.key` | `rond` | Key that encrypts stored passwords and client secrets |
 | `/var/lib/rond/conf/initial-password` | `rond` | First password of `admin`, gone after it is changed, never in a backup |
 | `/var/lib/rond/updates` | `rond` | Downloaded package, emptied at every start |
 
-A backup holds the database and the secret key, because one is useless without the other. Whoever can read the backup can read everything.
+A backup holds the database, the screenshots and the secret key, because one is useless without the other. Whoever can read the backup can read everything. An app adds folders of its own with `backupSources` (`server/app.ts`).
+
+## Tickets
+
+All in `apps/rond/server`. The routes, the rules and the steps are apart, so something else than a browser can use them as well.
+
+| File | What |
+|---|---|
+| `ticket-rules.ts` | Who may do what, and when: the table in [api-contract.md](api-contract.md) as code. The only place that decides this. Routes ask `refusal()`; the web app gets the same answers as `can` in every ticket |
+| `ticket-work.ts` | What a change does: the ticket, the line in its history and the mail, in one transaction |
+| `ticket-view.ts` | What somebody gets to see. Internal messages are left out here, also from times and counts |
+| `tickets.ts` | The routes: read the input, ask the rules, do the step |
+
+Every open browser asks for `/api/tickets/counts` twice a minute, and for the lists on the screen. So those queries only touch open tickets, however many are closed: the indexes in `schema.ts` are made for them, and a test looks at the query plans.
+
+### Screenshots
+
+An upload goes straight to disk, as `.attachment-<id>` in the data folder. It moves to `attachments` when it is complete and turns out to be a picture, so that folder never has half a file. A row without a ticket is an upload that nobody used yet. Every hour the uploads that were not used for a day go, and the files that no row knows. While a backup runs no file is deleted.
+
+### Outbox
+
+A change never waits for the mail server. It adds rows to `mail_outbox` in its own transaction, so there is no mail about something that did not happen. `mail/outbox.ts` sends them in the background: one at a time, over one connection. A row has only ids. The text is made at the moment of sending, with the rights and the language that the reader has by then. When it tries again and when it gives up: see [api-contract.md](api-contract.md#mail).
 
 ## Command line
 
@@ -34,7 +56,9 @@ A backup holds the database and the secret key, because one is useless without t
 
 ## Database
 
-One connection for the whole process, and SQLite calls are synchronous, so keep queries small. `db.prepare(sql)` keeps statements: write it where you need it, with values as parameters. WAL mode with `synchronous = NORMAL`: a crash of Rond loses nothing, a power cut at most the last seconds.
+One connection for the whole process, and SQLite calls are synchronous, so keep queries small. `db.prepare(sql)` keeps statements: write it where you need it, with values as parameters. `db.transaction` can be used inside another one: a part that fails is undone without the rest. WAL mode with `synchronous = NORMAL`: a crash of Rond loses nothing, a power cut at most the last seconds.
+
+Nothing runs `ANALYZE`, so SQLite does not know how large a table is and picks a plan from the query and the indexes alone. Look at `EXPLAIN QUERY PLAN` for everything that is asked often, in a database without a table `sqlite_stat1`.
 
 ## Backup
 

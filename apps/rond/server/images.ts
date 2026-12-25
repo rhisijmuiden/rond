@@ -1,15 +1,34 @@
+import { closeSync, openSync, readSync } from "node:fs";
+
 export interface ImageInfo {
   type: "image/png" | "image/jpeg" | "image/webp";
   width: number;
   height: number;
 }
 
+/** Gives a piece of a file, shorter when the file ends there. */
+type Read = (at: number, length: number) => Buffer;
+
 /**
  * Kind and size in pixels of a PNG, JPEG or WebP, read from the content. Null when it is something else or the header is
  * not complete. Anyone can send anything here, so every read is checked against the length first.
  */
-export function readImage(data: Buffer): ImageInfo | null {
-  return readPng(data) ?? readJpeg(data) ?? readWebp(data);
+export function readImage(read: Read): ImageInfo | null {
+  const start = read(0, 33);
+  return readPng(start) ?? readWebp(start) ?? readJpeg(read);
+}
+
+/** Reads only the few pieces it needs, however large the file is. */
+export function readImageFile(path: string): ImageInfo | null {
+  const file = openSync(path, "r");
+  try {
+    return readImage((at, length) => {
+      const piece = Buffer.alloc(length);
+      return piece.subarray(0, readSync(file, piece, 0, length, at));
+    });
+  } finally {
+    closeSync(file);
+  }
 }
 
 const PNG_SIGNATURE = Buffer.from("89504e470d0a1a0a", "hex");
@@ -20,21 +39,26 @@ function readPng(d: Buffer): ImageInfo | null {
   return { type: "image/png", width: d.readUInt32BE(16), height: d.readUInt32BE(20) };
 }
 
-function readJpeg(d: Buffer): ImageInfo | null {
-  if (d.length < 4 || d.readUInt16BE(0) !== 0xffd8) return null;
+/** Far more parts than a real picture has before its size. Without a limit a file full of padding keeps the server busy. */
+const MAX_JPEG_PARTS = 5_000;
+
+function readJpeg(read: Read): ImageInfo | null {
+  if (read(0, 2).toString("hex") !== "ffd8") return null;
   let at = 2;
-  while (at + 4 <= d.length) {
-    if (d[at] !== 0xff) return null;
-    const marker = d[at + 1]!;
+  for (let part = 0; part < MAX_JPEG_PARTS; part++) {
+    // Marker (2), length (2) and, in the part that starts the picture, bits (1), height (2) and width (2).
+    const d = read(at, 9);
+    if (d.length < 4 || d[0] !== 0xff) return null;
+    const marker = d[1]!;
     // Bytes to fill up with, and markers without content.
     if (marker === 0xff) at += 1;
     else if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) at += 2;
     else {
-      const length = d.readUInt16BE(at + 2); // counts its own two bytes
+      const length = d.readUInt16BE(2); // counts its own two bytes
       // C0 to CF start the picture, except three that hold tables or are reserved.
       if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
-        if (length < 8 || at + 9 > d.length) return null;
-        return { type: "image/jpeg", width: d.readUInt16BE(at + 7), height: d.readUInt16BE(at + 5) };
+        if (length < 8 || d.length < 9) return null;
+        return { type: "image/jpeg", width: d.readUInt16BE(7), height: d.readUInt16BE(5) };
       }
       // Picture data or the end without a size before it.
       if (marker === 0xda || marker === 0xd9 || length < 2) return null;

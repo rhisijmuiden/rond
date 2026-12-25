@@ -7,6 +7,11 @@
     "text": "{{actor}} reported something. Can you take it?",
     "why": "You get this mail because new reports in this category come to you. You can turn that off in Rond."
   },
+  "moved": {
+    "heading": "{{actor}} moved this report to {{category}}",
+    "text": "Nobody is working on it yet. Can you take it?",
+    "why": "You get this mail because new reports in this category come to you. You can turn that off in Rond."
+  },
   "returned": {
     "heading": "This report is free again",
     "text": "Nobody is working on it now. Can you take it?",
@@ -51,6 +56,11 @@
     "heading": "This report is open again",
     "text": "It is not solved yet, says {{actor}}:",
     "why": "You get this mail because this report is with you."
+  },
+  "closedByReporter": {
+    "heading": "{{actor}} closed this report",
+    "text": "The person who reported it closed it. There is nothing left for you to do.",
+    "why": "You get this mail because you were working on this report."
   },
   "note": {
     "heading": "{{actor}} wrote a note",

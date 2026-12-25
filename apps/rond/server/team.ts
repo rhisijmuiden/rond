@@ -10,7 +10,8 @@ export function registerTeam(server: FastifyInstance, { ctx: { db } }: Platform)
 
   const overview = (myId: number) => {
     const assigned = counts("SELECT assignee_id AS id, COUNT(*) AS n FROM tickets WHERE closed_at IS NULL AND assignee_id IS NOT NULL GROUP BY assignee_id");
-    const helping = counts("SELECT h.user_id AS id, COUNT(*) AS n FROM ticket_helpers h JOIN tickets t ON t.id = h.ticket_id WHERE t.closed_at IS NULL GROUP BY h.user_id");
+    // CROSS JOIN keeps this order: from the open tickets to their helpers, not past the helpers of everything ever closed.
+    const helping = counts("SELECT h.user_id AS id, COUNT(*) AS n FROM tickets t CROSS JOIN ticket_helpers h ON h.ticket_id = t.id WHERE t.closed_at IS NULL GROUP BY h.user_id");
     const skills = db
       .prepare("SELECT f.user_id, f.category_id FROM category_fixers f JOIN categories c ON c.id = f.category_id WHERE c.archived = 0 ORDER BY c.position, c.id")
       .all() as { user_id: number; category_id: number }[];

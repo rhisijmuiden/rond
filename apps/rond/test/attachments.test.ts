@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -55,6 +55,31 @@ test("at most 10 MB, also when the sender does not say how much is coming; other
   });
   assert.equal(status, 413);
   assert.equal(rows(), 1);
+});
+
+test("a picture goes to the disk while it comes in, and is gone when the sender goes away halfway", async () => {
+  await t.p.server.listen({ port: 0, host: "127.0.0.1" });
+  const { port } = t.p.server.server.address() as AddressInfo;
+  const headers = { cookie: `${SESSION_COOKIE}=${jan.cookies.get(SESSION_COOKIE)}`, "content-type": "image/png", "content-length": 5_000_000 };
+  const coming = () => readdirSync(t.p.ctx.config.dataDir).filter((name) => name.startsWith(".attachment-"));
+  const until = async (done: () => boolean) => {
+    for (let i = 0; i < 500 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.ok(done());
+  };
+  const errors: unknown[] = [];
+  t.p.ctx.log.error = ((about: unknown) => void errors.push(about)) as typeof t.p.ctx.log.error;
+  const requests = Array.from({ length: 20 }, () => {
+    const req = request({ port, host: "127.0.0.1", method: "POST", path: "/api/attachments", headers });
+    req.on("error", () => undefined);
+    req.write(Buffer.concat([png(), Buffer.alloc(1_000_000)]));
+    return req;
+  });
+  await until(() => coming().length === 20 && coming().every((name) => statSync(join(t.p.ctx.config.dataDir, name)).size > 900_000));
+  await refused(send(jan, png()), 429, "too_many_uploads");
+  for (const req of requests) req.destroy();
+  await until(() => coming().length === 0);
+  await ok(send(jan, png()), 201);
+  assert.deepEqual([rows(), readdirSync(folder()).length, errors], [1, 1, []]);
 });
 
 test("names are safe to show and to save under", async () => {

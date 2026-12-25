@@ -20,17 +20,19 @@ export class Db extends DatabaseSync {
 
   /**
    * All of it or nothing. `fn` cannot be async: other requests would write in the same transaction meanwhile.
-   * Inside another transaction it becomes a part of that one.
+   * Inside another transaction it is a part of that one: if it fails, only this part is undone and the error goes on.
    */
   transaction<T>(fn: () => T extends PromiseLike<unknown> ? never : T): T {
-    if (this.isTransaction) return fn();
-    this.exec("BEGIN IMMEDIATE");
+    const [begin, commit, rollback] = this.isTransaction
+      ? ["SAVEPOINT part", "RELEASE part", "ROLLBACK TO part; RELEASE part"]
+      : ["BEGIN IMMEDIATE", "COMMIT", "ROLLBACK"];
+    this.exec(begin);
     try {
       const result = fn();
-      this.exec("COMMIT");
+      this.exec(commit);
       return result;
     } catch (err) {
-      if (this.isTransaction) this.exec("ROLLBACK"); // SQLite already did it itself after some errors, like a full disk
+      if (this.isTransaction) this.exec(rollback); // SQLite already did it itself after some errors, like a full disk
       throw err;
     }
   }

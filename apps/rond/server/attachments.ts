@@ -1,11 +1,11 @@
 import { HttpError, isStaff, type Platform } from "@rond/platform";
-import type { FastifyError, FastifyInstance, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { open, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import * as z from "zod";
-import { readImage, type ImageInfo } from "./images.js";
+import { readImageFile, type ImageInfo } from "./images.js";
 import { maySee, type TicketState } from "./ticket-rules.js";
 
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -65,24 +65,36 @@ export class AttachmentStore {
     return (this.db.prepare("SELECT COUNT(*) AS n FROM attachments WHERE uploader_id = ? AND ticket_id IS NULL").get(userId) as { n: number }).n;
   }
 
-  async add(userId: number, givenName: string, data: Buffer): Promise<Attachment> {
-    const image = readImage(data);
-    if (!image) throw new HttpError(415, "attachment_type");
-    if (!image.width || !image.height || image.width * image.height > MAX_PIXELS) throw new HttpError(400, "attachment_dimensions");
-    const attachment: Attachment = { id: randomBytes(16).toString("hex"), name: fileName(givenName, image.type), size: data.length, ...image };
+  /** Takes in a picture. It goes straight to the disk, so the memory does not fill up when many come in at the same time. */
+  async add(userId: number, givenName: string, data: AsyncIterable<Buffer>): Promise<Attachment> {
+    const id = randomBytes(16).toString("hex");
     // Written outside the folder, so a backup never meets half a file.
-    const temporary = join(this.platform.ctx.config.dataDir, `.attachment-${attachment.id}`);
+    const temporary = join(this.platform.ctx.config.dataDir, `.attachment-${id}`);
+    let size = 0;
+    const upToTheLimit = async function* () {
+      for await (const piece of data) {
+        size += piece.length;
+        if (size <= MAX_BYTES) yield piece; // the rest is read as well, or the sender never gets to the answer
+      }
+    };
     try {
-      await writeFile(temporary, data, { mode: 0o640, flag: "wx" });
+      await writeFile(temporary, upToTheLimit(), { mode: 0o640, flag: "wx" });
+      if (size > MAX_BYTES) throw new HttpError(413, "attachment_too_large");
+      const image = readImageFile(temporary);
+      if (!image) throw new HttpError(415, "attachment_type");
+      if (!image.width || !image.height || image.width * image.height > MAX_PIXELS) throw new HttpError(400, "attachment_dimensions");
+      const attachment: Attachment = { id, name: fileName(givenName, image.type), size, ...image };
       // No await from here on: nothing can come between the count, the file and the row.
       if (this.unusedOf(userId) >= MAX_UNUSED) throw new HttpError(429, "too_many_uploads");
-      renameSync(temporary, this.path(attachment.id));
+      renameSync(temporary, this.path(id));
       this.db
         .prepare("INSERT INTO attachments (id, name, type, size, width, height, uploader_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-        .run(attachment.id, attachment.name, attachment.type, attachment.size, attachment.width, attachment.height, userId, new Date().toISOString());
+        .run(id, attachment.name, attachment.type, size, attachment.width, attachment.height, userId, new Date().toISOString());
       return attachment;
     } catch (err) {
-      for (const file of [temporary, this.path(attachment.id)]) rmSync(file, { force: true });
+      for (const file of [temporary, this.path(id)]) rmSync(file, { force: true });
+      // The sender went away halfway. Nobody gets this answer, and it is no reason for an error in the log.
+      if ((err as NodeJS.ErrnoException).code === "ECONNRESET") throw new HttpError(400, "attachment_incomplete");
       throw err;
     }
   }
@@ -129,7 +141,7 @@ export class AttachmentStore {
 
 type Row = { id: string; name: string; type: string; size: number; uploader_id: number | null; ticket_id: number | null };
 
-/** In a scope of its own: here every body is a file and not JSON. */
+/** In a scope of its own: here a body is a file, which the route reads itself. */
 export async function registerAttachments(server: FastifyInstance, platform: Platform, store: AttachmentStore) {
   const { db } = platform.ctx;
 
@@ -147,32 +159,28 @@ export async function registerAttachments(server: FastifyInstance, platform: Pla
 
   await server.register(async (scope) => {
     scope.removeAllContentTypeParsers();
-    scope.addContentTypeParser("*", { parseAs: "buffer" }, (_req, body, done) => done(null, body));
-    scope.setErrorHandler((err: FastifyError) => {
-      if (err.code === "FST_ERR_CTP_BODY_TOO_LARGE") throw new HttpError(413, "attachment_too_large");
-      throw err; // on to the error handler of the platform
-    });
+    scope.addContentTypeParser("*", (_req, _body, done) => done(null));
 
     /** Uploads that are coming in. They count too, or many at the same time would all pass the check. */
     const incoming = new Map<FastifyRequest, number>();
     scope.post<{ Querystring: { name?: string } }>(
       "/api/attachments",
       {
-        bodyLimit: MAX_BYTES,
         // Before the body is read.
         onRequest: async (req, reply) => {
           const userId = req.user!.id;
           const busy = [...incoming.values()].filter((id) => id === userId).length;
           if (store.unusedOf(userId) + busy >= MAX_UNUSED) throw new HttpError(429, "too_many_uploads");
+          if (Number(req.headers["content-length"]) > MAX_BYTES) throw new HttpError(413, "attachment_too_large");
           incoming.set(req, userId);
           reply.raw.once("close", () => incoming.delete(req));
         },
       },
       async (req, reply) => {
         const { name } = z.object({ name: z.string().max(1000).default("") }).parse(req.query);
-        if (!Buffer.isBuffer(req.body)) throw new HttpError(415, "attachment_type"); // no body at all
+        const attachment = await store.add(req.user!.id, name, req.raw);
         reply.status(201);
-        return store.add(req.user!.id, name, req.body);
+        return attachment;
       },
     );
 

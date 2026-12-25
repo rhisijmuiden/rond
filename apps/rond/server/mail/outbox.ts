@@ -1,4 +1,4 @@
-import type { Platform } from "@rond/platform";
+import { mailFailure, type MailConnection, type MailMessage, type Platform } from "@rond/platform";
 import type { FastifyInstance } from "fastify";
 import { mailAddress } from "../people.js";
 import { renderMail, type MailKind } from "./render.js";
@@ -53,39 +53,59 @@ export class Outbox {
     this.run().catch((err) => this.platform.ctx.log.error({ err }, "sending mail failed"));
   }
 
-  /** Sends everything that is due. */
+  /** Sends everything that is due, over one connection. */
   async run() {
     if (this.running) return;
     this.running = true;
+    const { mail, ctx } = this.platform;
+    let connection: MailConnection | undefined;
+    const send = async (message: MailMessage) => (connection ??= await mail.open()).send(message);
     try {
       // Turned off: nobody wants these any more when it is turned on again, maybe weeks later.
-      if (!this.platform.mail.isEnabled) this.db.prepare("DELETE FROM mail_outbox").run();
+      if (!mail.isEnabled) this.db.prepare("DELETE FROM mail_outbox").run();
+      let failures = 0;
       while (!this.closed) {
-        const row = this.db.prepare("SELECT id, kind, user_id, ticket_id, message_id, attempts FROM mail_outbox WHERE next_at <= ? ORDER BY next_at, id LIMIT 1").get(this.time()) as Row | undefined;
+        const row = this.next();
         if (!row) break;
-        await this.deliver(row);
+        failures = (await this.deliver(row, send)) ? 0 : failures + 1;
+        // Once can be this one mail. Twice in a row is the mail server: do not let all the others find that out one by one.
+        if (failures >= 2) {
+          const { changes } = this.db.prepare("UPDATE mail_outbox SET next_at = ? WHERE next_at <= ?").run(this.time(1), this.time());
+          if (changes) ctx.log.info({ mails: Number(changes) }, "no contact with the mail server, the other mail waits a minute");
+        }
       }
     } finally {
+      connection?.close();
       this.running = false;
     }
   }
 
-  private async deliver(row: Row) {
+  /** What was tried least goes first, so a mail that fails every time is never in the way of the others. */
+  private next() {
+    return this.db.prepare("SELECT id, kind, user_id, ticket_id, message_id, attempts FROM mail_outbox WHERE next_at <= ? ORDER BY attempts, id LIMIT 1").get(this.time()) as Row | undefined;
+  }
+
+  /** Sends one mail or plans the next attempt. False when there was no contact with the mail server. */
+  private async deliver(row: Row, send: (message: MailMessage) => Promise<unknown>): Promise<boolean> {
     const { log } = this.platform.ctx;
+    let failure: ReturnType<typeof mailFailure> | null = null;
     try {
       const mail = renderMail(this.db, row.kind, { userId: row.user_id, ticketId: row.ticket_id, messageId: row.message_id }, this.platform.publicUrl());
-      if (mail) await this.platform.mail.send({ ...mail, headers: { "Auto-Submitted": "auto-generated" } });
+      if (mail) await send({ ...mail, headers: { "Auto-Submitted": "auto-generated" } });
     } catch (err) {
+      failure = mailFailure(err);
       const wait = RETRY_AFTER[row.attempts];
       const about = { err, kind: row.kind, ticket: row.ticket_id, user: row.user_id };
-      if (wait !== undefined) {
+      if (failure === "address") log.warn(about, "mail dropped: the mail server does not accept this address");
+      else if (wait === undefined) log.warn(about, "mail not sent and dropped after the last attempt");
+      else {
         log.info(about, `mail not sent, next attempt in ${wait} minutes`);
         this.db.prepare("UPDATE mail_outbox SET attempts = attempts + 1, next_at = ? WHERE id = ?").run(this.time(wait), row.id);
-        return;
+        return failure !== "server";
       }
-      log.warn(about, "mail not sent and dropped after the last attempt");
     }
     this.db.prepare("DELETE FROM mail_outbox WHERE id = ?").run(row.id);
+    return failure !== "server";
   }
 
   start(server: FastifyInstance) {

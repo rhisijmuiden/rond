@@ -17,22 +17,26 @@ export function staff(db: Db): Colleague[] {
   return rows.map(({ id, name, roles }) => ({ id, name, roles: parseRoles(roles) })).filter((p) => p.roles.length > 0);
 }
 
+export const staffIds = (db: Db) => new Set<number | null>(staff(db).map((p) => p.id));
+
 export const onlyPerson = ({ id, name }: Person): Person => ({ id, name });
 
 /** Looks up names. The result gives null for no id and for an account that was deleted. */
 export function peopleById(db: Db, wanted: (number | null | undefined)[]): (id: number | null | undefined) => Person | null {
-  const rows = db.prepare(`SELECT id, ${NAME} AS name FROM users WHERE id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(wanted.filter((id) => id != null))) as unknown as Person[];
+  const rows = db.prepare(`SELECT id, ${NAME} AS name FROM users WHERE id IN (SELECT value FROM json_each(?))`).all(JSON.stringify([...new Set(wanted)].filter((id) => id != null))) as unknown as Person[];
   const found = new Map(rows.map((r) => [r.id, onlyPerson(r)]));
   return (id) => found.get(id ?? 0) ?? null;
 }
 
-/** Who gets reports of a category: the people in it; nobody there: all fixers; no fixers at all: the administrators. */
-export function goesTo(db: Db, categoryId: number): Person[] {
+/** Who gets the reports of a category: the people in it; nobody there: all fixers; no fixers at all: the administrators. */
+export function goesTo(db: Db): (categoryId: number) => Person[] {
   const everyone = staff(db);
-  const rows = db.prepare("SELECT user_id FROM category_fixers WHERE category_id = ?").all(categoryId) as { user_id: number }[];
-  const inCategory = new Set(rows.map((r) => r.user_id));
-  const choices = [everyone.filter((p) => inCategory.has(p.id)), everyone.filter((p) => p.roles.includes("fixer")), everyone.filter((p) => p.roles.includes("admin"))];
-  return (choices.find((list) => list.length > 0) ?? []).map(onlyPerson);
+  const members = db.prepare("SELECT category_id, user_id FROM category_fixers").all() as { category_id: number; user_id: number }[];
+  return (categoryId) => {
+    const inCategory = new Set(members.filter((m) => m.category_id === categoryId).map((m) => m.user_id));
+    const choices = [everyone.filter((p) => inCategory.has(p.id)), everyone.filter((p) => p.roles.includes("fixer")), everyone.filter((p) => p.roles.includes("admin"))];
+    return (choices.find((list) => list.length > 0) ?? []).map(onlyPerson);
+  };
 }
 
 /** Whether someone wants mail about new reports. Yes, until they turn it off. */

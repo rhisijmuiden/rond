@@ -7,11 +7,11 @@ import en from "./texts/en.json";
 import nl from "./texts/nl.json";
 
 /** Which mail it is. To whom and when: see the table under "Mail" in docs/api-contract.md. */
-export type MailKind = "new" | "returned" | "assigned" | "help" | "taken" | "reply" | "question" | "closed" | "answer" | "reopened" | "note";
+export type MailKind = "new" | "moved" | "returned" | "assigned" | "help" | "taken" | "reply" | "question" | "closed" | "answer" | "reopened" | "closedByReporter" | "note";
 
 const TEXTS = { en, nl };
 /** These come with the report itself when there is no message to show. */
-const SHOWS_REPORT: MailKind[] = ["new", "returned", "assigned", "help"];
+const SHOWS_REPORT: MailKind[] = ["new", "moved", "returned", "assigned", "help"];
 
 const plainText = (p: MailParts) =>
   [p.heading, ...p.paragraphs, p.quote?.replace(/^/gm, "> "), p.button && `${p.button.label}: ${p.button.url}`, `--\n${p.footer}`].filter(Boolean).join("\n\n") + "\n";
@@ -37,7 +37,7 @@ export function renderMail(db: Db, kind: MailKind, ids: { userId: number; ticket
   const values: Record<string, string> = {
     actor: person(authorId)?.name ?? texts.someone,
     person: person(event?.personId ?? authorId)?.name ?? texts.someone,
-    category: categoryNames(db).get(ticket.categoryId)![language],
+    category: categoryNames(db).get(event?.categoryId ?? ticket.categoryId)![language],
   };
   const fill = (text: string) => text.replace(/\{\{(\w+)\}\}/g, (_, key: string) => values[key] ?? "");
 

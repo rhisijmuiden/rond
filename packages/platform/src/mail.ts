@@ -1,11 +1,13 @@
 import type { FastifyInstance } from "fastify";
-import type SMTPTransport from "nodemailer/lib/smtp-transport/index.js";
+import type SMTPPool from "nodemailer/lib/smtp-pool/index.js";
 import * as z from "zod";
 import type { PlatformContext } from "./context.js";
 import { HttpError } from "./context.js";
 
 const KEY = "mail";
 const MASK = "********";
+/** One mail gets this long, however busy the mail server keeps the connection. */
+const SEND_TIMEOUT_MS = 30_000;
 
 export const mailConfigSchema = z.object({
   enabled: z.boolean().default(false),
@@ -36,6 +38,29 @@ export const mailConfigSchema = z.object({
   alertRecipients: z.array(z.email()).default([]),
 });
 export type MailConfig = z.infer<typeof mailConfigSchema>;
+
+export interface MailMessage {
+  to: string | string[];
+  subject: string;
+  text: string;
+  html?: string;
+  headers?: Record<string, string>;
+}
+export type MailConnection = Awaited<ReturnType<MailService["open"]>>;
+
+/**
+ * Why sending failed, for who wants to try again:
+ * - address: this address does not exist or takes no mail, so trying again is no use
+ * - mail: this mail was refused, but later it can work
+ * - server: the mail server is not there, too slow or does not let us in, so the next mail will run into the same
+ */
+export function mailFailure(err: unknown): "address" | "mail" | "server" {
+  const { code, command, responseCode, permanent, response = "" } = err as { code?: string; command?: string; responseCode?: number; permanent?: boolean; response?: string };
+  if ((code !== "EENVELOPE" && code !== "EMESSAGE") || responseCode === 421) return "server";
+  // Refused because of us, such as "relay access denied": an administrator can still do something about that.
+  const aboutUs = /\b5\.7\.\d|relay|authenticat/i.test(response);
+  return command === "RCPT TO" && permanent && !aboutUs ? "address" : "mail";
+}
 
 const SECRET_FIELDS = [
   ["auth", "password"],
@@ -80,7 +105,9 @@ export class MailService {
 
   private async transport(cfg: MailConfig) {
     if (!cfg.host) throw new HttpError(400, "mail_not_configured");
-    const opts: SMTPTransport.Options = {
+    const opts: SMTPPool.Options = {
+      pool: true,
+      maxConnections: 1,
       host: cfg.host,
       port: cfg.port,
       secure: cfg.security === "tls",
@@ -110,17 +137,23 @@ export class MailService {
     return nodemailer.createTransport(opts);
   }
 
-  async send(msg: { to: string | string[]; subject: string; text: string; html?: string; headers?: Record<string, string> }, cfg = this.getConfig()) {
+  /** For several mails, one after the other: they share a connection, also after one that is refused. Close it after the last. */
+  async open(cfg = this.getConfig(), timeoutMs = SEND_TIMEOUT_MS) {
     if (!cfg.enabled) throw new HttpError(400, "mail_disabled");
     const t = await this.transport(cfg);
+    const from = { name: cfg.fromName, address: cfg.fromAddress || cfg.auth.username };
+    return {
+      send: (msg: MailMessage) => t.sendMail({ from, replyTo: cfg.replyTo || undefined, signal: AbortSignal.timeout(timeoutMs), ...msg }),
+      close: () => t.close(),
+    };
+  }
+
+  async send(msg: MailMessage, cfg = this.getConfig()) {
+    const connection = await this.open(cfg);
     try {
-      return await t.sendMail({
-        from: { name: cfg.fromName, address: cfg.fromAddress || cfg.auth.username },
-        replyTo: cfg.replyTo || undefined,
-        ...msg,
-      });
+      return await connection.send(msg);
     } finally {
-      t.close();
+      connection.close();
     }
   }
 

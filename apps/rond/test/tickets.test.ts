@@ -19,7 +19,19 @@ const list = async (who: Somebody, url: string) => (await ok<{ tickets: TicketSu
 const ids = async (who: Somebody, url: string) => (await list(who, url)).map((x) => x.id);
 const read = (who: Somebody, id: number) => ok(who("GET", `/api/tickets/${id}`));
 const act = (who: Somebody, id: number, action: string, body?: unknown) => ok(who("POST", `/api/tickets/${id}/${action}`, body));
-const counts = (who: Somebody) => ok<Record<string, number>>(who("GET", "/api/tickets/counts"));
+/** The counts are made apart from the lists, so every time they are asked for here, they have to agree. */
+const counts = async (who: Somebody): Promise<Record<string, number>> => {
+  const answer = await ok<Record<string, number>>(who("GET", "/api/tickets/counts"));
+  const unread = (tickets: TicketSummary[]) => tickets.filter((x) => x.unread).length;
+  const mineUnread = unread(await list(who, "/api/tickets/mine"));
+  if (!("open" in answer)) assert.deepEqual(answer, { mineUnread });
+  else {
+    const open = await list(who, "/api/tickets");
+    const assigned = open.filter((x) => [x.assignee, ...x.helpers].some((p) => p?.id === who.id));
+    assert.deepEqual(answer, { mineUnread, open: open.length, free: open.filter((x) => !x.assignee).length, assigned: assigned.length, assignedUnread: unread(assigned) });
+  }
+  return answer;
+};
 
 test("from report to done", async () => {
   const made = await ok<object>(jan("POST", "/api/tickets", { categoryId: 1, title: " No  sound\n on microphone 2 ", body: "\r\nSince this morning.\r\nHelp!\u0007 ", attachmentIds: [await upload(jan)] }), 201);
@@ -199,6 +211,13 @@ test("unread: for whoever reported it or works on it, when someone else added so
   assert.deepEqual([(await counts(fixer)).assignedUnread, await counts(jan)], [1, { mineUnread: 0 }]);
   await act(fixer, id, "close");
   assert.deepEqual([await counts(jan), await counts(helper)], [{ mineUnread: 1 }, { mineUnread: 0, open: 0, free: 0, assigned: 0, assignedUnread: 0 }]);
+
+  // Your own report, that you work on as well, counts in both.
+  const own = await report(fixer);
+  await act(fixer, own, "take");
+  await act(helper, own, "messages", { body: "Me too", note: true });
+  await report(jan);
+  assert.deepEqual(await counts(fixer), { mineUnread: 1, open: 2, free: 1, assigned: 1, assignedUnread: 1 });
 });
 
 test("lists: urgent first, then the oldest; mine with the last 20 that are done", async () => {
@@ -214,6 +233,20 @@ test("lists: urgent first, then the oldest; mine with the last 20 that are done"
   for (let i = 0; i < 25; i++) insert.run(`Old ${i}`, jan.id, "2026-01-01T00:00:00.000Z", `2026-01-02T00:00:${10 + i}.000Z`);
   const mine = await list(jan, "/api/tickets/mine");
   assert.deepEqual([mine.length, mine[1]!.id, mine[2]!.title, mine.at(-1)!.title], [21, c, "Old 24", "Old 6"]);
+  t.p.ctx.db.prepare("INSERT INTO ticket_messages (ticket_id, author_id, kind, internal, body, created_at) SELECT id, ?, 'reply', 0, 'x', closed_at FROM tickets WHERE title LIKE 'Old %'").run(fixer.id);
+  assert.deepEqual(await counts(jan), { mineUnread: 20 }, "what is no longer in the list does not count");
+});
+
+test("what every open browser keeps asking for does not walk through everything that was ever closed", async () => {
+  const { db } = t.p.ctx;
+  const prepare = db.prepare.bind(db);
+  const asked = new Set<string>();
+  db.prepare = (sql) => prepare((asked.add(sql), sql));
+  for (const url of ["/api/tickets/counts", "/api/tickets", "/api/tickets/mine", "/api/categories", "/api/team"]) await ok(fixer("GET", url));
+  const steps = [...asked].flatMap((sql) => (prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as { detail: string }[]).map((step) => step.detail));
+  const walks = steps.filter((step) => /^SCAN (t|m|h|s|tickets|ticket_\w+)\b/.test(step));
+  assert.ok(walks.length > 0);
+  for (const step of walks) assert.match(step, /USING (COVERING )?INDEX tickets_open/);
 });
 
 test("done: in pages, and search by number or words", async () => {
@@ -244,6 +277,15 @@ test("done: in pages, and search by number or words", async () => {
   assert.deepEqual([rest.tickets[0]!.id, rest.tickets.length, rest.more], [59, 50, true]);
   assert.equal((await search("printer ".repeat(1000))).length, 50, "what is too long is cut off");
   assert.equal((await fixer("GET", "/api/tickets/done?before=abc")).status, 400);
+});
+
+test("search does not mind capitals, also not with accents", async () => {
+  const insert = t.p.ctx.db.prepare("INSERT INTO tickets (title, body, category_id, status, created_at, closed_at) VALUES (?, ?, 1, 'done', '2026-01-01T00:00:00.000Z', '2026-01-02T00:00:00.000Z')");
+  const found = async (q: string) => (await ids(fixer, `/api/tickets/done?q=${encodeURIComponent(q)}`)).reverse();
+  for (const [title, body] of [["Café screen", "x"], ["CAFÉ SCREEN", "x"], ["Screen", "The café is dark"], ["Cafe screen", "x"], ["Één cable", "from André's desk"]] as const) insert.run(title, body);
+  for (const q of ["café", "Café", "CAFÉ", "screen CAFÉ"]) assert.deepEqual(await found(q), [1, 2, 3], q);
+  for (const q of ["één", "ÉÉN", "ANDRÉ'S", "andré cable"]) assert.deepEqual(await found(q), [5], q);
+  assert.deepEqual([await found("cafe"), await found("café cable")], [[4], []], "with another letter it is another word");
 });
 
 test("somebody who was deleted stays in the history without a name", async () => {

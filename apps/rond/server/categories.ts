@@ -2,7 +2,7 @@ import { HttpError, type Platform } from "@rond/platform";
 import type { FastifyInstance } from "fastify";
 import * as z from "zod";
 import { line, rowId } from "./input.js";
-import { goesTo, onlyPerson, staff } from "./people.js";
+import { goesTo, onlyPerson, staff, staffIds } from "./people.js";
 
 /** A name in both languages. */
 export interface Name {
@@ -26,11 +26,11 @@ export function registerCategories(server: FastifyInstance, { ctx: { db } }: Pla
   const all = () => db.prepare("SELECT id, name_en, name_nl, archived FROM categories ORDER BY position, id").all() as unknown as Category[];
   const nameOf = (c: Category): Name => ({ en: c.name_en, nl: c.name_nl });
 
-  server.get("/api/categories", async () => ({
-    categories: all()
-      .filter((c) => !c.archived)
-      .map((c) => ({ id: c.id, name: nameOf(c), goesTo: goesTo(db, c.id) })),
-  }));
+  server.get("/api/categories", async () => {
+    const people = goesTo(db);
+    const open = all().filter((c) => !c.archived);
+    return { categories: open.map((c) => ({ id: c.id, name: nameOf(c), goesTo: people(c.id) })) };
+  });
 
   // From here on for administrators only: the platform guards everything under /api/settings.
 
@@ -56,7 +56,7 @@ export function registerCategories(server: FastifyInstance, { ctx: { db } }: Pla
     return name;
   };
   const setFixers = (categoryId: number, userIds: number[]) => {
-    const known = new Set(staff(db).map((p) => p.id));
+    const known = staffIds(db);
     if (!userIds.every((id) => known.has(id))) throw new HttpError(400, "not_staff");
     db.prepare("DELETE FROM category_fixers WHERE category_id = ?").run(categoryId);
     for (const id of new Set(userIds)) db.prepare("INSERT INTO category_fixers (category_id, user_id) VALUES (?, ?)").run(categoryId, id);

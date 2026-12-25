@@ -131,7 +131,7 @@ What is in an event, next to `author` (who did it):
 - `POST /api/tickets { categoryId, title, body, attachmentIds? }` -> 201 `{ id, goesTo: Person[] }`. `title` 3 to 120 characters on one line, `body` 1 to 5000. 400 `category_unknown` (also archived). At most 20 reports an hour for one person: 429 `too_many_tickets`.
 - `GET /api/tickets/mine` -> `{ tickets: TicketSummary[] }`: what you reported, open ones first (last changed on top), then the 20 last closed.
 - `GET /api/tickets` (staff) -> `{ tickets: TicketSummary[] }`: all open ones, urgent first, then oldest first.
-- `GET /api/tickets/done?q=&before=` (staff) -> `{ tickets: TicketSummary[], more: boolean }`: 50 at a time, last closed first. `before` is the id of the last one you have. `q` looks in number (`12` or `#12`), title and report: all words have to be there. Only the first 100 characters count.
+- `GET /api/tickets/done?q=&before=` (staff) -> `{ tickets: TicketSummary[], more: boolean }`: 50 at a time, last closed first. `before` is the id of the last one you have. `q` looks in number (`12` or `#12`), title and report: all words have to be there. Capitals make no difference, accents do: `café` finds `CAFÉ`, but not `cafe`. Only the first 100 characters count.
 - `GET /api/tickets/counts` -> `{ mineUnread: number, open?: number, free?: number, assigned?: number, assignedUnread?: number }`; the last four for staff only, about open tickets (`assigned`: yours or asked for help). `mineUnread` counts what is in `mine`, so also what was just closed.
 - `GET /api/tickets/:id` -> `Ticket`, and marks it as read for you.
 
@@ -157,14 +157,15 @@ Only when outgoing mail is turned on. In the language of the reader, with a link
 | When | To |
 |---|---|
 | New report, or given back | `goesTo` of the category, those with `mailNew` on |
+| Moved to another category while nobody works on it (no assignee, no helpers) | `goesTo` of the new category, those with `mailNew` on, except who already hears about it through the old one |
 | Assigned to you by someone else, asked for help | That person |
 | Taken or assigned for the first time, reply, question, closed | The reporter |
 | Reply of the reporter, reopened | Assignee and helpers; nobody on it: as with a new report |
-| Closed by the reporter with a last reply | Assignee and helpers |
+| Closed by the reporter | Assignee and helpers: there is nothing left to do, with the last reply when there is one |
 | Note | Assignee and helpers |
 
 One change gives nobody more than one mail. When staff reopens a ticket, the reporter gets the text as a reply. Mail goes to the address of the account, or else to the user name when that is an address.
 
 Every mail has a plain text and an HTML version (`apps/rond/server/mail/layout.ts`) and the header `Auto-Submitted: auto-generated`. It says that answers belong in Rond, because nobody reads replies yet. The link is `<public address>/tickets/<id>`, with the public address from the settings and never from the request. The subject is `[#12] Title`.
 
-Mail waits in the database until the mail server takes it: tried again after 1, 5, 15 and 60 minutes and 6 hours, then dropped with a warning in the log. When outgoing mail is turned off, everything that waits is dropped.
+Mail waits in the database until the mail server takes it: tried again after 1, 5, 15 and 60 minutes and 6 hours, then dropped with a warning in the log. An address that the mail server refuses for good is dropped at once, also with a warning. One mail gets at most 30 seconds. After two mails in a row without contact with the mail server, all others wait a minute; that does not count as an attempt. When outgoing mail is turned off, everything that waits is dropped.

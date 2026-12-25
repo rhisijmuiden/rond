@@ -77,23 +77,35 @@ export function categoryNames(db: Db): Map<number, Name> {
 type SummaryRow = Record<"id" | "category_id" | "urgent" | "unread", number> &
   Record<"title" | "created_at" | "updated_at", string> & { status: Status; reporter_id: number | null; assignee_id: number | null; closed_at: string | null };
 
+// Parts of SQL about ticket `t` and reader :me, shared by the lists and the counts so they always agree.
+
 /**
  * :staff decides whether internal messages exist, also for the time of the last change and for "unread", or a customer
  * could tell that there is a note.
  */
+const VISIBLE = "m.ticket_id = t.id AND (m.internal = 0 OR :staff)";
+const ON_IT = "(t.assignee_id IS :me OR EXISTS (SELECT 1 FROM ticket_helpers h WHERE h.ticket_id = t.id AND h.user_id = :me))";
+/** Someone else added something since :me last opened it. */
+const HAS_NEWS = `EXISTS (
+  SELECT 1 FROM ticket_messages m WHERE ${VISIBLE} AND m.author_id IS NOT :me
+    AND m.id > COALESCE((SELECT s.message_id FROM ticket_seen s WHERE s.ticket_id = t.id AND s.user_id = :me), 0))`;
+/** What :me reported: everything that is open, and the 20 that were closed last. */
+const MINE = `t.id IN (
+  SELECT id FROM tickets WHERE reporter_id = :me AND closed_at IS NULL
+  UNION ALL
+  SELECT id FROM (SELECT id FROM tickets WHERE reporter_id = :me AND closed_at IS NOT NULL ORDER BY closed_at DESC, id DESC LIMIT 20))`;
+
 const SELECT = `
   SELECT t.id, t.title, t.category_id, t.status, t.urgent, t.reporter_id, t.assignee_id, t.created_at, t.closed_at,
-    COALESCE((SELECT m.created_at FROM ticket_messages m WHERE m.ticket_id = t.id AND (m.internal = 0 OR :staff) ORDER BY m.id DESC LIMIT 1), t.created_at) AS updated_at,
-    (t.reporter_id IS :me OR t.assignee_id IS :me OR EXISTS (SELECT 1 FROM ticket_helpers h WHERE h.ticket_id = t.id AND h.user_id = :me))
-      AND EXISTS (
-        SELECT 1 FROM ticket_messages m WHERE m.ticket_id = t.id AND (m.internal = 0 OR :staff) AND m.author_id IS NOT :me
-          AND m.id > COALESCE((SELECT s.message_id FROM ticket_seen s WHERE s.ticket_id = t.id AND s.user_id = :me), 0)
-      ) AS unread
+    COALESCE((SELECT m.created_at FROM ticket_messages m WHERE ${VISIBLE} ORDER BY m.id DESC LIMIT 1), t.created_at) AS updated_at,
+    (t.reporter_id IS :me OR ${ON_IT}) AND ${HAS_NEWS} AS unread
   FROM tickets t`;
+
+const reader = (me: SessionUser) => ({ me: me.id, staff: Number(isStaff(me)) });
 
 function summaries(db: Db, me: SessionUser, rest: string, params: Record<string, string | number | null> = {}): TicketSummary[] {
   const staff = isStaff(me);
-  const rows = db.prepare(`${SELECT} ${rest}`).all({ me: me.id, staff: Number(staff), ...params }) as unknown as SummaryRow[];
+  const rows = db.prepare(`${SELECT} ${rest}`).all({ ...reader(me), ...params }) as unknown as SummaryRow[];
   const helpers = staff
     ? (db.prepare("SELECT ticket_id, user_id FROM ticket_helpers WHERE ticket_id IN (SELECT value FROM json_each(?))").all(JSON.stringify(rows.map((r) => r.id))) as { ticket_id: number; user_id: number }[])
     : [];
@@ -115,28 +127,65 @@ function summaries(db: Db, me: SessionUser, rest: string, params: Record<string,
   }));
 }
 
-/** What `me` reported: open ones first, the last changed on top, then the 20 that were closed last. */
-export const myTickets = (db: Db, me: SessionUser) => [
-  ...summaries(db, me, "WHERE t.reporter_id = :me AND t.closed_at IS NULL ORDER BY updated_at DESC, t.id DESC"),
-  ...summaries(db, me, "WHERE t.reporter_id = :me AND t.closed_at IS NOT NULL ORDER BY t.closed_at DESC, t.id DESC LIMIT 20"),
-];
+/** Open ones first, the last changed on top, then the last closed on top. */
+export const myTickets = (db: Db, me: SessionUser) =>
+  summaries(db, me, `WHERE ${MINE} ORDER BY t.closed_at IS NOT NULL, COALESCE(t.closed_at, updated_at) DESC, t.id DESC`);
 
 export const openTickets = (db: Db, me: SessionUser) => summaries(db, me, "WHERE t.closed_at IS NULL ORDER BY t.urgent DESC, t.id");
 
+export interface TicketCounts {
+  /** In `myTickets`. */
+  mineUnread: number;
+  /** In `openTickets`, for staff only. `assigned`: yours, or you were asked for help. */
+  open?: number;
+  free?: number;
+  assigned?: number;
+  assignedUnread?: number;
+}
+/** Every open browser asks for these all the time, so they are counted by the database, without making the lists. */
+export function ticketCounts(db: Db, me: SessionUser): TicketCounts {
+  const mine = db.prepare(`SELECT COUNT(*) AS mineUnread FROM tickets t WHERE ${MINE} AND ${HAS_NEWS}`).get(reader(me)) as unknown as TicketCounts;
+  if (!isStaff(me)) return mine;
+  const open = db
+    .prepare(
+      `SELECT COUNT(*) AS open, COUNT(*) FILTER (WHERE t.assignee_id IS NULL) AS free,
+         COUNT(*) FILTER (WHERE ${ON_IT}) AS assigned, COUNT(*) FILTER (WHERE ${ON_IT} AND ${HAS_NEWS}) AS assignedUnread
+       FROM tickets t WHERE t.closed_at IS NULL`,
+    )
+    .get(reader(me)) as object;
+  return { ...mine, ...open };
+}
+
 const PAGE = 50;
+
+/**
+ * The ways to write a word. LIKE takes a-z in both cases, but é and É are different letters to it. So a word with such a
+ * letter is looked for in small letters, in capitals, and with only a capital in front.
+ */
+function spellings(word: string): string[] {
+  if (/^[\0-\x7f]*$/.test(word)) return [word];
+  const small = word.toLowerCase();
+  const [first = ""] = small;
+  return [...new Set([small, small.toUpperCase(), first.toUpperCase() + small.slice(first.length)])];
+}
 
 /** Closed tickets with all words of `q` in the title or the report, or with `q` as number ("12" or "#12"). */
 export function doneTickets(db: Db, me: SessionUser, q: string, before: number | null) {
-  const words = q.split(/\s+/).filter(Boolean).map((word) => `%${word.replace(/[\\%_]/g, "\\$&")}%`);
+  const patterns: Record<string, string> = {};
+  const has = (text: string) => {
+    const name = `text${Object.keys(patterns).length}`;
+    patterns[name] = `%${text.replace(/[\\%_]/g, "\\$&")}%`;
+    return `t.title LIKE :${name} ESCAPE '\\' OR t.body LIKE :${name} ESCAPE '\\'`;
+  };
+  const words = q.split(/\s+/).filter(Boolean).map((word) => `(${spellings(word).map(has).join(" OR ")})`);
   const list = summaries(
     db,
     me,
     `WHERE t.closed_at IS NOT NULL
        AND (:before IS NULL OR (t.closed_at, t.id) < (SELECT b.closed_at, b.id FROM tickets b WHERE b.id = :before))
-       AND (t.id = :number OR NOT EXISTS (
-         SELECT 1 FROM json_each(:words) w WHERE t.title NOT LIKE w.value ESCAPE '\\' AND t.body NOT LIKE w.value ESCAPE '\\'))
+       AND (t.id = :number OR ${words.join(" AND ") || "TRUE"})
      ORDER BY t.closed_at DESC, t.id DESC LIMIT ${PAGE + 1}`,
-    { before, number: Number(/^#?(\d{1,15})$/.exec(q)?.[1] ?? 0), words: JSON.stringify(words) },
+    { before, number: Number(/^#?(\d{1,15})$/.exec(q)?.[1] ?? 0), ...patterns },
   );
   return { tickets: list.slice(0, PAGE), more: list.length > PAGE };
 }

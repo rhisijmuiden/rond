@@ -4,8 +4,12 @@ export interface SmtpMock {
   port: number;
   /** Complete messages with their headers, as they came in. */
   mails: { to: string[]; raw: string }[];
+  /** How often somebody connected. */
+  connections: number;
   /** While true, every message is refused with a temporary error. */
   refuse: boolean;
+  /** What it says to these recipients instead of "ok", such as "550 5.1.1 no such person". Empty: nothing, ever. */
+  answers: Record<string, string>;
   close: () => Promise<void>;
 }
 
@@ -15,10 +19,15 @@ export async function startSmtpMock(): Promise<SmtpMock> {
     let received = "";
     let to: string[] = [];
     let inMessage = false;
+    mock.connections++;
     const say = (line: string) => socket.write(`${line}\r\n`);
     const command = (line: string) => {
       const verb = line.slice(0, 4).toUpperCase();
-      if (verb === "RCPT") to.push(/<(.*)>/.exec(line)![1]!);
+      const recipient = verb === "RCPT" ? /<(.*)>/.exec(line)![1]! : "";
+      const answer = mock.answers[recipient];
+      if (answer !== undefined) return answer && say(answer);
+      if (verb === "RCPT") to.push(recipient);
+      if (verb === "RSET") to = [];
       if (verb === "DATA") inMessage = true;
       say(verb === "DATA" ? "354 go ahead" : verb === "QUIT" ? "221 bye" : "250 ok");
       if (verb === "QUIT") socket.end();
@@ -47,7 +56,9 @@ export async function startSmtpMock(): Promise<SmtpMock> {
   const mock: SmtpMock = {
     port: (server.address() as AddressInfo).port,
     mails: [],
+    connections: 0,
     refuse: false,
+    answers: {},
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
   return mock;
