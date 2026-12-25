@@ -1,0 +1,151 @@
+import { Alert, Card, LoadFailed, Loading, PageHeader, Pill, Ring, buttonClass, cx, useLive, useSession } from "@rond/ui";
+import { X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useSearchParams } from "react-router-dom";
+import type { Person, TicketList, TicketSummary } from "../contract";
+import { useTake, type Outcome } from "../tickets/actions";
+import { DoneList } from "../tickets/DoneList";
+import { FILTERS, arrivals, isOn, matching, type Filter } from "../tickets/list";
+import { peopleIn, shortNames } from "../tickets/names";
+import { Orbit } from "../tickets/Orbit";
+import { COLUMNS, TicketRow } from "../tickets/TicketRow";
+
+/** The tickets that came in while the page was open. */
+function useArrivals(tickets: TicketSummary[] | undefined) {
+  const known = useRef<Set<number> | null>(null);
+  const [arrived, setArrived] = useState<number[]>([]);
+  useEffect(() => {
+    if (!tickets) return;
+    const fresh = arrivals(known.current, tickets);
+    known.current = new Set([...(known.current ?? []), ...tickets.map((ticket) => ticket.id)]);
+    if (fresh.length > 0) setArrived(fresh);
+  }, [tickets]);
+  return arrived;
+}
+
+function Empty({ what }: { what: Filter | "person" }) {
+  const { t } = useTranslation();
+  return (
+    <div role="status" className="flex flex-col items-center gap-3 px-5 py-12 text-center">
+      <Ring value={1} size={64} />
+      <p className="font-semibold">{t(`tickets.empty.${what}`)}</p>
+    </div>
+  );
+}
+
+/** The open tickets, with the picture next to them. */
+function OpenList({ tickets, filter, person }: { tickets: TicketSummary[]; filter: Filter; person: Person | undefined }) {
+  const { t } = useTranslation();
+  const { user } = useSession();
+  const take = useTake();
+  const arrived = useArrivals(tickets);
+  const [outcome, setOutcome] = useState<(Outcome & { id: number }) | null>(null);
+  const [pointed, setPointed] = useState<number | null>(null);
+  const shown = person ? tickets.filter((ticket) => isOn(ticket, person.id)) : matching(tickets, filter, user!.id);
+  const names = useMemo(() => shortNames(peopleIn(tickets)), [tickets]);
+
+  const takeOne = async (ticket: TicketSummary) => setOutcome({ ...(await take(ticket)), id: ticket.id });
+
+  return (
+    <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px] min-[87rem]:grid-cols-[minmax(0,1fr)_420px]">
+      <div className="min-w-0">
+        {outcome && (
+          <Alert tone={outcome.tone} className="mb-4">
+            {outcome.text}{" "}
+            <Link to={`/tickets/${outcome.id}`} className="font-semibold whitespace-nowrap underline underline-offset-3">
+              {t("tickets.view")}
+            </Link>
+          </Alert>
+        )}
+        <Card className="@container overflow-hidden">
+          {shown.length > 0 ? (
+            <>
+              <div aria-hidden className={cx("hidden border-b border-line px-[18px] py-3 text-xs font-semibold text-muted", COLUMNS)}>
+                {(["report", "status", "who", "since"] as const).map((column) => (
+                  <span key={column}>{t(`tickets.columns.${column}`)}</span>
+                ))}
+              </div>
+              <ul>
+                {shown.map((ticket) => (
+                  <TicketRow key={ticket.id} ticket={ticket} names={names} arrived={arrived.includes(ticket.id)} onTake={() => takeOne(ticket)} onPoint={setPointed} />
+                ))}
+              </ul>
+            </>
+          ) : (
+            <Empty what={person ? "person" : filter} />
+          )}
+        </Card>
+        <p aria-live="polite" className="sr-only">
+          {arrived.length > 0 && t("tickets.arrived", { count: arrived.length })}
+        </p>
+      </div>
+      <div className="max-md:hidden xl:sticky xl:top-6">
+        <Orbit tickets={tickets} names={names} pointed={pointed} />
+      </div>
+    </div>
+  );
+}
+
+/** What the tickets page shows is in its address, so a link and the back button work: ?show=free, ?who=3 or ?show=done&q=laptop. */
+export function TicketsPage() {
+  const { t } = useTranslation();
+  const { user } = useSession();
+  const [params, setParams] = useSearchParams();
+  const { data, error, refresh } = useLive<TicketList>("/api/tickets");
+  const show = params.get("show");
+  const done = show === "done";
+  const filter = FILTERS.find((f) => f === show) ?? "all";
+  const personId = Number(params.get("who"));
+  const people = data?.tickets.flatMap((ticket) => (ticket.assignee ? [ticket.assignee, ...ticket.helpers] : ticket.helpers));
+  const person = personId ? (people?.find((p) => p.id === personId) ?? { id: personId, name: t("tickets.somebody") }) : undefined;
+  const search = useCallback((q: string) => setParams(q ? { show: "done", q } : { show: "done" }, { replace: true }), [setParams]);
+
+  return (
+    <>
+      <PageHeader
+        title={t(done ? "tickets.doneTitle" : "tickets.title")}
+        description={t(done ? "tickets.doneIntro" : "tickets.intro")}
+        actions={
+          <Link to="/" className={buttonClass("secondary")}>
+            {t("tickets.new")}
+          </Link>
+        }
+      />
+      <div role="group" aria-label={t("tickets.filter")} className="mb-4 flex flex-wrap gap-2.5">
+        {FILTERS.map((f) => (
+          <Pill key={f} on={!done && !person && filter === f} onClick={() => setParams(f === "all" ? {} : { show: f })}>
+            {t(`tickets.filters.${f}`)} <span className="ml-0.5 font-normal tabular-nums">{data && matching(data.tickets, f, user!.id).length}</span>
+          </Pill>
+        ))}
+        <Pill on={done} onClick={() => setParams({ show: "done" })}>
+          {t("tickets.filters.done")}
+        </Pill>
+        {person && (
+          <Pill on aria-label={t("tickets.clearPerson", { name: person.name })} onClick={() => setParams({})} className="inline-flex items-center gap-1.5">
+            {person.name}
+            <X className="size-3.5 shrink-0" aria-hidden />
+          </Pill>
+        )}
+      </div>
+      {done ? (
+        <DoneList query={params.get("q") ?? ""} onQuery={search} />
+      ) : !data ? (
+        error ? (
+          <LoadFailed onRetry={() => void refresh()} />
+        ) : (
+          <Loading />
+        )
+      ) : (
+        <>
+          {error !== null && (
+            <Alert tone="warn" className="mb-4">
+              {t("tickets.stale")}
+            </Alert>
+          )}
+          <OpenList tickets={data.tickets} filter={filter} person={person} />
+        </>
+      )}
+    </>
+  );
+}

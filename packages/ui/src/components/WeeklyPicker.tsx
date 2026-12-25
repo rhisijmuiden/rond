@@ -30,7 +30,7 @@ export function WeeklyPicker({ label, value, fallback, hint, onChange }: Props) 
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <div className="grid min-w-60 flex-1 grid-cols-7 gap-1">
             {WEEK.map((day) => (
-              <Pill key={day} on={moment.days.includes(day)} aria-label={weekdayName(day, i18n.language, "long")} className="px-0!" onClick={() => toggle(day)}>
+              <Pill key={day} on={moment.days.includes(day)} aria-label={`${weekdayName(day, i18n.language, "short")}, ${weekdayName(day, i18n.language, "long")}`} className="px-0! text-center!" onClick={() => toggle(day)}>
                 {weekdayName(day, i18n.language, "short")}
               </Pill>
             ))}

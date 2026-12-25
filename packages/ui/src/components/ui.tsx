@@ -1,5 +1,5 @@
 import { AlertTriangle, CheckCircle2, ChevronDown, CircleAlert, Info, Loader2 } from "lucide-react";
-import { useEffect, useId, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { useEffect, useId, useState, type ButtonHTMLAttributes, type ComponentProps, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useSession } from "../session";
 
@@ -16,15 +16,16 @@ const VARIANTS: Record<Variant, string> = {
 /** The look of a button, for links that act as one. */
 export const buttonClass = (variant: Variant = "primary", size: "sm" | "md" = "md") =>
   cx(
-    "inline-flex items-center justify-center gap-2 rounded-md font-semibold whitespace-nowrap transition-colors disabled:opacity-50",
+    "inline-flex items-center justify-center gap-2 rounded-md font-semibold whitespace-nowrap transition-colors disabled:opacity-50 aria-busy:opacity-50",
     size === "sm" ? "min-h-10 px-3.5 text-[13px]" : "min-h-11 px-4.5",
     VARIANTS[variant],
   );
 
-export function Button({ variant, size, loading, icon, className, children, disabled, type = "button", ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: "sm" | "md"; loading?: boolean; icon?: ReactNode }) {
+/** While it is `loading` a press does nothing. It is not `disabled` then: that would take the focus away. */
+export function Button({ variant, size, loading, icon, className, children, onClick, type = "button", ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: "sm" | "md"; loading?: boolean; icon?: ReactNode }) {
   return (
-    <button {...rest} type={type} disabled={disabled || loading} aria-busy={loading || undefined} className={cx(buttonClass(variant, size), className)}>
-      {loading ? <Loader2 className="size-4 animate-spin" aria-hidden /> : icon}
+    <button {...rest} type={type} aria-disabled={loading || undefined} aria-busy={loading || undefined} onClick={(e) => (loading ? e.preventDefault() : onClick?.(e))} className={cx(buttonClass(variant, size), className)}>
+      {loading ? <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden /> : icon}
       {children}
     </button>
   );
@@ -40,7 +41,7 @@ export function IconButton({ label, className, children, ...rest }: ButtonHTMLAt
 }
 
 /** One choice out of a few, side by side. Dark on the aubergine menu, neutral on a page. */
-export function Segmented<T extends string>({ label, value, options, onChange, className }: { label: string; value: T; options: { value: T; label: string; title?: string }[]; onChange: (v: T) => void; className?: string }) {
+export function Segmented<T extends string>({ label, value, options, onChange, className }: { label: string; value: T; options: { value: T; label: string; /** Read aloud after a short label such as "NL". */ title?: string }[]; onChange: (v: T) => void; className?: string }) {
   return (
     <div role="group" aria-label={label} className={cx("grid auto-cols-fr grid-flow-col gap-[3px] rounded-[9px] bg-white/8 p-[3px]", className)}>
       {options.map((o) => (
@@ -48,7 +49,7 @@ export function Segmented<T extends string>({ label, value, options, onChange, c
           key={o.value}
           type="button"
           aria-pressed={o.value === value}
-          aria-label={o.title}
+          aria-label={o.title && `${o.label}, ${o.title}`}
           onClick={() => onChange(o.value)}
           className={cx("min-h-9 rounded-[7px] px-1 text-[13px] font-semibold transition-colors", o.value === value ? "bg-white text-ink" : "text-sidebar-fg hover:bg-white/8 hover:text-white")}
         >
@@ -66,7 +67,7 @@ export function Pill({ on, className, ...rest }: ButtonHTMLAttributes<HTMLButton
       type="button"
       {...rest}
       aria-pressed={on}
-      className={cx("min-h-10 rounded-md border px-3.5 text-[13px] font-semibold transition-colors", on ? "border-ink bg-ink text-white dark:border-fg dark:bg-fg dark:text-ink" : "border-line bg-surface hover:border-brand-light", className)}
+      className={cx("min-h-10 rounded-md border px-3.5 py-1.5 text-left text-[13px] font-semibold [overflow-wrap:anywhere] transition-colors", on ? "border-ink bg-ink text-white dark:border-fg dark:bg-fg dark:text-ink" : "border-line bg-surface hover:border-brand-light", className)}
     />
   );
 }
@@ -105,12 +106,14 @@ export function PageHeader({ title, description, actions }: { title: string; des
   const { info } = useSession();
   const app = info?.app.name;
   useEffect(() => {
-    document.title = app ? `${title} | ${app}` : title;
+    if (!app) return;
+    document.title = `${title} | ${app}`;
+    return () => void (document.title = app); // so the sign-in page does not tell what somebody was looking at
   }, [title, app]);
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-5">
-      <div className="max-w-[720px] min-w-0">
-        <h1 className="text-[27px] leading-[1.15] tracking-[-0.02em] md:text-[34px]">{title}</h1>
+      <div className="max-w-[720px] min-w-0 [overflow-wrap:anywhere]">
+        <h1 className="text-[27px] leading-[1.15] tracking-[-0.02em] text-balance md:text-[34px]">{title}</h1>
         {description && <p className="mt-1.5 text-muted">{description}</p>}
       </div>
       {actions}
@@ -118,19 +121,26 @@ export function PageHeader({ title, description, actions }: { title: string; des
   );
 }
 
-export function Field({ label, hint, optional, children, className }: { label: ReactNode; hint?: ReactNode; optional?: boolean; /** Spread the argument on the control: it ties the label and the hint to it. */ children: (control: { id: string; "aria-describedby": string | undefined }) => ReactNode; className?: string }) {
+/** What a control needs to be tied to its label, hint and error. */
+export interface ControlProps {
+  id: string;
+  "aria-describedby": string | undefined;
+  "aria-invalid": true | undefined;
+}
+
+export function Field({ label, hint, error, optional, children, className }: { label: ReactNode; hint?: ReactNode; /** What is wrong with the value; takes the place of the hint. */ error?: ReactNode; optional?: boolean; /** Spread the argument on the control. */ children: (control: ControlProps) => ReactNode; className?: string }) {
   const { t } = useTranslation();
   const id = useId();
-  const hintId = hint ? `${id}-hint` : undefined;
+  const below = error || hint;
   return (
     <div className={cx("flex min-w-0 flex-col gap-1.5", className)}>
       <label htmlFor={id} className="font-semibold">
         {label} {optional && <span className="font-normal text-muted">({t("common.optional")})</span>}
       </label>
-      {children({ id, "aria-describedby": hintId })}
-      {hint && (
-        <p id={hintId} className="text-[13px] text-muted">
-          {hint}
+      {children({ id, "aria-describedby": below ? `${id}-hint` : undefined, "aria-invalid": error ? true : undefined })}
+      {below && (
+        <p id={`${id}-hint`} className={cx("text-[13px]", error ? "font-semibold text-bad" : "text-muted")}>
+          {below}
         </p>
       )}
     </div>
@@ -138,13 +148,16 @@ export function Field({ label, hint, optional, children, className }: { label: R
 }
 
 /* 16px on a phone: below that iOS zooms in when a field gets the focus. */
-const CONTROL = "w-full rounded-md border border-control bg-bg px-3 text-base text-fg transition-colors placeholder:text-muted hover:border-muted disabled:opacity-60 md:text-sm";
-export const Input = ({ className, ...p }: InputHTMLAttributes<HTMLInputElement>) => <input {...p} className={cx(CONTROL, "h-[46px]", className)} />;
-export const Textarea = ({ className, ...p }: TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea {...p} className={cx(CONTROL, "min-h-28 py-2.5 font-mono text-xs", className)} />;
+const CONTROL = "w-full rounded-md border border-control bg-bg px-3 text-base text-fg transition-colors placeholder:text-muted hover:border-muted disabled:opacity-60 aria-invalid:border-bad md:text-sm";
+export const Input = ({ className, ...p }: ComponentProps<"input">) => <input {...p} className={cx(CONTROL, "h-[46px]", className)} />;
+/** Grows along with the text, where the browser can do that. */
+export const Textarea = ({ className, ...p }: ComponentProps<"textarea">) => <textarea {...p} className={cx(CONTROL, "field-sizing-content max-h-[60dvh] min-h-28 py-2.5", className)} />;
+/** For keys and certificates. */
+export const CodeArea = (p: ComponentProps<"textarea">) => <Textarea spellCheck={false} {...p} className="font-mono text-xs!" />;
 
 const parseList = (text: string) => text.split(/[,;\s]+/).filter(Boolean);
 /** A few short values in one field, separated by commas or spaces. */
-export function ListInput({ values, onValues, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange"> & { values: string[]; onValues: (v: string[]) => void }) {
+export function ListInput({ values, onValues, ...rest }: Omit<ComponentProps<"input">, "value" | "onChange"> & { values: string[]; onValues: (v: string[]) => void }) {
   const [text, setText] = useState(values.join(", "));
   // The server may return the list in another form after saving.
   if (parseList(text).join() !== values.join()) setText(values.join(", "));
@@ -162,7 +175,7 @@ export function ListInput({ values, onValues, ...rest }: Omit<InputHTMLAttribute
   );
 }
 
-export const Select = ({ className, ...p }: SelectHTMLAttributes<HTMLSelectElement>) => (
+export const Select = ({ className, ...p }: ComponentProps<"select">) => (
   <span className={cx("relative block", className)}>
     <select {...p} className={cx(CONTROL, "h-[46px] appearance-none truncate pr-9")} />
     <ChevronDown className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted" aria-hidden />
@@ -199,6 +212,20 @@ export function Switch({ checked, onChange, label, description, disabled }: { ch
   );
 }
 
+/** A tick box as a row of its own, large enough for a thumb. */
+export function Tick({ checked, onChange, label, description, icon }: { checked: boolean; onChange: (v: boolean) => void; label: ReactNode; description?: ReactNode; /** Shown before the label. */ icon?: ReactNode }) {
+  return (
+    <label className={cx("flex cursor-pointer items-start gap-3 rounded-md border px-3.5 py-3 transition-colors", checked ? "border-brand bg-brand-soft" : "border-line hover:border-brand-light")}>
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 size-[18px] shrink-0 accent-brand" />
+      {icon}
+      <span className="min-w-0 [overflow-wrap:anywhere]">
+        <span className="block font-semibold">{label}</span>
+        {description && <span className="block text-[13px] text-muted">{description}</span>}
+      </span>
+    </label>
+  );
+}
+
 export type Tone = "neutral" | "brand" | "ok" | "warn" | "bad" | "info";
 const TONES: Record<Tone, string> = {
   neutral: "bg-surface-2 text-fg",
@@ -208,8 +235,8 @@ const TONES: Record<Tone, string> = {
   bad: "bg-bad-soft text-bad",
   info: "bg-info-soft text-info",
 };
-export const Chip = ({ tone = "neutral", children }: { tone?: Tone; children: ReactNode }) => (
-  <span className={cx("inline-flex items-center gap-1.5 rounded-[6px] px-2.5 py-[3px] text-xs font-semibold whitespace-nowrap", TONES[tone])}>{children}</span>
+export const Chip = ({ tone = "neutral", children, className }: { tone?: Tone; children: ReactNode; className?: string }) => (
+  <span className={cx("inline-flex items-center gap-1.5 rounded-[6px] px-2.5 py-[3px] text-xs font-semibold whitespace-nowrap", TONES[tone], className)}>{children}</span>
 );
 
 const ALERT_ICON = { neutral: Info, brand: Info, info: Info, ok: CheckCircle2, warn: AlertTriangle, bad: CircleAlert };

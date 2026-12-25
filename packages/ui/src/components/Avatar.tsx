@@ -1,3 +1,4 @@
+import { UserRound } from "lucide-react";
 import { cx } from "./ui";
 
 const TONES = 5;
@@ -8,11 +9,11 @@ export function initials(name: string) {
   return letters.toUpperCase();
 }
 
-/** Initials in a circle. The colour follows the id, so a person looks the same everywhere. */
-export function Avatar({ id, name, className }: { id: number; name: string; className?: string }) {
+/** Initials in a circle. The colour follows the id, so a person looks the same everywhere. No id is an account that is gone. */
+export function Avatar({ id, name, className = "size-9 text-xs" }: { id: number | null; name: string; /** How large. */ className?: string }) {
   return (
-    <span aria-hidden className={cx("avatar inline-grid size-9 shrink-0 place-items-center rounded-full text-xs font-bold", `avatar-${id % TONES}`, className)}>
-      {initials(name)}
+    <span aria-hidden className={cx("avatar inline-grid shrink-0 place-items-center rounded-full font-bold", id !== null && `avatar-${id % TONES}`, className)}>
+      {id === null ? <UserRound className="size-1/2" /> : initials(name)}
     </span>
   );
 }

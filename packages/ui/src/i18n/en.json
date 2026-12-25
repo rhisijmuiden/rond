@@ -328,6 +328,18 @@
     "inTest": "Still in test",
     "kinds": { "added": "New", "changed": "Changed", "improved": "Better", "fixed": "Fixed", "removed": "Gone" }
   },
+  "order": {
+    "drag": "Drag to change the order",
+    "up": "Move {{name}} up",
+    "down": "Move {{name}} down",
+    "moved": "{{name}} is now number {{place}} of {{total}}"
+  },
+  "pictures": {
+    "count": "{{place}} of {{total}}",
+    "previous": "Previous picture",
+    "next": "Next picture",
+    "open": "Open in a new tab"
+  },
   "errors": {
     "generic": "Something went wrong. Try again.",
     "withReason": "Something went wrong: {{reason}}",
@@ -335,6 +347,7 @@
     "load": "This could not be loaded.",
     "forbidden": "You are not allowed to do this.",
     "not_found": "This no longer exists. Reload the page.",
+    "too_large": "This is too large for the server.",
     "validation_failed": "Something is not right in one of the fields. Have another look.",
     "username_taken": "This person is already in the list.",
     "username_invalid": "A username consists of letters, digits, dots and dashes.",

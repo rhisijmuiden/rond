@@ -3,7 +3,7 @@ import { useEffect, useState, type InputHTMLAttributes } from "react";
 import { useTranslation } from "react-i18next";
 import { get, post } from "../api";
 import { Dialog } from "../components/Dialog";
-import { Alert, Button, Field, Input, Select, Switch, Textarea, cx } from "../components/ui";
+import { Alert, Button, CodeArea, Field, Input, Select, Switch, cx } from "../components/ui";
 import { useErrorText } from "../errors";
 import type { Result } from "../settings";
 
@@ -316,7 +316,7 @@ export function TargetDialog({ initial, onClose, onSaved }: { /** null: a new lo
             ) : (
               <>
                 <Field label={t("backup.fields.privateKey")} className="md:col-span-2">
-                  {(f) => <Textarea {...f} spellCheck={false} value={String(c.privateKey)} onChange={(e) => change({ privateKey: e.target.value })} placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" />}
+                  {(f) => <CodeArea {...f} value={String(c.privateKey)} onChange={(e) => change({ privateKey: e.target.value })} placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" />}
                 </Field>
                 {field("passphrase", { type: "password", optional: true, wide: true })}
               </>

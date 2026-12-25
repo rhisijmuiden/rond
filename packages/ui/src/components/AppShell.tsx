@@ -1,11 +1,12 @@
 import { Info, LogOut, ShieldAlert, type LucideIcon } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { NavLink, useLocation } from "react-router-dom";
-import { post, put } from "../api";
+import { NavLink, useLocation, useNavigationType } from "react-router-dom";
+import { put } from "../api";
 import { brandLogoOnDark, brandName } from "../brand";
 import { LANGUAGES, currentLanguage, showLanguage, type Language } from "../i18n";
-import { hasRole, type Role } from "../roles";
+import { useKeepFocus } from "../keepFocus";
+import { hasRole, type Access } from "../roles";
 import { useSession } from "../session";
 import { setTheme, useTheme } from "../theme";
 import { Avatar } from "./Avatar";
@@ -21,12 +22,14 @@ export interface NavItem {
   /** Only the exact path counts as this item (for "/"). */
   end?: boolean;
   /** Hide from people without this role (admins see everything). */
-  role?: Role;
+  role?: Access;
+  /** Shown behind the label, such as a `NavCount`. */
+  badge?: ComponentType;
 }
 export interface NavGroup {
   /** i18n key */
   label: string;
-  role?: Role;
+  role?: Access;
   items: NavItem[];
 }
 
@@ -54,6 +57,17 @@ export function Byline() {
     <span className="flex items-center gap-[7px] text-xs text-sidebar-fg/80">
       {t("nav.by")}
       <img src={brandLogoOnDark} alt={brandName} className="block h-[22px]" />
+    </span>
+  );
+}
+
+/** A number behind a menu item. `label` says what is counted, for who cannot see where it stands. */
+export function NavCount({ value, label, news }: { value: number; label: string; /** Something new for this person: stands out. */ news?: boolean }) {
+  if (!value) return null;
+  return (
+    <span className={cx("ml-auto grid h-5 min-w-5 place-items-center rounded-full px-1.5 font-mono text-xs", news ? "bg-white font-semibold text-ink" : "bg-white/14 text-white")}>
+      <span aria-hidden>{value > 99 ? "99+" : value}</span>
+      <span className="sr-only">, {label}</span>
     </span>
   );
 }
@@ -92,6 +106,7 @@ function Navigation({ nav }: { nav: NavGroup[] }) {
                 <NavLink to={item.to} end={item.end} className={({ isActive }) => cx(ROW, "focus-visible:-outline-offset-2", isActive ? "bg-brand text-white dark:bg-brand-dark" : IDLE)}>
                   <item.icon className="size-5 shrink-0" strokeWidth={1.8} aria-hidden />
                   {t(item.label)}
+                  {item.badge && <item.badge />}
                 </NavLink>
               </li>
             ))}
@@ -104,18 +119,18 @@ function Navigation({ nav }: { nav: NavGroup[] }) {
 
 function Account() {
   const { t } = useTranslation();
-  const { user, refresh } = useSession();
+  const { user, signOut } = useSession();
   if (!user) return null;
   const name = user.displayName || user.username;
   return (
     <div className="flex items-center gap-1 md:-mx-1">
       <NavLink
         to="/account"
-        aria-label={`${t("account.title")}: ${name}`}
         className={({ isActive }) => cx("flex min-h-11 min-w-0 items-center gap-2.5 rounded-md transition-colors md:flex-1 md:px-2 md:py-1.5", isActive ? "md:bg-white/12" : "md:hover:bg-white/7")}
       >
-        <Avatar id={user.id} name={name} className="size-11 md:size-9" />
-        <span className="min-w-0 leading-tight max-md:hidden">
+        <Avatar id={user.id} name={name} className="size-11 text-sm md:size-9 md:text-xs" />
+        <span className="sr-only">{t("account.title")}: </span>
+        <span className="min-w-0 leading-tight max-md:sr-only">
           <span className="block truncate font-semibold text-white">{name}</span>
           <span className="block truncate text-xs text-sidebar-fg/80">{(user.roles.length ? user.roles : ["customer"]).map((r) => t(`roles.${r}.name`)).join(", ")}</span>
         </span>
@@ -124,7 +139,7 @@ function Account() {
         type="button"
         aria-label={t("nav.logout")}
         title={t("nav.logout")}
-        onClick={() => void post("/api/auth/logout").finally(refresh)}
+        onClick={() => void signOut()}
         className={cx("grid size-11 shrink-0 place-items-center rounded-md max-md:hidden", IDLE)}
       >
         <LogOut className="size-[18px]" strokeWidth={1.8} aria-hidden />
@@ -139,7 +154,7 @@ function Sidebar({ nav, onInfo }: { nav: NavGroup[]; onInfo: () => void }) {
   const theme = useTheme();
   const updateReady = !!update?.lastCheck?.available;
   return (
-    <div className="on-dark flex flex-col gap-2.5 bg-sidebar p-3.5 text-sidebar-fg md:sticky md:top-0 md:h-dvh md:w-[236px] md:shrink-0 md:gap-[22px] md:overflow-y-auto md:pt-[26px] md:pb-4">
+    <header className="on-dark flex flex-col gap-2.5 bg-sidebar p-3.5 text-sidebar-fg md:sticky md:top-0 md:h-dvh md:w-[236px] md:shrink-0 md:gap-[22px] md:overflow-y-auto md:pt-[26px] md:pb-4">
       <div className="flex items-center justify-between px-1 text-white md:flex-col md:items-start md:gap-2 md:px-3">
         <Wordmark className="h-6 md:h-[31px]" />
         <Byline />
@@ -158,7 +173,7 @@ function Sidebar({ nav, onInfo }: { nav: NavGroup[]; onInfo: () => void }) {
             { value: "dark", label: t("nav.dark") },
           ]}
           onChange={setTheme}
-          className="max-md:flex-[1.3]"
+          className="max-md:flex-[1.7]"
         />
         <button type="button" onClick={onInfo} className={cx(ROW, IDLE, "max-md:w-11 max-md:justify-center max-md:px-0")}>
           <span className="relative">
@@ -172,7 +187,7 @@ function Sidebar({ nav, onInfo }: { nav: NavGroup[]; onInfo: () => void }) {
           <span className="font-mono text-xs max-md:hidden">v{info?.version}</span>
         </button>
       </div>
-    </div>
+    </header>
   );
 }
 
@@ -182,7 +197,7 @@ function InitialPasswordBanner() {
   const { initialPasswordInUse, user } = useSession();
   if (!initialPasswordInUse) return null;
   return (
-    <div className="flex items-start gap-3 bg-warn-soft px-4 py-3 text-warn md:px-10">
+    <aside className="flex items-start gap-3 bg-warn-soft px-4 py-3 text-warn md:px-10">
       <ShieldAlert className="mt-0.5 size-[18px] shrink-0" aria-hidden />
       <p>
         {t("auth.initialPassword")}{" "}
@@ -190,25 +205,33 @@ function InitialPasswordBanner() {
           {t("auth.initialPasswordAction")}
         </NavLink>
       </p>
-    </div>
+    </aside>
   );
 }
 
 export function AppShell({ nav, children }: { nav: NavGroup[]; children: ReactNode }) {
   const { t } = useTranslation();
   const [infoOpen, setInfoOpen] = useState(false);
-  const { pathname } = useLocation();
+  const { pathname, key } = useLocation();
+  const back = useNavigationType() === "POP";
   const main = useRef<HTMLElement>(null);
+  useKeepFocus(main);
   const firstPage = useRef(true);
-  // A new page starts at the top, and screen readers and the keyboard go along with it.
+  const heights = useRef(new Map<string, number>());
+  // A new page starts at the top, a page you go back to where you left it. Screen readers and the keyboard go along.
   useEffect(() => {
     if (firstPage.current) {
       firstPage.current = false;
       return;
     }
-    window.scrollTo(0, 0);
+    window.scrollTo(0, (back && heights.current.get(key)) || 0);
     main.current?.focus({ preventScroll: true });
-  }, [pathname]);
+  }, [pathname]); // and not when only a filter in the address changes
+  useEffect(() => {
+    const remember = () => void heights.current.set(key, window.scrollY);
+    window.addEventListener("scroll", remember, { passive: true });
+    return () => window.removeEventListener("scroll", remember);
+  }, [key]);
   return (
     <div className="min-h-dvh md:flex">
       <a href="#main" className="absolute top-2 left-2 z-20 -translate-y-20 rounded-md bg-surface px-4 py-2.5 font-semibold shadow-card focus:translate-y-0">

@@ -1,12 +1,12 @@
 import { LogOut } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { post, put } from "../api";
+import { put } from "../api";
+import { RoleChips } from "../components/RoleChips";
 import { Alert, Button, Field, Input, PageHeader, SettingsCard } from "../components/ui";
 import { useErrorText } from "../errors";
 import { useSession, type SessionUser } from "../session";
 import type { Result } from "../settings";
-import { RoleChips } from "./People";
 
 /** Runs one of the forms on this page and remembers what came of it. */
 function useAction() {
@@ -97,7 +97,7 @@ function Password() {
 
 export function AccountPage() {
   const { t } = useTranslation();
-  const { user, refresh } = useSession();
+  const { user, signOut } = useSession();
   if (!user) return null;
   const local = user.authProvider === "local";
   return (
@@ -106,7 +106,7 @@ export function AccountPage() {
         title={t("account.title")}
         description={user.username}
         actions={
-          <Button variant="secondary" icon={<LogOut className="size-4" aria-hidden />} onClick={() => void post("/api/auth/logout").finally(refresh)}>
+          <Button variant="secondary" icon={<LogOut className="size-4" aria-hidden />} onClick={() => void signOut()}>
             {t("nav.logout")}
           </Button>
         }

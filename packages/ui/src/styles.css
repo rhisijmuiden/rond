@@ -89,11 +89,13 @@
     font-weight: 700;
   }
   button, [role="switch"], select, summary { cursor: pointer; }
-  button:disabled, select:disabled { cursor: not-allowed; }
+  button:disabled, button[aria-busy="true"], select:disabled { cursor: not-allowed; }
   :focus-visible {
     outline: 3px solid var(--ui-focus);
     outline-offset: 2px;
   }
+  /* Cards and rows that only get the focus from the page itself (keepFocus.ts): the line stays within their edges. */
+  [tabindex="-1"]:focus-visible { outline-offset: -3px; }
   /* Aubergine surfaces: the menu, the login page and dark panels. */
   .on-dark { --ui-focus: var(--brand-sidebar-text); }
   ::selection { background: color-mix(in srgb, var(--brand-primary) 30%, transparent); }
@@ -103,6 +105,8 @@
   /* The ring: open while something is under way, closed and pink when it is done. */
   .ring-arc { transition: stroke-dasharray 0.7s var(--ease-ring), stroke 0.3s; }
   .ring-draw { animation: ring-draw 1.6s var(--ease-ring); }
+  /* What came in while the page was open lights up for a moment. */
+  .arrived { animation: arrived 4s ease-out; }
 
   .avatar { background: var(--brand-surface-2); color: var(--brand-text); }
   .avatar-0 { background: var(--brand-primary-dark); color: white; }
@@ -123,6 +127,9 @@
 
 @keyframes ring-draw {
   from { stroke-dasharray: 0 1000; }
+}
+@keyframes arrived {
+  from, 40% { background: var(--ui-brand-soft); }
 }
 
 @media (prefers-reduced-motion: reduce) {

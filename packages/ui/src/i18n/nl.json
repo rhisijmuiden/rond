@@ -328,6 +328,18 @@
     "inTest": "Nog in test",
     "kinds": { "added": "Nieuw", "changed": "Gewijzigd", "improved": "Beter", "fixed": "Opgelost", "removed": "Weg" }
   },
+  "order": {
+    "drag": "Sleep om de volgorde te veranderen",
+    "up": "{{name}} omhoog",
+    "down": "{{name}} omlaag",
+    "moved": "{{name}} staat nu op plaats {{place}} van {{total}}"
+  },
+  "pictures": {
+    "count": "{{place}} van {{total}}",
+    "previous": "Vorige afbeelding",
+    "next": "Volgende afbeelding",
+    "open": "Openen in een nieuw tabblad"
+  },
   "errors": {
     "generic": "Er ging iets mis. Probeer het opnieuw.",
     "withReason": "Er ging iets mis: {{reason}}",
@@ -335,6 +347,7 @@
     "load": "Dit kon niet worden geladen.",
     "forbidden": "Hier heb je de rechten niet voor.",
     "not_found": "Dit bestaat niet meer. Laad de pagina opnieuw.",
+    "too_large": "Dit is te groot voor de server.",
     "validation_failed": "Er klopt iets niet in een van de velden. Kijk ze nog eens na.",
     "username_taken": "Deze persoon staat al in de lijst.",
     "username_invalid": "Een gebruikersnaam bestaat uit letters, cijfers, punten en streepjes.",

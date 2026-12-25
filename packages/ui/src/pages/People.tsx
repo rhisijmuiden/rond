@@ -5,7 +5,8 @@ import { Link } from "react-router-dom";
 import { del, get, post, put } from "../api";
 import { Avatar } from "../components/Avatar";
 import { ConfirmDialog, Dialog } from "../components/Dialog";
-import { Alert, Button, Card, Chip, Field, IconButton, Input, LoadFailed, Loading, PageHeader, Pill, cx, type Tone } from "../components/ui";
+import { RoleChips } from "../components/RoleChips";
+import { Alert, Button, Card, Chip, Field, IconButton, Input, LoadFailed, Loading, PageHeader, Pill, Tick, cx } from "../components/ui";
 import { useErrorText } from "../errors";
 import { currentLanguage, formatDateTime } from "../i18n";
 import { ROLES, type Role } from "../roles";
@@ -23,22 +24,6 @@ interface Person {
   lastSeenAt: string | null;
 }
 
-const ROLE_TONE: Record<Role, Tone> = { fixer: "info", lead: "warn", admin: "bad" };
-
-export function RoleChips({ roles }: { roles: Role[] }) {
-  const { t } = useTranslation();
-  return (
-    <span className="flex flex-wrap gap-1.5">
-      {roles.length === 0 && <Chip>{t("roles.customer.name")}</Chip>}
-      {roles.map((r) => (
-        <Chip key={r} tone={ROLE_TONE[r]}>
-          {t(`roles.${r}.name`)}
-        </Chip>
-      ))}
-    </span>
-  );
-}
-
 /** Someone's roles as large tick boxes, each with what it allows. */
 function RolePicker({ value, onChange }: { value: Role[]; onChange: (roles: Role[]) => void }) {
   const { t } = useTranslation();
@@ -46,18 +31,9 @@ function RolePicker({ value, onChange }: { value: Role[]; onChange: (roles: Role
     <fieldset>
       <legend className="mb-1.5 font-semibold">{t("people.roles")}</legend>
       <div className="grid gap-2">
-        {ROLES.map((r) => {
-          const on = value.includes(r);
-          return (
-            <label key={r} className={cx("flex cursor-pointer items-start gap-3 rounded-md border px-3.5 py-3 transition-colors", on ? "border-brand bg-brand-soft" : "border-line hover:border-brand-light")}>
-              <input type="checkbox" checked={on} onChange={() => onChange(ROLES.filter((x) => (x === r ? !on : value.includes(x))))} className="mt-0.5 size-[18px] shrink-0 accent-brand" />
-              <span>
-                <span className="block font-semibold">{t(`roles.${r}.name`)}</span>
-                <span className="block text-[13px] text-muted">{t(`roles.${r}.hint`)}</span>
-              </span>
-            </label>
-          );
-        })}
+        {ROLES.map((r) => (
+          <Tick key={r} checked={value.includes(r)} onChange={(on) => onChange(ROLES.filter((x) => (x === r ? on : value.includes(x))))} label={t(`roles.${r}.name`)} description={t(`roles.${r}.hint`)} />
+        ))}
       </div>
       <p className="mt-1.5 text-[13px] text-muted">{t("people.rolesHint")}</p>
     </fieldset>

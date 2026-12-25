@@ -1,0 +1,139 @@
+import { Alert, Button, Card, ConfirmDialog, Field, Pill, Select, Switch, del, patch, put, refreshLive, useErrorText, useInOrder, useLive } from "@rond/ui";
+import { Trash2 } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
+import type { Category, Ticket } from "../contract";
+import { changeTicket, ticketUrl } from "./actions";
+import { ColleagueOptions, useColleagues } from "./dialogs";
+import { useNameOf } from "./parts";
+
+/**
+ * A choice that is only made with the button next to it. With the arrow keys someone passes every option on the way,
+ * and each of those would be a change with a message to somebody.
+ */
+function Choice({ label, value, action, onSave, children }: { label: string; value: string; /** What the button says when this is picked. */ action: (value: string) => string; onSave: (value: string) => Promise<void>; children: ReactNode }) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    await onSave(picked!);
+    setBusy(false);
+    setPicked(null);
+  };
+  return (
+    <Field label={label}>
+      {(f) => (
+        <div className="flex gap-2">
+          <Select {...f} className="min-w-0 flex-1" value={picked ?? value} onChange={(e) => setPicked(e.target.value === value ? null : e.target.value)}>
+            {children}
+          </Select>
+          {picked !== null && (
+            <Button loading={busy} onClick={() => void save()}>
+              {action(picked)}
+            </Button>
+          )}
+        </div>
+      )}
+    </Field>
+  );
+}
+
+function DeleteTicket({ ticket }: { ticket: Ticket }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const [asking, setAsking] = useState(false);
+  return (
+    <>
+      <Button variant="ghost" size="sm" className="-ml-3.5 text-bad!" icon={<Trash2 className="size-4" aria-hidden />} onClick={() => setAsking(true)}>
+        {t("ticket.delete")}
+      </Button>
+      {asking && (
+        <ConfirmDialog
+          title={t("ticket.deleteTitle", { id: ticket.id })}
+          action={t("ticket.delete")}
+          onClose={() => setAsking(false)}
+          onConfirm={async () => {
+            await del(ticketUrl(ticket.id));
+            navigate("/tickets", { replace: true });
+            void refreshLive("/api/");
+          }}
+        >
+          {t("ticket.deleteText")}
+        </ConfirmDialog>
+      )}
+    </>
+  );
+}
+
+/** Everything about a ticket that is not its next step: whose it is, what it is about, how urgent. Only what this person may change. */
+export function Manage({ ticket }: { ticket: Ticket }) {
+  const { t } = useTranslation();
+  const nameOf = useNameOf();
+  const errorText = useErrorText();
+  const inOrder = useInOrder();
+  const { can, assignee, category } = ticket;
+  const [problem, setProblem] = useState<string | null>(null);
+  /** Shown right away, also when the line is slow. */
+  const [next, setNext] = useState<Partial<Pick<Ticket, "status" | "urgent">>>({});
+  const { status, urgent } = { ...ticket, ...next };
+  const people = useColleagues(can.assign);
+  const categories = useLive<{ categories: Category[] }>(can.category ? "/api/categories" : null).data?.categories ?? [];
+  if (!can.assign && !can.category && !can.status && !can.urgent && !can.delete) return null;
+
+  const save = async (call: Promise<Ticket>) => {
+    setProblem(null);
+    try {
+      await changeTicket(call);
+    } catch (e) {
+      setProblem(errorText(e));
+    }
+  };
+  const change = (values: object) => save(patch<Ticket>(ticketUrl(ticket.id), values));
+  const flip = async (values: typeof next) => {
+    setNext((others) => ({ ...others, ...values }));
+    if ((await inOrder(() => change(values))) !== null) setNext({});
+  };
+
+  return (
+    <Card className="space-y-5 p-5">
+      <h2 className="text-lg leading-snug tracking-tight">{t("ticket.manage")}</h2>
+      {can.assign && (
+        <Choice label={t("ticket.assign")} action={(id) => t(id ? "ticket.assignSave" : "ticket.assignNobody")} value={String(assignee?.id ?? "")} onSave={(id) => save(put<Ticket>(`${ticketUrl(ticket.id)}/assignee`, { userId: id ? Number(id) : null }))}>
+          <option value="">{t("who.nobody")}</option>
+          {assignee && !people.some((p) => p.id === assignee.id) && <option value={assignee.id}>{assignee.name}</option>}
+          <ColleagueOptions people={people} ticket={ticket} />
+        </Choice>
+      )}
+      {can.category && (
+        <Choice label={t("ticket.category")} action={() => t("ticket.categorySave")} value={String(category.id)} onSave={(id) => change({ categoryId: Number(id) })}>
+          {!categories.some((c) => c.id === category.id) && <option value={category.id}>{nameOf(category.name)}</option>}
+          {categories.map((c) => (
+            <option key={c.id} value={c.id}>
+              {nameOf(c.name)}
+            </option>
+          ))}
+        </Choice>
+      )}
+      {can.status && (
+        <fieldset>
+          <legend className="mb-1.5 font-semibold">{t("ticket.progress")}</legend>
+          <div className="flex flex-wrap gap-2">
+            {(["busy", "waiting"] as const).map((s) => (
+              <Pill key={s} on={status === s} onClick={() => status !== s && void flip({ status: s })}>
+                {t(`status.${s}`)}
+              </Pill>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      {can.urgent && <Switch checked={urgent} onChange={(on) => void flip({ urgent: on })} label={t("status.urgent")} description={t("ticket.urgentHint")} />}
+      {problem && <Alert tone="bad">{problem}</Alert>}
+      {can.delete && (
+        <div className="border-t border-line pt-3">
+          <DeleteTicket ticket={ticket} />
+        </div>
+      )}
+    </Card>
+  );
+}

@@ -2,7 +2,7 @@ import { PlugZap, Send } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { post } from "../api";
-import { Alert, Button, Field, Input, ListInput, PageHeader, Select, SettingsCard, Switch, Textarea } from "../components/ui";
+import { Alert, Button, CodeArea, Field, Input, ListInput, PageHeader, Select, SettingsCard, Switch } from "../components/ui";
 import { SaveBar, useSettingsForm } from "../settings";
 
 interface MailConfig {
@@ -166,7 +166,7 @@ export function MailPage() {
                 <Field label={t("mail.dkimDomain")}>{(f) => <Input {...f} spellCheck={false} value={dkim.domain} onChange={(e) => changeDkim({ domain: e.target.value })} placeholder="example.com" />}</Field>
                 <Field label={t("mail.dkimSelector")}>{(f) => <Input {...f} spellCheck={false} value={dkim.selector} onChange={(e) => changeDkim({ selector: e.target.value })} placeholder="rond" />}</Field>
                 <Field label={t("mail.dkimKey")} className="md:col-span-2">
-                  {(f) => <Textarea {...f} spellCheck={false} value={dkim.privateKey} onChange={(e) => changeDkim({ privateKey: e.target.value })} placeholder="-----BEGIN PRIVATE KEY-----" />}
+                  {(f) => <CodeArea {...f} value={dkim.privateKey} onChange={(e) => changeDkim({ privateKey: e.target.value })} placeholder="-----BEGIN PRIVATE KEY-----" />}
                 </Field>
               </div>
             )}
