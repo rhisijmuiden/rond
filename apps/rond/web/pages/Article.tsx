@@ -146,6 +146,7 @@ function Reading({ article }: { article: Article }) {
     onUndo: () => steps.put(steps.done),
     onProblem: () => {
       steps.put([]);
+      document.getElementById("main")!.focus({ preventScroll: true });
       window.scrollTo({ top: 0, behavior: "smooth" }); // there it stands now
     },
   });

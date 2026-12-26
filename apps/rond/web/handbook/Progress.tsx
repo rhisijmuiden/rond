@@ -35,7 +35,7 @@ export function Progress({ steps, done, onDone, answer }: { /** Their names. */ 
   const asks = !closed && !next;
   const button = "max-[75rem]:min-h-12 min-[75rem]:w-full min-[75rem]:px-2";
   return (
-    <aside
+    <section
       aria-label={t("handbook.steps.title")}
       className={cx(
         "border-line bg-surface min-[75rem]:sticky min-[75rem]:top-[calc(var(--standstill,0px)+1.5rem)] min-[75rem]:flex min-[75rem]:flex-col min-[75rem]:items-center min-[75rem]:gap-3.5 min-[75rem]:rounded-lg min-[75rem]:border min-[75rem]:px-3.5 min-[75rem]:pt-5.5 min-[75rem]:pb-4 min-[75rem]:text-center min-[75rem]:shadow-card print:hidden",
@@ -91,6 +91,6 @@ export function Progress({ steps, done, onDone, answer }: { /** Their names. */ 
           {seen ? t("handbook.steps.next", { step: next }) : t("handbook.steps.start")}
         </Button>
       )}
-    </aside>
+    </section>
   );
 }
