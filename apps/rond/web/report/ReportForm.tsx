@@ -55,7 +55,7 @@ function SentDialog({ sent, onClose }: { sent: Sent; onClose: () => void }) {
 
 /** Three fields and a picture: that is all it takes to report something. */
 export function ReportForm() {
-  const { data, error, refresh } = useLive<{ categories: Category[] }>("/api/categories");
+  const { data, error, refresh } = useLive<{ categories: Category[]; mailbox: string | null }>("/api/categories");
   const mine = useLive<TicketList>("/api/tickets/mine"); // an answer to one of them is shown above the form
   const [waited, setWaited] = useState(false);
   useKeepPlace(); // on a phone somebody can be at the list below it
@@ -66,12 +66,12 @@ export function ReportForm() {
     return () => clearTimeout(timer);
   }, [!data]);
 
-  if (data && (mine.data || mine.error || waited)) return <Fields categories={data.categories} mine={mine.data?.tickets} />;
+  if (data && (mine.data || mine.error || waited)) return <Fields categories={data.categories} mailbox={data.mailbox} mine={mine.data?.tickets} />;
   return <Card className="p-5 md:p-[22px]">{error ? <LoadFailed onRetry={refresh} /> : <Loading />}</Card>;
 }
 
 /** Apart from the waiting above: only once the form is on the page can it say itself that a report was not sent. */
-function Fields({ categories, mine }: { categories: Category[]; mine: TicketSummary[] | undefined }) {
+function Fields({ categories, mailbox, mine }: { categories: Category[]; /** Where people can mail instead, while that works. */ mailbox: string | null; mine: TicketSummary[] | undefined }) {
   const { t } = useTranslation();
   const nameOf = useNameOf();
   const listOf = useListOf();
@@ -169,6 +169,14 @@ function Fields({ categories, mine }: { categories: Category[]; mine: TicketSumm
           </Button>
         </div>
       </form>
+      {mailbox && (
+        <p className="mt-[18px] border-t border-line pt-4 text-small [overflow-wrap:anywhere] text-muted">
+          {t("report.orMail")}{" "}
+          <a href={`mailto:${mailbox}`} className="font-semibold text-link underline underline-offset-3">
+            {mailbox}
+          </a>
+        </p>
+      )}
       {(sent ?? found) && (
         <SentDialog
           sent={(sent ?? found)!}
