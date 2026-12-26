@@ -145,7 +145,6 @@ export class Mailbox {
   turnOff(off: Off) {
     this.db.transaction(() => {
       this.choose({ on: false, off });
-      this.note({ failingSince: null, error: null, inARow: 0, nextAt: null, alerted: false });
       this.letGo();
     });
   }

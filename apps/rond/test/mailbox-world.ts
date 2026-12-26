@@ -1,7 +1,8 @@
 /** Rond with a mailbox in Microsoft 365, and the people around it. For the tests of what comes in by mail. */
 import assert from "node:assert/strict";
-import type { Role } from "@rond/platform";
+import { SESSION_COOKIE, startSession, type Role } from "@rond/platform";
 import { startGraphMock, type GraphMock } from "../../../packages/platform/test/graph-mock.ts";
+import { browser } from "../../../packages/platform/test/helpers.ts";
 import type { Delivery, Item, MailboxMock } from "../../../packages/platform/test/mailbox-mock.ts";
 import type { Message, Ticket } from "../server/ticket-view.ts";
 import { ok, somebody, startRond, type Somebody, type TestPlatform } from "./helpers.ts";
@@ -30,17 +31,25 @@ export interface Piled {
 export type Piles = { check: Piled[]; other: Piled[] };
 
 export class MailWorld {
-  private constructor(public t: TestPlatform, readonly graph: GraphMock, readonly admin: Somebody) {}
+  readonly admin: Somebody;
+  private constructor(public t: TestPlatform, readonly graph: GraphMock) {
+    this.db.prepare("UPDATE users SET roles = '[]'").run(); // the first administrator would only be in the way
+    this.admin = this.person("alex", ["admin"]);
+  }
 
   /** Reading is off, everything else is there: a sign-in with Microsoft, and Rond sends from the mailbox. */
-  static async start(root?: string) {
+  static async start() {
     const graph = await startGraphMock();
-    Object.assign(process.env, { ROND_SSO_AUTHORITY: `${graph.base}/login`, ROND_GRAPH_URL: `${graph.base}/graph/v1.0` });
-    const t = await startRond(root);
-    t.p.ctx.db.prepare("UPDATE users SET roles = '[]'").run(); // the first administrator would only be in the way
+    Object.assign(process.env, { ROND_SSO_AUTHORITY: `${graph.base}/login`, ROND_GRAPH_URL: `${graph.base}/graph/v1.0`, ROND_GRAPH_BACKOFF_MS: "1" });
+    const t = await startRond();
     t.p.sso.saveConfig({ ...APP, enabled: true, publicUrl: "https://rond.example.com", allowedDomains: ["example.com"] });
     t.p.mail.saveConfig({ enabled: true, via: "microsoft", mailbox: BOX, alertRecipients: ["alerts@example.com"] });
-    return new MailWorld(t, graph, colleague(t, "alex", ["admin"]));
+    return new MailWorld(t, graph);
+  }
+  /** Rond stops and starts again, with the same data. */
+  async restart() {
+    await this.t.p.server.close();
+    this.t = await startRond(this.t.root);
   }
   /** Ends every test: whatever happened, Rond only read. */
   async stop() {
@@ -55,8 +64,19 @@ export class MailWorld {
   get db() {
     return this.t.p.ctx.db;
   }
-  person(name: string, roles: Role[] = [], language: "en" | "nl" = "en") {
-    return colleague(this.t, name, roles, language);
+  person(name: string, roles: Role[] = [], language: "en" | "nl" = "en"): Somebody {
+    const { id, person, cookies } = somebody(this.t, name, roles, { language });
+    this.db.prepare("UPDATE users SET username = email, auth_provider = 'entra' WHERE id = ?").run(id); // as with everybody who signs in with Microsoft
+    // Signs in again for every question: Rond can stop and start in between, and the clock can jump days.
+    const call: ReturnType<typeof browser> = Object.assign(
+      (...question: Parameters<typeof call>) => {
+        const fresh = browser(this.t.p);
+        fresh.cookies.set(SESSION_COOKIE, startSession(this.db, id));
+        return fresh(...question);
+      },
+      { cookies },
+    );
+    return Object.assign(call, { id, person });
   }
 
   on(body: object = { categoryId: 1 }) {
@@ -81,9 +101,13 @@ export class MailWorld {
     return item;
   }
 
+  /** Rond does things by itself too. */
+  async until(done: () => boolean) {
+    while (!done()) await new Promise((resolve) => setTimeout(resolve, 1));
+  }
   /** Everything that has to go out is gone. */
-  async sent() {
-    while (this.count("mail_outbox") > 0) await new Promise((resolve) => setTimeout(resolve, 1));
+  sent() {
+    return this.until(() => this.count("mail_outbox") === 0);
   }
   count(from: string) {
     return (this.db.prepare(`SELECT COUNT(*) AS n FROM ${from}`).get() as { n: number }).n;
@@ -100,10 +124,4 @@ export class MailWorld {
   async said(id = 1) {
     return (await this.ticket(id)).messages.filter((m) => m.kind !== "event").map((m: Message) => [m.kind, m.author?.name, m.body]);
   }
-}
-
-function colleague(t: TestPlatform, name: string, roles: Role[] = [], language: "en" | "nl" = "en") {
-  const who = somebody(t, name, roles, { language });
-  t.p.ctx.db.prepare("UPDATE users SET username = email, auth_provider = 'entra' WHERE id = ?").run(who.id); // as with everybody who signs in with Microsoft
-  return who;
 }

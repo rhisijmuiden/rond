@@ -33,10 +33,9 @@ export function registerMailbox(server: FastifyInstance, platform: Platform, mai
       address: mailbox.address,
       state: mailbox.state,
       off: on ? null : (off ?? (restoredAt ? "restored" : "never")),
-      error,
-      nextAt,
+      // How it went before it was turned off says nothing any more.
+      ...(on ? { error, nextAt, failingSince } : { error: null, nextAt: null, failingSince: null }),
       lastOkAt,
-      failingSince,
       startAt,
       inbox,
       othersClosed,
