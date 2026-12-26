@@ -6,7 +6,7 @@ import { Fragment, Slice, type Node } from "@tiptap/pm/model";
 import { AllSelection, EditorState, NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import type { Kind } from "../../shared/handbook/contract";
 import { FORMAT, readDoc, SPEC } from "../../shared/handbook/format";
-import { addressIn, addressOver } from "../handbook/text/addresses";
+import { addressIn, addressOver, short } from "../handbook/text/addresses";
 import { blocks, kept } from "../handbook/text/blocks";
 import en from "../handbook/text/i18n/en.json";
 import nl from "../handbook/text/i18n/nl.json";
@@ -124,7 +124,8 @@ test("an address that is pasted over words makes a link of them, and an address 
   const [words, address, longer] = [[p("Zie |de server| dus")], "https://example.com/live", "https://example.com/live?key=1"];
   assert.equal(over(words, address, p(address)), address);
   assert.equal(over(words, longer, p(piece("Titel van de pagina", longer))), longer);
-  assert.equal(over(words, "https://example.com/li...", p(piece("https://example.com/li...", longer))), longer);
+  assert.equal(over(words, "https://example.com/li...", p(piece("https://example.com/li...", longer), " ")), longer);
+  assert.equal(over(words, "https://name:geheim@example.com", p("https://name:geheim@example.com")), null);
   assert.equal(over([p("Zie | dus")], address, p(address)), null);
   assert.equal(over([p("|een"), p("twee|")], address, p(address)), null);
   for (const old of [address, "stream.example.com", "10.0.0.12:8080 "]) assert.equal(over([p(`Ga naar |${old}| toe`)], address, p(address)), null, old);
@@ -139,6 +140,7 @@ test("what somebody types in the field for a link is an address, or something to
     ["encoder", ""], ["de encoder", ""], ["3.35", ""], ["javascript:alert(1)", ""], ["file:///etc/passwd", ""], ["https://name:geheim@example.com", ""],
   ];
   for (const [typed, address] of addresses) assert.equal(addressIn(typed) ?? "", address, typed);
+  assert.deepEqual(["https://example.com/a/", "http://10.0.0.12:8080/", "mailto:help@example.com"].map(short), ["example.com/a", "10.0.0.12:8080", "help@example.com"]);
 });
 
 test("a picture that is still on its way is not kept yet, and leaves no box without anything in it", () => {
