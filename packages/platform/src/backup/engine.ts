@@ -487,6 +487,9 @@ function cleanSnapshot(dir: string, now: Db) {
     // The run that made this backup was still "running" in its own copy.
     // And the next backup is a full one: retention can have removed what it would build on since then.
     db.exec("DELETE FROM sessions; DELETE FROM backup_runs WHERE status = 'running'; UPDATE backup_runs SET manifest = NULL");
+    // Two copies that read one mailbox make two tickets of every mail. So it is off until somebody turns it on again, and
+    // the moment tells that nobody did this by hand.
+    db.prepare("UPDATE settings SET value = json_set(value, '$.on', json('false'), '$.restoredAt', ?) WHERE key = 'mailIn' AND value ->> '$.on'").run(new Date().toISOString());
     // A number that was given out since then never comes back: a link in a mail, or an answer that still waits in a
     // browser, would end up at another ticket or person.
     for (const { name, seq } of now.prepare("SELECT name, seq FROM sqlite_sequence").all() as { name: string; seq: number }[]) {

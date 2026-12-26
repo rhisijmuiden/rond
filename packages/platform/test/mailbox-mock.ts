@@ -3,7 +3,6 @@
  * awkward where the real one is. Every test that reads ends with a look at `mistakes`: what such an app must never do.
  */
 import { randomUUID } from "node:crypto";
-import { once } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { GraphMessage } from "../src/index.ts";
 import type { Answer } from "./graph-mock.ts";
@@ -98,8 +97,9 @@ export class MailboxMock {
   /** Every question, as somebody would write it. */
   asked: string[] = [];
   mistakes: string[] = [];
+  /** What still has to go wrong: see `play`. */
+  plays: { when: RegExp; how: ErrorCode | "cut" | "line" | Answer; times: number }[] = [];
   private known: { open: string[] | "all"; since: number; asked: number } | null = null;
-  private plays: { when: RegExp; how: ErrorCode | "cut" | "line" | Answer; times: number }[] = [];
   private busy = new Set<ServerResponse>();
   private count = 0;
 
@@ -262,12 +262,9 @@ export class MailboxMock {
     if (file.type === "link") return refuse("MethodNotAllowed");
     const fails = file.fails?.shift();
     if (fails) return refuse(fails);
-    // In pieces, and nobody says how many there will be.
-    const bytes = (file.bytes ?? Buffer.from("From: ...")).subarray(0, file.cut);
+    // Nobody says beforehand how many bytes there will be.
     res.writeHead(200, { "content-type": file.contentType ?? "application/octet-stream", "request-id": randomUUID() });
-    for (let at = 0; at < bytes.length && !res.destroyed; at += 65_536) if (!res.write(bytes.subarray(at, at + 65_536))) await Promise.race([once(res, "drain"), once(res, "close")]);
-    if (file.cut === undefined) res.end();
-    else res.destroy();
+    res.write((file.bytes ?? Buffer.from("From: ...")).subarray(0, file.cut), () => (file.cut === undefined ? res.end() : res.destroy()));
   }
 }
 

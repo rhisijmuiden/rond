@@ -89,21 +89,52 @@ test("public address: null until it is filled in", () => {
   assert.equal(t.p.publicUrl(), "https://rond.example.com");
 });
 
-test("mail: extra headers, an id and a date are sent along", async () => {
+test("mail: extra headers, an id, a date and what it answers are sent along", async () => {
   const smtp = await startSmtpMock();
   try {
     assert.equal(t.p.mail.isEnabled, false);
-    t.p.mail.saveConfig(smtpMockConfig(smtp));
+    t.p.mail.saveConfig({ ...smtpMockConfig(smtp), replyTo: "help@example.com" });
     assert.equal(t.p.mail.isEnabled, true);
     const mail = { to: "jan@example.com", subject: "Hello", text: "Hi" };
-    await t.p.mail.send({ ...mail, headers: { "Auto-Submitted": "auto-generated" }, id: "1a2b", date: new Date("2026-01-01T12:00:00Z") });
+    const answer = { replyTo: "support@example.com", inReplyTo: "<3c4d@example.com>", references: "<1a2b@example.com> <3c4d@example.com>" };
+    await t.p.mail.send({ ...mail, ...answer, headers: { "Auto-Submitted": "auto-generated" }, id: "1a2b", date: new Date("2026-01-01T12:00:00Z") });
     assert.deepEqual(smtp.mails[0]!.to, ["jan@example.com"]);
-    for (const line of [/^Auto-Submitted: auto-generated\r$/m, /^Message-ID: <1a2b@example\.com>\r$/m, /^Date: Thu, 01 Jan 2026 12:00:00 \+0000\r$/m]) assert.match(smtp.mails[0]!.raw, line);
-    await t.p.mail.send(mail);
-    assert.match(smtp.mails[1]!.raw, /^Message-ID: <[\w-]{20,}@example\.com>\r$/m, "without an id it gets one of its own");
+    for (const line of ["Auto-Submitted: auto-generated", "Message-ID: <1a2b@example.com>", "Date: Thu, 01 Jan 2026 12:00:00 +0000", "Reply-To: support@example.com", "In-Reply-To: <3c4d@example.com>", "References: <1a2b@example.com> <3c4d@example.com>"])
+      assert.ok(smtp.mails[0]!.raw.split("\r\n").includes(line), line);
+    await t.p.mail.send({ ...mail, replyTo: undefined });
+    assert.match(smtp.mails[1]!.raw, /^Reply-To: help@example\.com\r$/m, "the one of the settings");
+    assert.doesNotMatch(smtp.mails[1]!.raw, /^(In-Reply-To|References):/m);
   } finally {
     await smtp.close();
   }
+});
+
+test("mail: an alert and the test mail have an id like the others, each its own", async () => {
+  const smtp = await startSmtpMock();
+  try {
+    t.p.mail.saveConfig({ ...smtpMockConfig(smtp), alertRecipients: ["jan@example.com"] });
+    await t.p.mail.alert("Backup FAILED", "The disk is full.");
+    await (await signedIn(t.p))("POST", "/api/settings/mail/test", { to: "jan@example.com" });
+    const ids = smtp.mails.map(({ raw }) => /^Message-ID: <([0-9a-f]{32})@example\.com>\r$/m.exec(raw)?.[1]);
+    assert.equal(new Set(ids.filter(Boolean)).size, 2);
+  } finally {
+    await smtp.close();
+  }
+});
+
+test("mail: everybody who waits hears that it may work now", async (ctx) => {
+  const smtp = await startSmtpMock();
+  ctx.after(() => smtp.close());
+  const heard: string[] = [];
+  t.p.mail.onRepaired(() => heard.push("one"));
+  t.p.mail.onRepaired(() => heard.push("two"));
+  const admin = await signedIn(t.p);
+  const hears = async (question: Promise<{ status: number }>) => [(await question).status, heard.splice(0)];
+  assert.deepEqual(await hears(admin("PATCH", "/api/settings/mail", smtpMockConfig(smtp))), [200, ["one", "two"]]);
+  assert.deepEqual(await hears(admin("POST", "/api/settings/mail/test", { to: "jan@example.com" })), [200, ["one", "two"]]);
+  assert.deepEqual(await hears(admin("PATCH", "/api/settings/sso", { clientId: "another app" })), [200, ["one", "two"]], "mail can go through the same app");
+  smtp.refuse = true;
+  assert.deepEqual(await hears(admin("POST", "/api/settings/mail/test", { to: "jan@example.com" })), [200, []], "that did not work");
 });
 
 test("mail: one connection for several, and what went wrong with the others", async (ctx) => {

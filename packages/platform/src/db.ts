@@ -95,6 +95,9 @@ export const MIGRATIONS: string[] = [
    CREATE INDEX backup_runs_started ON backup_runs(started_at);`,
   // users.mail_refused: the address that the mail server refused, until a mail to this person goes out.
   `ALTER TABLE users ADD COLUMN mail_refused TEXT;`,
+  // users.mail_bounced: the address that a mail came back from. Not in mail_refused: Microsoft takes every mail at first, so
+  // the next one that goes out says nothing.
+  `ALTER TABLE users ADD COLUMN mail_bounced TEXT;`,
 ];
 
 export const dbFile = (dataDir: string) => join(dataDir, "app.db");
