@@ -28,8 +28,8 @@ const PORT = { starttls: 587, tls: 465, none: 25 };
 
 export function MailPage() {
   const { t } = useTranslation();
-  const form = useSettingsForm<MailConfig>("/api/settings/mail", { together: ["host", "port", "security", "minTlsVersion", "verifyCertificate", "auth"] });
-  const { saved, draft: cfg, change, dirty, busy, run, payload } = form;
+  const form = useSettingsForm<MailConfig>("/api/settings/mail", { along: { auth: ["host", "port", "security", "minTlsVersion", "verifyCertificate"] } });
+  const { saved, draft: cfg, change, dirty, busy, run } = form;
   const [testTo, setTestTo] = useState("");
   const [noAddress, setNoAddress] = useState(false);
   useEffect(() => {
@@ -54,8 +54,8 @@ export function MailPage() {
       // A code of our own, or else what the mail server or Microsoft said.
       return r.ok ? { tone: "ok", text: success } : { tone: "bad", text: t([`errors.${r.error}`, microsoft ? "errors.mail_app_failed" : "mail.failed"], { reason: r.error ?? "" }) };
     });
-  const verify = () => call("verify", "/api/settings/mail/verify", { config: payload() }, t("mail.verifyOk"));
-  const sendTest = () => call("test", "/api/settings/mail/test", { to: testTo.trim(), config: payload() }, t(cfg.enabled ? "mail.testSent" : "mail.testSentOff", { address: testTo.trim() }));
+  const verify = () => call("verify", "/api/settings/mail/verify", { config: cfg }, t("mail.verifyOk"));
+  const sendTest = () => call("test", "/api/settings/mail/test", { to: testTo.trim(), config: cfg }, t(cfg.enabled ? "mail.testSent" : "mail.testSentOff", { address: testTo.trim() }));
 
   return (
     <>

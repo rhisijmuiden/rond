@@ -83,8 +83,9 @@ test("mail: a stored secret only goes to the server that it was saved for", asyn
   const secrets = { password: "s3cret-pass", oauth2ClientSecret: "client-secret", oauth2RefreshToken: "refresh" };
   const config = { host: "smtp.example.com", auth: { username: "u@example.com", oauth2TokenUrl: "https://login.example.com/token", ...secrets }, dkim: { privateKey: "dkim-key" } };
   const saved = await save(config);
-  for (const method of ["password", "oauth2"]) {
-    for (const change of [{ host: "smtp.example.net" }, { port: 25 }, { security: "none" }]) await refused({ ...saved, auth: { ...saved.auth, method }, ...change });
+  for (const change of [{ host: "smtp.example.net" }, { port: 25 }, { security: "none" }]) {
+    for (const method of ["password", "oauth2"]) await refused({ ...saved, auth: { ...saved.auth, method }, ...change });
+    assert.equal((await api("PATCH", "/api/settings/mail", change)).body.error, "secret_needed", "also when the page sends nothing else");
   }
   // Each of the two is enough to be refused.
   for (const known of ["oauth2ClientSecret", "oauth2RefreshToken"]) {
@@ -97,6 +98,19 @@ test("mail: a stored secret only goes to the server that it was saved for", asyn
     await save({ ...saved, host: "smtp.example.net", ...unused });
     const { auth, dkim } = p.mail.getConfig();
     assert.deepEqual([auth.password, auth.oauth2ClientSecret, auth.oauth2RefreshToken, dkim.privateKey], ["", "", "", "dkim-key"]);
+  }
+});
+
+test("settings: what is not sent stays as it is, so two people can save at the same moment", async () => {
+  for (const [url, one, other] of [
+    ["/api/settings/mail", { fromName: "Rond" }, { replyTo: "info@example.com" }],
+    ["/api/settings/sso", { buttonLabel: "Office 365" }, { allowedDomains: ["example.com"] }],
+    ["/api/backup/schedule", { retentionFull: 9 }, { notifyOnSuccess: true }],
+    ["/api/system/update/settings", { channel: "test" }, { autoCheck: false }],
+  ] as const) {
+    const before = (await api("PATCH", url, {})).body;
+    await Promise.all([api("PATCH", url, one), api("PATCH", url, other)]);
+    assert.deepEqual((await api("PATCH", url, {})).body, { ...before, ...one, ...other }, url);
   }
 });
 

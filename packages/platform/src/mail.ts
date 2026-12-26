@@ -3,7 +3,7 @@ import type { Mail } from "nodemailer";
 import type SMTPPool from "nodemailer/lib/smtp-pool/index.js";
 import * as z from "zod";
 import type { PlatformContext } from "./context.js";
-import { HttpError } from "./context.js";
+import { HttpError, saveRoute } from "./context.js";
 import type { GraphMail } from "./mail-graph.js";
 
 const KEY = "mail";
@@ -114,8 +114,9 @@ export class MailService {
     return cfg;
   }
 
+  /** A field that is not there stays as it is. */
   saveConfig(input: unknown) {
-    const next = this.merge(input);
+    const next = this.merge({ ...this.getPublicConfig(), ...(input as object) });
     for (const [a, b] of SECRET_FIELDS) {
       const o = next[a] as Record<string, string>;
       o[b] = o[b] ? this.ctx.secrets.encrypt(o[b]!) : "";
@@ -273,7 +274,7 @@ export class MailService {
 
 export function registerMail(app: FastifyInstance, ctx: PlatformContext, mail: MailService) {
   app.get("/api/settings/mail", async () => mail.getPublicConfig());
-  app.put("/api/settings/mail", async (req) => {
+  saveRoute(app, "/api/settings/mail", async (req) => {
     mail.saveConfig(req.body);
     mail.onRepaired?.();
     return mail.getPublicConfig();

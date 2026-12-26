@@ -8,40 +8,44 @@ const OPENED = { enabled: false, keep: 4, targetIds: [] as number[], nextRuns: n
 /** What the server has. */
 let there: typeof OPENED;
 let refuses = false;
+const calls: string[] = [];
 Object.assign(globalThis, {
   window: new EventTarget(),
-  fetch: async (_url: string, { method, body }: RequestInit) => {
-    if (method === "PUT" && refuses) return new Response('{"error":"cron_invalid"}', { status: 400 });
-    if (method === "PUT") there = { ...there, ...JSON.parse(String(body)) };
+  fetch: async (url: string, { method, body }: RequestInit) => {
+    calls.push(`${method} ${url} ${body}`);
+    if (refuses) return new Response('{"error":"cron_invalid"}', { status: 400 });
+    there = { ...there, ...JSON.parse(String(body)) };
     return Response.json(there);
   },
 });
-const save = (edits: Partial<typeof OPENED>) => saveEdits<typeof OPENED>(URL, edits, ({ nextRuns: _n, ...sent }) => sent);
+const save = (edits: Partial<typeof OPENED>) => saveEdits<typeof OPENED>(URL, edits);
 
 beforeEach(() => {
   refuses = false;
+  calls.length = 0;
   there = { ...OPENED, nextRuns: "tomorrow" };
   unsaved.clear();
 });
 
 test("what is different, also inside a list", () => {
-  assert.deepEqual(editsIn(OPENED, OPENED), {});
-  assert.deepEqual(editsIn(OPENED, { ...OPENED, keep: 5, targetIds: [1] }), { keep: 5, targetIds: [1] });
-  assert.deepEqual(editsIn({ ...OPENED, targetIds: [1] }, { ...OPENED, targetIds: [1] }), {});
+  assert.deepEqual(editsIn(OPENED, OPENED, {}), {});
+  assert.deepEqual(editsIn(OPENED, { ...OPENED, keep: 5, targetIds: [1] }, {}), { keep: 5, targetIds: [1] });
+  assert.deepEqual(editsIn({ ...OPENED, targetIds: [1] }, { ...OPENED, targetIds: [1] }, {}), {});
 });
 
-test("a password goes with the server that it was typed for, not with the one of a colleague", () => {
+test("a password takes along the server that it was typed for, and not the other way round", () => {
   const opened = { host: "smtp.example.com", port: 587, password: "", sender: "Rond" };
-  const typed = (now: Partial<typeof opened>) => editsIn(opened, { ...opened, ...now }, ["host", "port", "password"]);
+  const typed = (now: Partial<typeof opened>) => editsIn(opened, { ...opened, ...now }, { password: ["host", "port"] });
   assert.deepEqual(typed({ password: "secret" }), { host: "smtp.example.com", port: 587, password: "secret" });
-  assert.deepEqual(typed({ sender: "Us" }), { sender: "Us" });
+  assert.deepEqual(typed({ port: 465 }), { port: 465 }, "or the password that a colleague has just filled in goes back to the old one");
   assert.deepEqual(typed({}), {});
 });
 
 test("what a colleague saved since the page was opened stays", async () => {
   there = { ...there, enabled: true, targetIds: [1] };
   assert.deepEqual(await save({ keep: 6 }), { enabled: true, keep: 6, targetIds: [1], nextRuns: "tomorrow" });
-  assert.deepEqual(await save({ enabled: false }), { enabled: false, keep: 6, targetIds: [1], nextRuns: "tomorrow" }, "but the last word is for whoever changes the same field");
+  // In one call: before a second one a colleague can save something as well, or somebody else can sign in on this page.
+  assert.deepEqual(calls, [`PATCH ${URL} {"keep":6}`]);
 });
 
 test("once it is saved nobody has to be asked about it, and not before that", async () => {
@@ -52,4 +56,10 @@ test("once it is saved nobody has to be asked about it, and not before that", as
   refuses = false;
   await save({ keep: 6 });
   assert.equal(unsaved.size, 0);
+});
+
+test("what somebody typed while it was being saved stays, also when they walked on to another page", async () => {
+  unsaved.set(URL, { keep: 6, enabled: true });
+  await save({ keep: 6 });
+  assert.deepEqual(unsaved.get(URL), { keep: 6, enabled: true });
 });

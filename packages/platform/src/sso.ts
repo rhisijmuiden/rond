@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import * as oidc from "openid-client";
 import * as z from "zod";
 import type { PlatformContext } from "./context.js";
-import { HttpError, cookieName } from "./context.js";
+import { HttpError, cookieName, saveRoute } from "./context.js";
 import { keepAnAdmin } from "./roles.js";
 import { oneLine } from "./text.js";
 
@@ -124,8 +124,9 @@ export class SsoService {
     return next;
   }
 
+  /** A field that is not there stays as it is. */
   saveConfig(input: unknown) {
-    const next = this.merge(input);
+    const next = this.merge({ ...this.getPublicConfig(), ...(input as object) });
     if (next.enabled && !isComplete(next)) throw new HttpError(400, "sso_incomplete");
     if (this.isEnabled() && !next.enabled) keepAnAdmin(this.ctx.db, false);
     this.ctx.settings.set(KEY, { ...next, clientSecret: next.clientSecret ? this.ctx.secrets.encrypt(next.clientSecret) : "" });
@@ -325,7 +326,7 @@ export function registerSso(app: FastifyInstance, ctx: PlatformContext, sso: Sso
     redirectUri: sso.redirectUri(req),
     callbackPath: SSO_CALLBACK_PATH,
   }));
-  app.put("/api/settings/sso", async (req) => {
+  saveRoute(app, "/api/settings/sso", async (req) => {
     sso.saveConfig(req.body);
     sso.onSave?.();
     return { ...sso.getPublicConfig(), redirectUri: sso.redirectUri(req), callbackPath: SSO_CALLBACK_PATH };

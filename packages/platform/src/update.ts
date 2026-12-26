@@ -8,7 +8,7 @@ import type { FastifyInstance } from "fastify";
 import * as z from "zod";
 import { sha256File } from "./backup/manifest.js";
 import type { PlatformContext } from "./context.js";
-import { HttpError } from "./context.js";
+import { HttpError, saveRoute } from "./context.js";
 import { checksumFor, githubSource, latestRelease, ReleaseError, type ReleaseInfo, type ReleaseSource } from "./releases.js";
 import { hasRole } from "./roles.js";
 import { compareVersions } from "./semver.js";
@@ -75,8 +75,9 @@ export class UpdateService {
     const stored = updateSettingsSchema.parse({ channel, ...this.ctx.settings.get<object>("update", {}) });
     return { ...stored, repository: this.ctx.config.updateRepository };
   }
+  /** A field that is not there stays as it is. */
   saveSettings(input: unknown) {
-    this.ctx.settings.set("update", updateSettingsSchema.parse(input));
+    this.ctx.settings.set("update", updateSettingsSchema.parse({ ...this.getSettings(), ...(input as object) }));
     this.lastCheck = null;
   }
 
@@ -237,7 +238,7 @@ export function registerUpdate(app: FastifyInstance, ctx: PlatformContext, updat
   app.get("/api/system/health", async () => ({ ok: true, version: ctx.config.version }));
   app.get("/api/system/info", async (req) => (hasRole(req.user, "admin") ? updates.systemInfo() : updates.basicInfo()));
   app.get("/api/system/update", async () => ({ settings: updates.getSettings(), ...updates.status() }));
-  app.put("/api/system/update/settings", async (req) => {
+  saveRoute(app, "/api/system/update/settings", async (req) => {
     updates.saveSettings(req.body);
     return updates.getSettings();
   });

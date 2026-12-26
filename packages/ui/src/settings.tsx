@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { get } from "./api";
 import { Alert, Button, LoadFailed, Loading, cx, type Tone } from "./components/ui";
-import { editsIn, saveEdits } from "./edits";
+import { editsIn, saveEdits, type Along } from "./edits";
 import { useErrorText } from "./errors";
 import { unsaved } from "./sending";
 import { takesRoom } from "./takesRoom";
@@ -13,15 +13,13 @@ export interface Result {
 }
 
 interface FormOptions<T> {
-  /** Drops what the server only sends. */
-  toPayload?: (draft: T) => object;
-  /** Fields that say one thing, such as a server and its password: see `editsIn`. */
-  together?: (keyof T)[];
+  /** Such as the server that goes along with its password: see `editsIn`. */
+  along?: Along<T>;
   onSaved?: () => unknown;
 }
 
 /** Loads a settings object, keeps the edited copy and stores it. */
-export function useSettingsForm<T extends object>(url: string, { toPayload = (d) => d, together, onSaved }: FormOptions<T> = {}) {
+export function useSettingsForm<T extends object>(url: string, { along = {}, onSaved }: FormOptions<T> = {}) {
   const { t } = useTranslation();
   const errorText = useErrorText();
   const [saved, setSaved] = useState<T | null>(null);
@@ -54,13 +52,13 @@ export function useSettingsForm<T extends object>(url: string, { toPayload = (d)
       setBusy(null);
     }
   };
-  const edits = saved && draft ? editsIn(saved, draft, together) : {};
+  const edits = saved && draft ? editsIn(saved, draft, along) : {};
   const dirty = Object.keys(edits).length > 0;
   const save = () =>
     run("save", async () => {
-      const data = await saveEdits(url, edits, toPayload);
+      const data = await saveEdits<T>(url, edits);
       setSaved(data);
-      setDraft((now) => ({ ...data, ...editsIn(draft!, now!) })); // somebody can be typing again already
+      setDraft((now) => ({ ...data, ...editsIn(draft!, now!, along) })); // somebody can be typing again already
       onSaved?.();
       return { tone: "ok", text: t("common.saved") };
     });
@@ -74,7 +72,7 @@ export function useSettingsForm<T extends object>(url: string, { toPayload = (d)
     else if (saved) unsaved.delete(url);
   }, [saved, draft]);
   const placeholder: ReactNode = failed ? <LoadFailed onRetry={load} /> : <Loading />;
-  return { saved, draft, change, dirty, busy, result, run, save, payload: () => toPayload(draft!), placeholder };
+  return { saved, draft, change, dirty, busy, result, run, save, placeholder };
 }
 
 const room = takesRoom("--save-bar", 24);

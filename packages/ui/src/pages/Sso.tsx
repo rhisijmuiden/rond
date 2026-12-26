@@ -19,14 +19,12 @@ interface SsoConfig {
   callbackPath: string;
 }
 
-const toPayload = ({ redirectUri: _r, callbackPath: _c, ...config }: SsoConfig) => config;
-
 export function SsoPage() {
   const { t } = useTranslation();
   const { refresh } = useSession();
   // The People page and the start page follow this setting.
-  const form = useSettingsForm<SsoConfig>("/api/settings/sso", { toPayload, together: ["tenantId", "clientId", "clientSecret"], onSaved: refresh });
-  const { draft: cfg, change, busy, run, payload } = form;
+  const form = useSettingsForm<SsoConfig>("/api/settings/sso", { along: { clientSecret: ["tenantId", "clientId"] }, onSaved: refresh });
+  const { draft: cfg, change, busy, run } = form;
   const [alsoMail, setAlsoMail] = useState(false);
   useEffect(() => {
     get<{ via: string }>("/api/settings/mail").then((mail) => setAlsoMail(mail.via === "microsoft"), () => undefined);
@@ -52,7 +50,7 @@ export function SsoPage() {
 
   const test = () =>
     run("test", async () => {
-      const r = await post<{ ok: boolean; error?: string }>("/api/settings/sso/test", { config: payload() });
+      const r = await post<{ ok: boolean; error?: string }>("/api/settings/sso/test", { config: cfg });
       return r.ok ? { tone: "ok", text: t("sso.testOk") } : { tone: "bad", text: t("sso.testFailed", { reason: r.error ?? "" }) };
     });
 

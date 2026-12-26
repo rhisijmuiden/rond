@@ -281,7 +281,7 @@ export function BackupPage() {
   const [error, setError] = useState<string | null>(null);
   /** Somebody started one here, so this page tells how it ended. */
   const [started, setStarted] = useState(false);
-  const schedule = useSettingsForm<Schedule>("/api/backup/schedule", { toPayload: ({ timeZone: _z, nextRuns: _n, failedAt: _f, ...s }) => s });
+  const schedule = useSettingsForm<Schedule>("/api/backup/schedule");
 
   const loadRuns = useCallback(() => get<Runs>("/api/backup/runs").then(setRuns), []);
   const load = useCallback(() => {

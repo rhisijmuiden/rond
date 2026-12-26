@@ -1,7 +1,7 @@
 import { Cron } from "croner";
 import type { FastifyInstance } from "fastify";
 import * as z from "zod";
-import { HttpError, type PlatformContext } from "../context.js";
+import { HttpError, saveRoute, type PlatformContext } from "../context.js";
 import type { MailService } from "../mail.js";
 import type { BackupEngine } from "./engine.js";
 import { randomUUID } from "node:crypto";
@@ -64,8 +64,9 @@ export class BackupScheduler {
     return on.filter(({ id }) => targetIds.includes(id));
   }
 
+  /** A field that is not there stays as it is. */
   save(input: unknown) {
-    const next = scheduleSchema.parse(input);
+    const next = scheduleSchema.parse({ ...this.schedule, ...(input as object) });
     for (const pattern of [next.fullCron, next.incrementalCron]) {
       try {
         this.cron(pattern).stop();
@@ -228,7 +229,7 @@ export function registerBackup(app: FastifyInstance, ctx: PlatformContext, engin
   });
 
   app.get("/api/backup/schedule", async () => scheduler.status());
-  app.put("/api/backup/schedule", async (req) => {
+  saveRoute(app, "/api/backup/schedule", async (req) => {
     scheduler.save(req.body);
     return scheduler.status();
   });

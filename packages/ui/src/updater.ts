@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { get, post, put } from "./api";
+import { get, patch, post } from "./api";
 import { useErrorText } from "./errors";
 import { isInstalling, untilInstalled } from "./installing";
 import { useSession, type Channel, type UpdateCheck, type UpdateInfo, type UpdateSettings } from "./session";
@@ -27,10 +27,7 @@ export function useUpdater() {
 
   const check = () => run("check", async () => setUpdate({ lastCheck: await post<UpdateCheck>("/api/system/update/check") }));
 
-  const saveSettings = async (patch: { channel?: Channel; autoCheck?: boolean }) => {
-    const { channel, autoCheck } = { ...update!.settings, ...patch };
-    setUpdate({ settings: await put<UpdateSettings>("/api/system/update/settings", { channel, autoCheck }) });
-  };
+  const saveSettings = async (change: { channel?: Channel; autoCheck?: boolean }) => setUpdate({ settings: await patch<UpdateSettings>("/api/system/update/settings", change) });
   /** The other channel has other releases, so look there right away. */
   const setChannel = (channel: Channel) =>
     run("settings", async () => {
