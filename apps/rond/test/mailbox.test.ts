@@ -600,6 +600,22 @@ test("by hand: a mail that waits becomes a ticket of the sender, or of whoever t
   const own = await ok<{ ticketId: number }>(w.admin("POST", `/api/settings/mailbox/mails/${bill!.id}/ticket`, { personId: jan.id }));
   assert.deepEqual([(await w.ticket(own.ticketId)).body, (await w.ticket(own.ticketId)).mail!.takenInBy], ["Uw factuur", w.admin.person]);
   assert.ok(w.graph.mails.every(({ raw }) => received(raw).to.endsWith("@example.com")), "nobody outside ever gets a mail");
+
+  // It was not for us, but it is certain that jan sent it, also when the administrator picks him.
+  await w.mail({ to: ["studio@example.com"] });
+  const his = await ok<{ ticketId: number }>(w.admin("POST", `/api/settings/mailbox/mails/${(await waits()).id}/ticket`, { personId: jan.id }));
+  assert.equal((await w.ticket(his.ticketId)).mail!.takenInBy, undefined);
+  // His name is on these, and nobody checked that he sent them.
+  w.box.deliver({ headers: (post) => outside(post, forged) });
+  w.box.deliver({ headers: (post) => [...inside(post), { name: "List-Id", value: "<news.example.com>" }] });
+  w.box.bounce(lastTo(jan).raw.replace(/<[0-9a-f]{32}@/g, `<${"b".repeat(32)}@`), { from: "jan@example.com" });
+  await w.look();
+  const { check, other } = await w.piles();
+  assert.deepEqual([...check, ...other].map((mail) => mail.reason).sort(), ["automatic", "bounce", "outside"]);
+  for (const mail of [...check, ...other]) {
+    const { ticketId } = await ok<{ ticketId: number }>(w.admin("POST", `/api/settings/mailbox/mails/${mail.id}/ticket`));
+    assert.deepEqual((await w.ticket(ticketId)).mail!.takenInBy, w.admin.person, mail.reason);
+  }
 });
 
 test("by hand: added to a ticket, as a reply of who reported it or else as a note", async () => {
@@ -664,9 +680,9 @@ test("by hand: the mail was deleted, two administrators press at once, or nothin
 test("Rond cannot fetch it: that is said, and it stays where it is", async () => {
   await w.mail({ headers: unsure });
   const { id } = (await w.piles()).check[0]!;
-  for (const how of ["ErrorInternalServerError", "line"] as const) {
+  for (const [how, code] of [["ErrorInternalServerError", "mailbox_unreachable"], ["line", "mailbox_unreachable"], ["ErrorAccessDenied", "mailbox_denied"]] as const) {
     w.box.play(/\/messages\/[^/]+\?/, how, 2);
-    await refused(w.admin("POST", `/api/settings/mailbox/mails/${id}/ticket`), 502, "mailbox_unreachable");
+    await refused(w.admin("POST", `/api/settings/mailbox/mails/${id}/ticket`), 502, code);
     w.box.plays = [];
   }
   assert.deepEqual(w.became(), ["waiting unsure"]);

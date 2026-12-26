@@ -173,9 +173,11 @@ test("how long Rond waits: what Microsoft asks for counts, but never more than a
   assert.deepEqual(await after(LIST, "ErrorAccessDenied"), ["mailbox_denied", 1]);
   assert.deepEqual(await after(LIST, "ErrorAccessDenied"), ["mailbox_denied", 35]);
   assert.deepEqual(await after(LIST, "ErrorAccessDenied"), ["mailbox_denied", 35]);
-  w.box.asked = [];
+  const list = mock.method(w.t.p.mail.graph, "list");
   w.t.p.mail.repaired();
-  assert.deepEqual([await w.page().then(() => w.box.asked), w.box.plays.some((one) => one.times > 0)], [[], false], "or Exchange begins to count again");
+  await w.page();
+  assert.equal(list.mock.callCount(), 0, "or Exchange begins to count again");
+  list.mock.restore();
   assert.deepEqual(await after(LIST, [502]), ["mailbox_unreachable", 1]);
   // Something is wrong in Rond itself: then it does not say that all is well.
   mock.method(w.t.p.mail.graph, "list", () => {
