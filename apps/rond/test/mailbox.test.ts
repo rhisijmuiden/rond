@@ -216,6 +216,14 @@ test("the text: only the words, a safe link becomes the real one, and what is to
   await w.mail({ subject: "HTML", fields: { body: { contentType: "html", content: "<b>Hallo</b>" } } });
   assert.equal(w.became()[3], "waiting unreadable");
   assert.equal((await w.piles()).check[0]!.text, null);
+  // Too long for a title: then all of it is on top of the text. But not in every answer.
+  const subject = "Geen geluid ".repeat(15).trim();
+  await w.mail({ subject, text: "In zaal 1." });
+  const { id: last, ...ticket } = await w.ticket(ticketId + 1);
+  assert.deepEqual([ticket.title.length, ticket.body], [120, `${subject}\n\nIn zaal 1.`]);
+  w.box.answer(lastTo(jan).raw, { words: "En in zaal 2." });
+  await w.look();
+  assert.deepEqual(await w.said(last), [["reply", "jan", "En in zaal 2."]]);
 });
 
 test("nothing in it, or encrypted: it waits; only a photo or only a subject is a report", async () => {
@@ -235,6 +243,8 @@ test("nothing in it, or encrypted: it waits; only a photo or only a subject is a
   // A mail with a signature that a program can check is an ordinary mail.
   await w.mail({ itemClass: "IPM.Note.SMIME.MultipartSigned", text: "Ondertekend.", files: [{ name: "smime.p7s", contentType: "application/pkcs7-signature", bytes: Buffer.from("a") }] });
   assert.equal((await w.ticket(3)).body, "Ondertekend.");
+  await w.mail({ text: "", files: [{ name: "setup.exe", bytes: Buffer.from("a") }] });
+  assert.equal((await w.ticket(4)).body, "(alleen een bestand)", "also when it stays in the mailbox");
 });
 
 test("files come along: pictures to look at, others to download, and what stays out has its name in the ticket and the mail", async () => {
@@ -473,6 +483,15 @@ test("too many within an hour: the rest waits, and an administrator can take it 
   await ok(w.admin("POST", `/api/settings/mailbox/mails/${mail!.id}/ticket`));
   await w.sent();
   assert.deepEqual([w.became(), (await w.ticket(21)).files.length, lastTo(jan).says], [["ticket #21"], 1, "We hebben je mail"]);
+  // And of answers.
+  w.db.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 60) INSERT INTO ticket_messages (ticket_id, author_id, kind, internal, body, created_at) SELECT 1, ${jan.id}, 'reply', 0, 'x', strftime('%FT%H:%M:%fZ', 'now') FROM n`);
+  w.box.answer(lastTo(jan).raw, { words: "Nummer 61" });
+  await w.look();
+  assert.equal(w.became()[1], "waiting tooMany #21");
+  const [answer] = (await w.piles()).check;
+  assert.match(answer!.text!, /^Nummer 61\r?\n[^]*Van: Support/, "all of it, so nobody has to guess what Rond left out");
+  await ok(w.admin("POST", `/api/settings/mailbox/mails/${answer!.id}/add`, { ticketId: 21 }));
+  assert.deepEqual([w.became()[1], await w.said(21)], ["answer #21", [["reply", "jan", "Nummer 61"]]]);
 });
 
 test("one that always goes wrong gets four attempts, leaves nothing behind and is in nobody's way", async ({ mock }) => {
@@ -649,11 +668,13 @@ test("another address of the mailbox: what waited because it was not for us is l
   await w.mail({ headers: null });
   assert.deepEqual(w.became(), ["waiting notForUs", "waiting notForUs", "waiting unsure"]);
   w.db.exec("UPDATE mail_in SET tries = 4"); // as if it only worked at the last attempt
+  w.db.exec("UPDATE settings SET value = json_set(value, '$.news', json('false')) WHERE key = 'mailInState'"); // and somebody heard that these wait
   const page = await ok<{ own: string[] }>(w.admin("PATCH", "/api/settings/mailbox", { own: ["Studio@example.com", "studio@example.com", BOX] }));
   assert.deepEqual(page.own, ["studio@example.com"]);
   await w.look();
   assert.deepEqual(w.became(), ["ticket #1", "waiting notForUs", "waiting unsure"]);
   assert.equal((await w.piles()).check[1]!.text, "Voor de kantine");
+  assert.equal(w.t.p.ctx.settings.get("mailInState", { news: true }).news, false, "that one waited already");
 
   // Meanwhile somebody deleted that one: it waits again, with the words that Rond has. And so it does when reading goes off first.
   const own = (address: string) => ok(w.admin("PATCH", "/api/settings/mailbox", { own: [address] }));
@@ -683,13 +704,18 @@ test("two mails that each say that they answer the other do not wait for each ot
 
 test("once more: after somebody changed the domains of the sign-in, a colleague of the other one gets in", async () => {
   await w.mail({ from: "piet@example.org", headers: inside });
-  const { id } = (await w.piles()).other[0]!;
-  const again = () => ok(w.admin("POST", `/api/settings/mailbox/mails/${id}/again`));
+  await w.mail({ from: "piet@example.org", headers: inside, to: ["studio@example.com"] });
+  const { other } = await w.piles();
+  const again = async () => {
+    for (const { id } of other) await ok(w.admin("POST", `/api/settings/mailbox/mails/${id}/again`));
+  };
   await again();
-  assert.deepEqual(w.became(), ["quiet outside"]);
+  assert.deepEqual(w.became(), ["quiet outside", "quiet outside"]);
   w.t.p.sso.saveConfig({ allowedDomains: ["example.com", "example.org"] });
   await again();
-  assert.deepEqual(w.became(), ["ticket #1"]);
+  assert.deepEqual(w.became(), ["ticket #1", "waiting notForUs"]);
+  await w.look();
+  assert.ok(w.graph.mails.every(({ raw }) => received(raw).to !== "alerts@example.com"), "whoever pressed it knows that it waits");
 });
 
 test("words of who knows who: plain text everywhere, never a name on the disk or a line of its own", async () => {
