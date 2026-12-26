@@ -481,6 +481,16 @@ test("publishing with nothing changed, and without a title: the server says what
   assert.equal(page.get().published?.id, 7);
 });
 
+test("the category is gone when somebody publishes: the page hears which ones there are now", async () => {
+  const forget = watch("/api/handbook", () => undefined);
+  await settle();
+  publish(8, { ...NEW, doc: says("two") });
+  refusal = { status: 400, error: "category_unknown" };
+  await publishPage();
+  assert.equal((stateOf("/api/handbook").data as { articles: Article[] }).articles.length, 2);
+  forget();
+});
+
 test("publishing without an answer: the same call again, until there is one", async () => {
   page.change({ title: "Intercom 1" });
   await wait(2);

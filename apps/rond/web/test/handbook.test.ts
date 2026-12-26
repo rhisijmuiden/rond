@@ -242,6 +242,8 @@ test("who said when that an article is right, and whether that still counts", ()
   assert.match(show(0).words, /Changed on \d+ \w+, by Milan Last worked today, by Noor When/);
   assert.match(show(2).words, /Last worked on \d+ \w+, by Noor When .* by Noor\. It worked/);
   assert.equal(show(30).words.match(/by Noor\. Changed after that\. Nobody has said yet that it still works\./g)?.length, 2, "at the top and at the end");
+  const rings = (days: number) => show(days).html.match(/ring-arc/g)?.length ?? 0;
+  assert.equal(rings(2) - rings(30), 2, "and there both rings are open as well");
   assert.match(show(400, { version: { id: 20, by: milan, at: daysAgo(500) } }).words, /by Noor\. That is a long time ago\./);
   assert.match(show(2, { version: { id: 20, by: noor, at: daysAgo(2) } }).words, /2 steps Last worked on/, "who wrote it did it as well");
   const closed = [0, 6, 8, 100, 500].map((days) => Number(/stroke-dasharray="([\d.]+) 200"/.exec(show(days, { version: { id: 20, by: milan, at: daysAgo(600) } }).html)![1]) / (2 * Math.PI * 18));
