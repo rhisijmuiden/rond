@@ -668,3 +668,23 @@ test("Rond remembers which mail it sent, also while nobody reads the answers: on
   // That mail said nothing about who would read the answer.
   assert.deepEqual([w.became(), await w.said()], [["answer #1"], [["note", "fixer", "Which one?"]]]);
 });
+
+test("Microsoft took the mail, but Rond did not hear that: an answer finds its report all the same", async ({ mock }) => {
+  const { mail } = w.t.p;
+  const open = mail.open.bind(mail);
+  mock.method(mail, "open", async (...how: Parameters<typeof open>) => {
+    const connection = await open(...how);
+    const send = connection.send.bind(connection);
+    connection.send = async (message) => {
+      await send(message);
+      throw new Error("the line was cut");
+    };
+    return connection;
+  }, { times: 1 });
+  await w.on();
+  await report(jan);
+  await w.until(() => w.graph.mails.length === 1);
+  w.box.answer(w.graph.mails[0]!.raw, { subject: "RE: No sound", text: "Which one?" });
+  await ok(w.admin("POST", "/api/settings/mailbox/look")); // not `look`: that waits until every mail went out
+  assert.deepEqual(w.became(), ["answer #1"]);
+});

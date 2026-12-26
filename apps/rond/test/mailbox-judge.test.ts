@@ -43,7 +43,7 @@ const CASES: [what: string, mail: Mail, itemClass: string | undefined, outcome: 
   ["the stamps twice", mail(plus(jan, STAMPS)), "IPM.Note", "unsure"],
   ["two results", mail(plus(jan, "Authentication-Results: dkim=none")), "IPM.Note", "unsure"],
   ["only the verdict of Microsoft about somebody outside", mail(put(jan, RESULT, "compauth=pass reason=100")), "IPM.Note", "unsure"],
-  ["the results in a code", mail(put(jan, RESULT, "=?us-ascii?Q?spf=3Dfail?=")), "IPM.Note", "unsure"],
+  ["the results in a code", mail(put(jan, RESULT, "=?us-ascii?B?c3BmPWZhaWw=?=")), "IPM.Note", "unsure"],
   ["the results on another line", mail(plus(jan, "X-MS-Exchange-Authentication-Results: dkim=none")), "IPM.Note", "unsure"],
   ["DMARC failed", mail(put(jan, RESULT, "dkim=none header.d=none;dmarc=fail action=none header.from=example.com;")), "IPM.Note", "unsure"],
   ["a flow, or Copilot", mail(plus(jan, "x-ms-mail-application: Microsoft Power Automate")), "IPM.Note", "unsure"],

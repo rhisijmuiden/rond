@@ -82,7 +82,9 @@ test("the confirmation: one, as an answer to the mail, that says what did not co
   w.box.deliver(outsider);
   await w.look();
   assert.deepEqual([w.became(), mails().filter((mail) => mail.to !== "fixer").length], [["ticket #1", "answer #1", "waiting unsure", "quiet outside"], 1]);
-  w.db.exec("UPDATE mail_in SET id = 0 WHERE state = 'answer'"); // as if it waited since before the report, and somebody added it by hand
+  // The mail server was away for a while: it still answers the first mail. Also when somebody added an older one by hand.
+  assert.equal(made().inReplyTo, theirs);
+  w.db.exec("UPDATE mail_in SET id = 0 WHERE state = 'answer'");
   assert.equal(made().inReplyTo, theirs);
 
   // An id that would break the header lines is not used. And Rond could not find out which files there were.
@@ -315,6 +317,10 @@ test("the reporter answers: a reply with only the new words, a photo along with 
   w.box.answer(raw, { text: `Of de blauwe.\r\n\r\nLähettäjä: Rond\r\nVastaanottaja: Jan\r\n\r\n${received(raw).text}` });
   await w.look();
   assert.equal((await w.ticket()).messages.at(-1)!.body, "Of de blauwe.");
+  // Without the number and what was below it only the header is left. Nobody knows yet in which of two places Microsoft gives that.
+  for (const parentsIn of ["headers", "properties"] as const) w.box.answer(raw, { subject: "RE: Geen geluid", text: "Groen.", parentsIn });
+  await w.look();
+  assert.deepEqual((await w.said()).slice(-2), Array(2).fill(["reply", "jan", "Groen."]));
 
   await act(fixer, 1, "close", { body: "New cable" });
   await w.sent();
@@ -322,7 +328,7 @@ test("the reporter answers: a reply with only the new words, a photo along with 
   await w.look();
   assert.deepEqual([(await w.ticket()).status, (await w.said()).at(-1)], ["done", ["reply", "jan", "Bedankt!"]]);
   assert.match(lastTo(fixer).text, /This report is done already\. Not solved after all\? Then open it again\./);
-  assert.deepEqual(w.became(), ["ticket #1", "answer #1", "answer #1", "answer #1"]);
+  assert.deepEqual(w.became(), ["ticket #1", ...Array(5).fill("answer #1")]);
 });
 
 test("a colleague answers: what the mail said decides whether the reporter reads it, and in doubt it is a note", async () => {
@@ -349,10 +355,9 @@ test("a colleague answers: what the mail said decides whether the reporter reads
   // Some programs take the header lines away, others what is below the answer. Either of the two is enough.
   const noLines = { answers: undefined, references: undefined };
   const noQuote = { text: "Only this." };
-  // And nobody knows in which of two places Microsoft gives those lines.
-  for (const half of [noLines, noQuote, { ...noQuote, parentsIn: "headers" }, { ...noQuote, parentsIn: "properties" }] as const) w.box.answer(about.raw, { words: "Only this.", ...half });
+  for (const half of [noLines, noQuote]) w.box.answer(about.raw, { words: "Only this.", ...half });
   await w.look();
-  assert.deepEqual((await w.said()).slice(-4), Array(4).fill(["note", "fixer", "Only this."]));
+  assert.deepEqual((await w.said()).slice(-2), [["note", "fixer", "Only this."], ["note", "fixer", "Only this."]]);
 
   // Somebody passes that mail on to jan, who answers it.
   for (const half of [{}, noLines, noQuote]) w.box.answer(about.raw, { words: "I do not!", from: "jan@example.com", ...half });
