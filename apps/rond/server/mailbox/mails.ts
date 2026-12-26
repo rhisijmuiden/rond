@@ -49,7 +49,7 @@ interface MailInPile {
 }
 
 const senderOf = ({ from }: ListedMail) => plainAddress(from?.emailAddress?.address) ?? from?.emailAddress?.address?.slice(0, 1000) ?? null;
-const uidOf = (messageId: string) => /^<([0-9a-f]{32})@/i.exec(messageId)?.[1]!.toLowerCase();
+const uidOf = (messageId: string) => /^<([0-9a-f]{32})@/.exec(messageId)?.[1];
 
 export class Mails {
   constructor(private platform: Platform, private mailbox: Mailbox) {}
@@ -109,7 +109,7 @@ export class Mails {
     const stays = state === "waiting" || reason === "outside" || reason === "automatic";
     const { changes } = this.db
       .prepare(
-        `UPDATE mail_in SET state = :state, reason = :reason, ticket_id = :ticketId, text = :text, detail = :detail, next_try_at = NULL,
+        `UPDATE mail_in SET state = :state, reason = :reason, ticket_id = :ticketId, text = :text, detail = :detail,
              sender = iif(:known, sender, NULL), sender_name = iif(:stays, sender_name, NULL), subject = iif(:stays, subject, NULL)
            WHERE id = :id AND (state = 'new' OR ${IN_CHECK} OR ${IN_OTHER})`,
       )
@@ -190,7 +190,7 @@ export class Mails {
 
   /** The account with this address. `id` null: nobody has it, and Rond may make one. Null: Rond cannot tell whose it is. */
   whoHas(address: string | null) {
-    return plainAddress(address) ? this.platform.sso.whoHas(address!) : null;
+    return address === null ? null : this.platform.sso.whoHas(address);
   }
 
   /** What `decide` asks about this mail. */
@@ -218,7 +218,7 @@ export class Mails {
             | { id: number }
             | undefined
         )?.id,
-      comesFirst: (id) => !!db.prepare("SELECT 1 FROM mail_in WHERE message_id = ? AND state = 'new' AND tries > 0 AND received_at < ?").get(id, row.received_at),
+      comesFirst: (id) => !!db.prepare("SELECT 1 FROM mail_in WHERE message_id = ? AND state = 'new' AND received_at < ?").get(id, row.received_at),
       person: (address) => {
         const who = this.whoHas(address);
         if (!who) return null;

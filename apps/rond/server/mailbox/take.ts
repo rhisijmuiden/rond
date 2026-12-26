@@ -27,7 +27,7 @@ export interface World extends Known {
   sent(id: string): { ticketId: number; userId: number; answer: "reply" | "note" | null } | undefined;
   /** The ticket of an earlier copy of this mail. */
   twin(mail: GraphMessage): number | undefined;
-  /** Whether a mail with this id did not work yet, and will be tried again before this one. */
+  /** Whether an older mail with this id did not work yet, and will be tried again. */
   comesFirst(id: string): boolean;
   /** null: Rond cannot tell whose address it is. */
   person(address: string): Sender | null;

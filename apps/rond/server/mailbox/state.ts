@@ -151,8 +151,8 @@ export class Mailbox {
   }
   /** What was not done yet stays in the mailbox: when somebody turns it on again, Rond begins with the mail from that moment on. */
   private letGo() {
-    this.db.prepare("UPDATE mail_in SET state = 'waiting', next_try_at = NULL WHERE state = 'new' AND reason IS NOT NULL").run();
-    this.db.prepare("UPDATE mail_in SET state = 'quiet', next_try_at = NULL, sender = NULL, sender_name = NULL, subject = NULL WHERE state = 'new'").run();
+    this.db.prepare("UPDATE mail_in SET state = 'waiting' WHERE state = 'new' AND reason IS NOT NULL").run();
+    this.db.prepare("UPDATE mail_in SET state = 'quiet', sender = NULL, sender_name = NULL, subject = NULL WHERE state = 'new'").run();
   }
 
   setCategory(categoryId: number) {
