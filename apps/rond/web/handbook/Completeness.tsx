@@ -31,7 +31,7 @@ function Part({ title, text, total, children }: { title: string; text: string; t
 const Item = ({ title, below }: { title: string; below: string }) => (
   <span className="min-w-0 text-small text-sidebar-fg [overflow-wrap:anywhere]">
     <span className="block text-[0.9375rem] font-semibold text-white">{title}</span>
-    {below}
+    <span>{below}</span>
   </span>
 );
 

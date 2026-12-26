@@ -107,7 +107,7 @@ function Results({ title, articles, links, categories, q, nameOf }: { title: str
   return (
     <>
       <p className="py-3.5 text-muted">
-        {title} <span className="max-md:hidden">{t("handbook.enterOpens")}</span>
+        <span>{title}</span> <span className="max-md:hidden">{t("handbook.enterOpens")}</span>
       </p>
       <div className="space-y-4.5 *:border-t *:border-line *:pt-4">
         {groupsOf(byBest(categories, articles), articles).map(({ category, items }) => (

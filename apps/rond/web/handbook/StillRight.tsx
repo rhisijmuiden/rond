@@ -86,8 +86,7 @@ export function StillRight({ article, answer, said }: { article: Article; answer
       <div className="min-w-0 flex-[1_1_220px]">
         {howto && <h2 className="text-lg leading-snug tracking-tight">{t(isYes ? "handbook.check.round" : "handbook.check.howto.title")}</h2>}
         <p role="status" className="text-muted">
-          {checked ? `${said.when(howto ? "worked" : "checked", checked)}.` : `${t(`handbook.check.${kind}.never`)}.`}
-          {isChanged ? ` ${t(`handbook.check.${kind}.changed`)}` : checked && isOld(article) && ` ${t("handbook.check.longAgo")}`}
+          {`${checked ? said.when(howto ? "worked" : "checked", checked) : t(`handbook.check.${kind}.never`)}. ${isChanged ? t(`handbook.check.${kind}.changed`) : checked && isOld(article) ? t("handbook.check.longAgo") : ""}`}
         </p>
       </div>
       {isYes ? (

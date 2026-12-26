@@ -46,7 +46,7 @@ export function Progress({ steps, done, onDone, answer }: { /** Their names. */ 
       <span aria-hidden className={cx("relative grid place-items-center", asks && "max-[75rem]:hidden")}>
         <Ring value={count / total} className="size-12 min-[75rem]:size-24" />
         <b className="absolute font-display text-sm leading-none tabular-nums min-[75rem]:text-xl">
-          {count}/{total}
+          {`${count}/${total}`}
         </b>
       </span>
       <p role="status" className="min-w-0 flex-1 leading-snug min-[75rem]:w-full min-[75rem]:flex-none">

@@ -32,7 +32,7 @@ export function GoesWith({ article }: { article: Article }) {
                 <a href={link.url} target="_blank" rel="noopener noreferrer" className={ROW}>
                   <ExternalLink className="mt-0.5 size-5 shrink-0 text-link" strokeWidth={1.8} aria-hidden />
                   <span className="min-w-0 [overflow-wrap:anywhere]">
-                    {link.name}
+                    <span>{link.name}</span>
                     <Mono className="block font-normal text-muted">{shortUrl(link.url)}</Mono>
                     {link.onlyHere && <span className="block text-small font-normal text-muted">{t("links.onlyHere")}</span>}
                   </span>
@@ -48,10 +48,9 @@ export function GoesWith({ article }: { article: Article }) {
                 <ArticleLink article={other.id} className={ROW}>
                   <KindIcon kind={other.kind} className="mt-0.5 text-link!" />
                   <span className="min-w-0 [overflow-wrap:anywhere]">
-                    {other.title}
+                    <span>{other.title}</span>
                     <span aria-hidden className="block text-small font-normal text-muted">
-                      {t(`handbook.kinds.${other.kind}`)}
-                      {other.steps > 0 && `, ${t("handbook.steps.count", { count: other.steps })}`}
+                      {t(`handbook.kinds.${other.kind}`) + (other.steps > 0 ? `, ${t("handbook.steps.count", { count: other.steps })}` : "")}
                     </span>
                   </span>
                 </ArticleLink>

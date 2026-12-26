@@ -50,21 +50,18 @@ function Trust({ article, said }: { article: Article; said: Sayings }) {
       {steps > 0 && (
         <span className="flex items-center gap-2 font-semibold text-fg">
           <List className="size-5 shrink-0 text-link" strokeWidth={1.8} aria-hidden />
-          {t("handbook.steps.count", { count: steps })}
+          <span>{t("handbook.steps.count", { count: steps })}</span>
         </span>
       )}
       {!isOne && (
         <span className="flex items-center gap-2">
           <Avatar id={version.by?.id ?? null} name={version.by?.name ?? ""} className="size-6 text-[0.625rem] print:hidden" />
-          {said.when(checked ? "changed" : "written", version)}
+          <span>{said.when(checked ? "changed" : "written", version)}</span>
         </span>
       )}
       <span className="flex items-center gap-2">
         <CheckRing since={isChanged ? null : (checked?.at ?? null)} />
-        <span>
-          {checked ? said.when(kind === "howto" ? "worked" : "checked", checked) : t(`handbook.check.${kind}.never`)}
-          {isChanged && `. ${t(`handbook.check.${kind}.changed`)}`}
-        </span>
+        <span>{(checked ? said.when(kind === "howto" ? "worked" : "checked", checked) : t(`handbook.check.${kind}.never`)) + (isChanged ? `. ${t(`handbook.check.${kind}.changed`)}` : "")}</span>
       </span>
     </span>
   );
