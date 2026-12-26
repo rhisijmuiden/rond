@@ -1,12 +1,12 @@
 import * as z from "zod";
 
 /** What someone wrote, with its line breaks. Other control characters go, and so do those that turn the reading direction. */
-const written = z.string().transform((v) =>
-  v
+export const clean = (text: string) =>
+  text
     .replace(/\r\n?/g, "\n")
     .replace(/[^\P{Cc}\n\t]|\p{Bidi_Control}/gu, "")
-    .trim(),
-);
+    .trim();
+const written = z.string().transform(clean);
 export const text = written.pipe(z.string().min(1).max(5000));
 /** An empty text counts as none. */
 export const optionalText = written.pipe(z.string().max(5000)).optional();

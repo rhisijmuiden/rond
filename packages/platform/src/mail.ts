@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import type { Mail } from "nodemailer";
 import type SMTPPool from "nodemailer/lib/smtp-pool/index.js";
@@ -54,6 +55,11 @@ export interface MailMessage {
   /** For a mail that can be tried again. With the same id and date every time, mail systems recognise a second copy. */
   id?: string;
   date?: Date;
+  /** Instead of the address in the settings. */
+  replyTo?: string;
+  /** The Message-ID of the mail that this one answers, and of those before it. Then a mail program puts them together. */
+  inReplyTo?: string;
+  references?: string;
 }
 export type MailConnection = Awaited<ReturnType<MailService["open"]>>;
 
@@ -86,13 +92,21 @@ const SECRET_FIELDS = [
 ] as const;
 
 export class MailService {
-  /** For who has mail waiting: it may work now. Somebody saved other settings, here or for Microsoft, or a test mail arrived. */
-  onRepaired?: () => void;
+  private whenRepaired: (() => void)[] = [];
   /** Goes up with every save, so an open connection knows when it is outdated. */
   private saves = 0;
   /** The access token of the last sign-in with OAuth 2.0. One is good for about an hour. */
   private access: { signIn: string; token: string; expires: number } | null = null;
   constructor(private ctx: PlatformContext, readonly graph: GraphMail) {}
+
+  /** For who has mail waiting, or reads what comes in: it may work now. */
+  onRepaired(callback: () => void) {
+    this.whenRepaired.push(callback);
+  }
+  /** Somebody saved other settings, here or for Microsoft, or a test mail arrived. */
+  repaired() {
+    for (const callback of this.whenRepaired) callback();
+  }
 
   get isEnabled() {
     return this.ctx.settings.get<{ enabled?: boolean }>(KEY, {}).enabled === true;
@@ -218,8 +232,9 @@ export class MailService {
       get outdated() {
         return isOutdated();
       },
-      send: ({ id, ...msg }: MailMessage) =>
-        t.sendMail({ from, replyTo: cfg.replyTo || undefined, signal: AbortSignal.timeout(timeoutMs), messageId: id && `<${id}@${from.address.split("@").pop()}>`, ...msg }).catch(this.forgetRefused),
+      // Every id has the same form. So when a mail comes back, whoever reads the mailbox sees that it was one of ours.
+      send: ({ id = randomUUID().replaceAll("-", ""), replyTo = cfg.replyTo || undefined, ...msg }: MailMessage) =>
+        t.sendMail({ from, replyTo, signal: AbortSignal.timeout(timeoutMs), messageId: `<${id}@${from.address.split("@").pop()}>`, ...msg }).catch(this.forgetRefused),
       close: () => t.close(),
     };
   }
@@ -276,7 +291,7 @@ export function registerMail(app: FastifyInstance, ctx: PlatformContext, mail: M
   app.get("/api/settings/mail", async () => mail.getPublicConfig());
   saveRoute(app, "/api/settings/mail", async (req) => {
     mail.saveConfig(req.body);
-    mail.onRepaired?.();
+    mail.repaired();
     return mail.getPublicConfig();
   });
   app.get("/api/settings/mail/microsoft", () => mail.graph.app());
@@ -302,7 +317,7 @@ export function registerMail(app: FastifyInstance, ctx: PlatformContext, mail: M
         },
         { ...cfg, enabled: true },
       );
-      mail.onRepaired?.();
+      mail.repaired();
       return { ok: true, messageId: info.messageId, response: info.response };
     } catch (err) {
       ctx.log.info({ err }, "test mail not sent"); // with what is behind a code

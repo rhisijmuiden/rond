@@ -38,6 +38,8 @@ test.beforeEach(async () => {
 });
 test.afterEach(() => t.stop());
 
+/** Nobody reads the answers. */
+const NOT_READ = { address: "", reads: false };
 const waiting = (p = t.p) => (p.ctx.db.prepare("SELECT COUNT(*) AS n FROM mail_outbox").get() as { n: number }).n;
 async function allSent() {
   while (waiting()) await new Promise((resolve) => setTimeout(resolve, 1));
@@ -429,7 +431,7 @@ test("moved while nobody works on it: the people of the new category hear about 
   assert.deepEqual(await mailsAfter(move(fixer, id, 3)), {}, "somebody was asked for help, so it is not free");
 
   const { messageId } = t.p.ctx.db.prepare("SELECT MIN(id) AS messageId FROM ticket_messages WHERE event ->> 'categoryId' = 2").get() as { messageId: number };
-  assert.match(renderMail(t.p.ctx.db, "moved", { userId: fixer.id, ticketId: id, messageId }, null)!.text, /^web moved this report to Workplace and account\n[^]*\nYou get this mail because new reports in this category come to you\./, "also when it moved on before the mail went out");
+  assert.match(renderMail(t.p.ctx.db, "moved", { userId: fixer.id, ticketId: id, messageId }, null, NOT_READ)!.message.text, /^web moved this report to Workplace and account\n[^]*\nYou get this mail because new reports in this category come to you\./, "also when it moved on before the mail went out");
 });
 
 test("moved to a category with nobody but the person who reported it: somebody else hears about it", async () => {
@@ -782,7 +784,7 @@ test("what waited so long that it is no longer so is not sent, and the rest come
   assert.deepEqual(got(helper), []);
   assert.deepEqual(got(fixer, free), ["New report: Studio and broadcast"], "that one is still new");
   for (const kind of ["new", "moved", "returned"] as const)
-    assert.deepEqual([id, free].map((ticketId) => !!renderMail(t.p.ctx.db, kind, { userId: fixer.id, ticketId, messageId: null }, null)), [false, true], kind);
+    assert.deepEqual([id, free].map((ticketId) => !!renderMail(t.p.ctx.db, kind, { userId: fixer.id, ticketId, messageId: null }, null, NOT_READ)), [false, true], kind);
 });
 
 test("picking the next mail does not go through all others for every one of them: after an outage thousands can wait", async () => {
@@ -917,6 +919,6 @@ test("texts: the same in both languages, with the same values, and nothing empty
   for (const [key, text] of english) {
     assert.ok(text.trim() && dutch.get(key)!.trim(), key);
     assert.deepEqual(values(dutch.get(key)!), values(text), key);
-    for (const v of values(text)) assert.ok(["{{actor}}", "{{person}}", "{{category}}", "{{count}}"].includes(v), `${key}: ${v}`);
+    for (const v of values(text)) assert.ok(["{{actor}}", "{{person}}", "{{category}}", "{{count}}", "{{name}}", "{{number}}", "{{mailbox}}", "{{files}}"].includes(v), `${key}: ${v}`);
   }
 });

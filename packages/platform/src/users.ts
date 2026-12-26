@@ -34,7 +34,7 @@ export function registerUsers(app: FastifyInstance, ctx: PlatformContext, sso: S
     linked: !!r.external_id,
     createdAt: String(r.created_at),
     lastSeenAt: (r.last_seen_at as string) ?? null,
-    mailRefused: r.mail_refused === (r.email ?? r.username), // not when the address has changed since
+    mailRefused: [r.mail_refused, r.mail_bounced].includes(r.email ?? r.username), // not when the address has changed since
   });
   const byId = (id: number) => ctx.db.prepare("SELECT * FROM users WHERE id = ?").get(id) as Row | undefined;
 
@@ -71,7 +71,7 @@ export function registerUsers(app: FastifyInstance, ctx: PlatformContext, sso: S
 
   app.put("/api/users/:id", async (req) => {
     const id = Number((req.params as { id: string }).id);
-    const b = base.partial({ roles: true }).extend({ password: z.string().max(256).optional() }).parse(req.body);
+    const b = base.partial({ roles: true }).extend({ password: z.string().max(256).optional(), mailRefused: z.literal(false).optional() }).parse(req.body);
     if (b.password && b.password.length < 10) throw new HttpError(400, "password_too_short");
     const hash = b.password ? await hashPassword(b.password) : null;
     // No await from here on, so the last-admin check and the update cannot be interleaved with another request.
@@ -84,13 +84,15 @@ export function registerUsers(app: FastifyInstance, ctx: PlatformContext, sso: S
     if (had.includes("admin") && b.roles && !b.roles.includes("admin")) keepAnAdmin(ctx.db, sso.isEnabled(), id);
     ctx.db.transaction(() => {
       ctx.db
-        .prepare("UPDATE users SET display_name = ?, email = ?, roles = ?, language = ?, password_hash = ? WHERE id = ?")
+        .prepare("UPDATE users SET display_name = ?, email = ?, roles = ?, language = ?, password_hash = ?, mail_refused = ?, mail_bounced = ? WHERE id = ?")
         .run(
           b.displayName === undefined ? (cur.display_name as string | null) : b.displayName || null,
           b.email === undefined ? (cur.email as string | null) : b.email,
           roles,
           b.language ?? String(cur.language),
           hash ?? String(cur.password_hash),
+          b.mailRefused === false ? null : (cur.mail_refused as string | null),
+          b.mailRefused === false ? null : (cur.mail_bounced as string | null),
           id,
         );
       if (hash || rolesChanged) endSessionsOf(ctx.db, id, id === req.user!.id ? sessionToken(req) : undefined);

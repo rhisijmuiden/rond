@@ -637,3 +637,28 @@ test("a number that was given out never comes back after a restore", async () =>
   assert.equal(db.prepare("INSERT INTO things DEFAULT VALUES").run().lastInsertRowid, 2);
   db.close();
 });
+
+test("after a restore nobody reads the mailbox, until somebody turns that on again", async () => {
+  const id = addTarget();
+  /** What is in the settings after a restore, when this is in the backup. */
+  const restored = async (mailIn: object | null) => {
+    if (mailIn) t.p.ctx.settings.set("mailIn", mailIn);
+    await t.p.backup.prepareRestore(id, (await t.p.backup.run(id, "full")).id);
+    await t.p.server.close();
+    t = await startTestPlatform({ root: t.root, backupSources: () => ({ media }) });
+    return t.p.ctx.settings.get<{ restoredAt: string } | null>("mailIn", null);
+  };
+  // As 0.2.0 made it.
+  t.p.ctx.db.exec("ALTER TABLE users DROP COLUMN mail_bounced; DELETE FROM migrations WHERE scope = 'platform' AND idx = 2");
+  assert.equal(await restored(null), null);
+  const [me] = (await (await signedIn(t.p))("GET", "/api/users")).body.users;
+  assert.deepEqual([me.username, me.mailRefused], [ADMIN.username, false]);
+
+  const reading = { on: true, mailbox: "support@example.com", startAt: "2026-12-26T08:00:00Z", categoryId: 7, own: ["help@example.com"] };
+  const from = new Date().toISOString();
+  const off = (await restored(reading))!;
+  assert.deepEqual(off, { ...reading, on: false, restoredAt: off.restoredAt });
+  assert.ok(from <= off.restoredAt && off.restoredAt <= new Date().toISOString(), off.restoredAt);
+  assert.deepEqual(await restored(off), off, "nobody turned it on in between");
+  assert.deepEqual(await restored({ ...reading, on: false }), { ...reading, on: false }, "somebody had turned it off");
+});

@@ -77,6 +77,16 @@ const CASES: Case[] = [
   { route: "PUT /api/settings/categories/:id", expect: ADMIN, url: () => `/api/settings/categories/${newCategory()}`, body: () => ({ name: { en: `Name ${Math.random()}` }, fixerIds: [], archived: true }) },
   { route: "DELETE /api/settings/categories/:id", expect: ADMIN, url: () => `/api/settings/categories/${newCategory()}` },
   { route: "GET /api/settings/mail/waiting", expect: ADMIN },
+  { route: "GET /api/settings/mailbox", expect: ADMIN },
+  { route: "PATCH /api/settings/mailbox", expect: ADMIN, body: () => ({ own: [] }) },
+  { route: "POST /api/settings/mailbox/on", expect: ADMIN.replace("200", "409"), body: () => ({ categoryId: 1 }) }, // Rond has no mailbox here
+  { route: "POST /api/settings/mailbox/off", expect: ADMIN },
+  { route: "POST /api/settings/mailbox/look", expect: ADMIN },
+  { route: "GET /api/settings/mailbox/mails", expect: ADMIN },
+  { route: "POST /api/settings/mailbox/mails/:id/ticket", expect: ADMIN.replace("200", "404") },
+  { route: "POST /api/settings/mailbox/mails/:id/add", expect: ADMIN.replace("200", "404"), body: () => ({ ticketId: 1 }) },
+  { route: "POST /api/settings/mailbox/mails/:id/again", expect: ADMIN.replace("200", "404") },
+  { route: "POST /api/settings/mailbox/mails/done", expect: ADMIN, body: () => ({ ids: [1] }) },
   { route: "GET /api/team", expect: STAFF },
   { route: "PUT /api/team/me", expect: STAFF, body: () => ({ mailNew: true }) },
 

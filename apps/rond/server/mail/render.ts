@@ -1,23 +1,56 @@
 import { isStaff, parseRoles, type Db } from "@rond/platform";
 import { candidates, goesTo, mailAddress, peopleById } from "../people.js";
 import { maySee } from "../ticket-rules.js";
-import { categoryNames, findTicket, helperIds, type StoredEvent } from "../ticket-view.js";
+import { lineFor } from "../mailbox/words.js";
+import { categoryNames, findTicket, helperIds, type StoredEvent, type StoredMail } from "../ticket-view.js";
 import { mailHtml, type MailParts } from "./layout.js";
 import en from "./texts/en.json";
 import nl from "./texts/nl.json";
 
 /** Which mail it is: each has its texts. To whom and when: see the table under "Mail" in docs/api-contract.md. */
-export type MailKind = Exclude<keyof typeof en, "someone" | "open" | "footer" | "wrote" | "picture" | "pictures">;
+export type MailKind = { [K in keyof typeof en]: (typeof en)[K] extends { heading: string } ? K : never }[keyof typeof en];
 
 const TEXTS = { en, nl };
 /** These come with the report itself when there is no message to show. */
-const SHOWS_REPORT: MailKind[] = ["new", "moved", "returned", "assigned", "help"];
+const SHOWS_REPORT: MailKind[] = ["received", "takenIn", "new", "moved", "returned", "assigned", "help"];
+/**
+ * Who reads it when a colleague answers this mail. A reply is for the reporter, and nobody can take that back. So what is
+ * not about the words of the reporter is a note.
+ */
+const ANSWER: Record<MailKind, "reply" | "note"> = {
+  received: "reply",
+  takenIn: "reply",
+  taken: "reply",
+  reply: "reply",
+  question: "reply",
+  closed: "reply",
+  new: "reply",
+  answer: "reply",
+  reopened: "reply",
+  closedByReporter: "reply",
+  moved: "note",
+  returned: "note",
+  assigned: "note",
+  help: "note",
+  passedOn: "note",
+  takenOver: "note",
+  madeFree: "note",
+  closedByColleague: "note",
+  note: "note",
+};
+/** By mail a report can be longer than this, and it goes to many people. */
+const MOST_QUOTE = 5000;
+/** Without half an emoji at the end: that is no text, and a mail server can refuse it. */
+const start = (text: string, most: number) => text.slice(0, most).replace(/[\uD800-\uDBFF]$/, "");
 
 const plainText = (p: MailParts) =>
-  [p.heading, ...p.paragraphs, p.quote?.replace(/^/gm, "> "), p.pictures, p.button && `${p.button.label}: ${p.button.url}`, `--\n${p.footer}`].filter(Boolean).join("\n\n") + "\n";
+  [p.line, p.heading, ...p.paragraphs, p.quote?.replace(/^/gm, "> "), p.more, p.button && `${p.button.label}: ${p.button.url}`, `--\n${p.footer}`].filter(Boolean).join("\n\n") + "\n";
 
-/** Makes a mail in the language of the reader, or null when there is nothing (left) to send to this person. */
-export function renderMail(db: Db, kind: MailKind, ids: { userId: number; ticketId: number; messageId: number | null }, publicUrl: string | null) {
+/**
+ * Makes a mail in the language of the reader, or null when there is nothing (left) to send to this person. `mailbox`: the
+ * one that people mail to, and whether Rond reads it now. Without that, every mail says that nobody reads the answers.
+ */
+export function renderMail(db: Db, kind: MailKind, ids: { userId: number; ticketId: number; messageId: number | null }, publicUrl: string | null, mailbox: { address: string; reads: boolean }) {
   const user = db.prepare("SELECT username, email, language, roles FROM users WHERE id = ?").get(ids.userId) as { username: string; email: string | null; language: string; roles: string } | undefined;
   const ticket = findTicket(db, ids.ticketId);
   const message = db.prepare("SELECT author_id, body, event, internal, created_at FROM ticket_messages WHERE id = ?").get(ids.messageId) as
@@ -48,9 +81,13 @@ export function renderMail(db: Db, kind: MailKind, ids: { userId: number; ticket
   const texts = TEXTS[language];
   const authorId = message ? message.author_id : ticket.reporterId;
   const event = message?.event ? (JSON.parse(message.event) as StoredEvent) : null;
-  const person = peopleById(db, [authorId, event?.personId]);
+  const byMail = ticket.mail ? (JSON.parse(ticket.mail) as StoredMail) : null;
+  const actorId = kind === "takenIn" ? byMail?.takenInBy : authorId;
+  const person = peopleById(db, [actorId, event?.personId]);
   const values: Record<string, string> = {
-    actor: person(authorId)?.name ?? texts.someone,
+    number: String(ticket.id),
+    mailbox: mailbox.address,
+    actor: person(actorId)?.name ?? texts.someone,
     person: person(event?.personId ?? authorId)?.name ?? texts.someone,
     category: categoryNames(db).get(event?.categoryId ?? ticket.categoryId)![language],
   };
@@ -66,21 +103,57 @@ export function renderMail(db: Db, kind: MailKind, ids: { userId: number; ticket
   const wrote =
     (kind === "answer" || kind === "note") && !worksOnIt && !canTakeIt && !!db.prepare("SELECT 1 FROM ticket_messages WHERE ticket_id = ? AND author_id = ? AND kind != 'event' AND id < ?").get(ticket.id, reader.id, ids.messageId);
 
+  const { reads } = mailbox;
+  // It can also be a colleague who opened it again.
+  const readBy = kind === "reopened" && authorId !== ticket.reporterId ? "note" : ANSWER[kind];
+  // What the reporter answers is always for whoever works on it. That needs no words, unless he is a colleague too and this is about a note.
+  const answer = readBy === "reply" && (!reads || reader.id === ticket.reporterId) ? null : readBy;
+
   const heading = fill(texts[kind].heading);
-  const text = fill(texts[kind].text);
-  const quote = message?.body || (SHOWS_REPORT.includes(kind) ? ticket.body : undefined);
-  const { n } = db.prepare("SELECT COUNT(*) AS n FROM attachments WHERE ticket_id = ? AND message_id IS ?").get(ticket.id, message?.body ? ids.messageId : null) as { n: number };
+  const text = fill(kind === "closed" && reads ? texts.closedText : texts[kind].text);
+  const paragraphs = [text];
+  if (answered && free) paragraphs.unshift(texts.returned.text);
+  if (kind === "answer" && done && reads) paragraphs.unshift(texts.answerOnClosed);
+  if (kind === "received" || kind === "takenIn") {
+    const left = byMail?.leftOut?.map((file) => file.name) ?? [];
+    const named = left.filter(Boolean);
+    if (named.length > 0) paragraphs.push(texts.stays.files.replace("{{files}}", () => named.join(", ")));
+    if (left.includes("")) paragraphs.push(texts.stays.unknown);
+    if (byMail?.cut) paragraphs.push(texts.stays.text);
+    if (reads) paragraphs.push(texts.addMore);
+    paragraphs.push(texts.thisIsIt);
+  }
+
+  const said = message?.body || (SHOWS_REPORT.includes(kind) ? ticket.body : undefined);
+  const quote = said && start(said, MOST_QUOTE);
+  const count = (what: string) => (db.prepare(`SELECT COUNT(*) AS n FROM attachments WHERE ticket_id = ? AND message_id IS ? AND type ${what} 'file'`).get(ticket.id, message?.body ? ids.messageId : null) as { n: number }).n;
+  const [pictures, files] = quote ? [count("!="), count("=")] : [0, 0];
+  const more = [
+    quote !== said && texts.rest,
+    pictures > 0 && texts[pictures === 1 ? "picture" : "pictures"].replace("{{count}}", String(pictures)),
+    files > 0 && texts[files === 1 ? "file" : "files"].replace("{{count}}", String(files)),
+  ].filter(Boolean);
+  // Some programs put the line for the inbox in the text of an answer. The words of a note may not go to the reporter like that.
+  const shown = message?.internal && reads ? text : (quote ?? text);
   const parts: MailParts = {
     language,
-    preview: `${heading}. ${(quote ?? text).replace(/\s+/g, " ").slice(0, 120)}`,
+    line: reads ? lineFor(language, answer ?? undefined) : undefined,
+    preview: `${heading}. ${start(shown.replace(/\s+/g, " "), 120)}`,
     heading,
-    paragraphs: answered && free ? [texts.returned.text, text] : [text],
+    paragraphs,
     quote,
-    pictures: quote && n > 0 ? texts[n === 1 ? "picture" : "pictures"].replace("{{count}}", String(n)) : undefined,
+    more: more.join(" ") || undefined,
     button: publicUrl ? { label: texts.open, url: `${publicUrl}/tickets/${ticket.id}` } : undefined,
-    footer: `${wrote ? texts.wrote : texts[reason].why} ${texts.footer}`,
+    footer: fill(`${wrote ? texts.wrote : texts[reason].why} ${reads ? texts.youCanAnswer : texts.footer}`),
   };
   // The moment it happened, also when the mail goes out later.
   const date = new Date(message?.created_at ?? ticket.createdAt);
-  return { to, date, subject: `[#${ticket.id}] ${ticket.title}`, text: plainText(parts), html: mailHtml(parts) };
+  // It answers the mail of this person, so a mail program puts them together. That id comes from outside, so only when it looks like one.
+  const theirs = kind === "received" && (db.prepare("SELECT message_id AS id FROM mail_in WHERE ticket_id = ? AND state = 'ticket'").get(ticket.id) as { id: string | null } | undefined)?.id;
+  const answers = theirs && /^<[^<>\s]{1,400}>$/.test(theirs) ? { inReplyTo: theirs, references: theirs } : {};
+  return {
+    message: { to, date, subject: `[#${ticket.id}] ${ticket.title}`, text: plainText(parts), html: mailHtml(parts), ...answers, ...(reads ? { replyTo: mailbox.address } : {}) },
+    /** Who reads an answer of a colleague to this. */
+    answer,
+  };
 }

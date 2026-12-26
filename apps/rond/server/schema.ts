@@ -114,4 +114,43 @@ export const MIGRATIONS: string[] = [
    );`,
   // For the order in which mail goes out (outbox.ts): is there something older about this ticket for this person?
   `CREATE INDEX mail_outbox_reader ON mail_outbox(user_id, ticket_id);`,
+  // mail_in: every mail that Rond ever saw in the mailbox. A row stays for good: Rond changes nothing over there, so only this
+  // table knows which mail is done. graph_id is what Microsoft calls it, and there capitals matter. sender, sender_name,
+  // subject and text are the words of who knows who: to show and to compare, never to decide on. They are only there while a
+  // mail is in one of the piles, and sender also to recognise a second copy. ticket_id has no REFERENCES: a deleted ticket
+  // does not come back. With 'waiting' it is where the mail seems to belong.
+  // mail_sent: every mail that Rond sent to a person, by its uid from mail_outbox. An answer or a bounce names it. answer: who
+  // reads the answer of a colleague. NULL when it went to the reporter, or when nothing in the mail said so.
+  // tickets.mail, ticket_messages.mail: JSON of `StoredMail` (ticket-view.ts), for what came by mail.
+  // attachments: a file that is not a picture has the type 'file', and no width and height.
+  `CREATE TABLE mail_in (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     graph_id TEXT NOT NULL UNIQUE,
+     message_id TEXT,
+     sent_at TEXT,
+     received_at TEXT NOT NULL,
+     sender TEXT,
+     state TEXT NOT NULL CHECK (state IN ('new', 'ticket', 'answer', 'waiting', 'quiet', 'gone')),
+     reason TEXT,
+     ticket_id INTEGER,
+     tries INTEGER NOT NULL DEFAULT 0,
+     next_try_at TEXT,
+     sender_name TEXT,
+     subject TEXT,
+     detail TEXT,
+     text TEXT
+   );
+   CREATE INDEX mail_in_state ON mail_in(state, received_at);
+   CREATE INDEX mail_in_message ON mail_in(message_id);
+   CREATE INDEX mail_in_received ON mail_in(received_at);
+   CREATE INDEX mail_in_ticket ON mail_in(ticket_id) WHERE state = 'ticket';
+   CREATE TABLE mail_sent (
+     uid TEXT PRIMARY KEY,
+     user_id INTEGER NOT NULL,
+     ticket_id INTEGER NOT NULL,
+     answer TEXT CHECK (answer IN ('reply', 'note')),
+     sent_at TEXT NOT NULL
+   ) WITHOUT ROWID;
+   ALTER TABLE tickets ADD COLUMN mail TEXT CHECK (mail IS NULL OR json_valid(mail));
+   ALTER TABLE ticket_messages ADD COLUMN mail TEXT CHECK (mail IS NULL OR json_valid(mail));`,
 ];

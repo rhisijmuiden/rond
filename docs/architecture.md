@@ -24,12 +24,12 @@ One Node process serves the API and the built web app on port 8080, with one SQL
 |---|---|---|
 | `/etc/rond/env` | root, readable for `rond` | Settings: port, proxy, update repository |
 | `/var/lib/rond/app.db` | `rond` | Database |
-| `/var/lib/rond/attachments` | `rond` | Screenshots, one file each, most with a small version next to it (`<id>.small`). The name is a random id without extension; the rest is in the table `attachments` |
+| `/var/lib/rond/attachments` | `rond` | Screenshots and what came along with a mail, one file each, most pictures with a small version next to it (`<id>.small`). The name is a random id without extension; the rest is in the table `attachments` |
 | `/var/lib/rond/conf/secret.key` | `rond` | Key that encrypts stored passwords and client secrets |
 | `/var/lib/rond/conf/initial-password` | `rond` | First password of `admin`, gone after it is changed, never in a backup |
 | `/var/lib/rond/updates` | `rond` | Downloaded package, emptied at every start |
 
-A backup holds the database, the screenshots and the secret key, because one is useless without the other. Whoever can read the backup can read everything. An app adds folders of its own with `backupSources` (`server/app.ts`).
+A backup holds the database, the screenshots and other files, and the secret key, because one is useless without the other. Whoever can read the backup can read everything. An app adds folders of its own with `backupSources` (`server/app.ts`).
 
 ## Tickets
 
@@ -57,6 +57,26 @@ A change never waits for the mail server. It adds rows to `mail_outbox` in its o
 An attempt is written down before the mail goes out, and the row goes when the mail server has it. So when Rond stops or the disk is full in between, a mail counts as tried and cannot go out without end. When it tries again and when it gives up: see [api-contract.md](api-contract.md#mail). An address that the mail server refuses is kept with the person (`users.mail_refused`) until a mail goes out again, so that others can see it.
 
 Why it went wrong the last time is only kept in memory. Administrators see it on the start page as long as mail waits that was tried twice, and after mails were given up until one goes out again; without that, only the log would know.
+
+### Mail that comes in
+
+All in `apps/rond/server/mailbox`. What decides is apart from what does something, so a test of a rule needs only a mail.
+
+| File | What |
+|---|---|
+| `judge.ts` | Did this colleague really send it? It goes by what our own Exchange wrote on the mail |
+| `take.ts`, `place.ts` | What becomes of it, the table in [api-contract.md](api-contract.md#mailbox) as code, and which ticket an answer is for |
+| `links.ts`, `words.ts` | The text without the mail below it, and the title |
+| `files.ts`, `jpeg.ts` | What comes along, and photos without their location |
+| `state.ts` | On, off and why, when the next look is, and who hears that it does not work |
+| `mails.ts` | The tables `mail_in` and `mail_sent`, and what waits for an administrator |
+| `reader.ts`, `routes.ts` | The look once a minute, and what an administrator does by hand |
+
+Rond only reads, so nothing in the mailbox says which mail is done. That is in `mail_in`, with a row for every mail that Rond ever saw. The list goes in there first, then every mail has its turn, the oldest first. An attempt is written down before the work. The ticket, the mails about it and the end of the row are one transaction, so whatever happens halfway, a mail becomes one ticket. A mail can also turn up late, between older ones. So Rond goes through the whole list after every start and once a day.
+
+`mail_sent` has the id of every mail that Rond sent, also while reading is off: to whom, and about which ticket. With that an answer finds its ticket, and a mail that did not arrive its person (`users.mail_bounced`). Microsoft takes every mail at first, so that mark does not go when the next one is sent, but when the person mails, or gets another address.
+
+A restore turns reading off. Two copies of Rond that read one mailbox make two tickets of every mail.
 
 ## In the browser
 
