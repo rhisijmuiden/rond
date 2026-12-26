@@ -184,7 +184,18 @@
       "back": "Zet de vorige terug",
       "isBack": "De vorige versie staat er weer."
     },
-    "versions": { "title": "Vorige versies" },
+    "versions": {
+      "title": "Vorige versies",
+      "intro": "Wat er eerst stond blijft hier bewaard, met wie het veranderde. Je kunt elke versie terugzetten.",
+      "newest": "Staat er nu",
+      "oldest": "Er is geen oudere. Dit stond erin.",
+      "putBack": "Zet deze terug",
+      "destroy": "Vernietig alles van vóór deze",
+      "destroyTitle_one": "{{count}} vorige versie vernietigen",
+      "destroyTitle_other": "{{count}} vorige versies vernietigen",
+      "destroyThem": "Vernietigen",
+      "destroyText": "Ze komen niet terug. Stond er een wachtwoord in? Verander dat dan ook in het systeem zelf: het kan nog in een back-up staan, of in een concept van een collega."
+    },
     "delete": {
       "title": "‘{{title}}’ verwijderen?",
       "text": "De vorige versies en de plaatjes gaan mee weg, en je kunt dit niet ongedaan maken. Wil je het alleen uit de lijst hebben? Zet het dan opzij."
@@ -213,7 +224,9 @@
       "taken": "Ik heb dit overgenomen",
       "publish": "Plaats die van mij",
       "kept": "Plaats je die van jou, dan blijft de andere bij de vorige versies staan."
-    }
+    },
+    "settings": "De categorieën van het handboek en de links, in de volgorde waarin iedereen ze ziet.",
+    "categoryEmpty": "Er staat niets in deze categorie, dus er gaat niets verloren."
   },
   "links": {
     "title": "Links",

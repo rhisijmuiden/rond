@@ -184,7 +184,18 @@
       "back": "Put the previous one back",
       "isBack": "The previous version is back."
     },
-    "versions": { "title": "Earlier versions" },
+    "versions": {
+      "title": "Earlier versions",
+      "intro": "What an article said before stays here, with who changed it. You can put every version back.",
+      "newest": "This is there now",
+      "oldest": "There is no older one. This is what it said.",
+      "putBack": "Put this one back",
+      "destroy": "Destroy everything before this one",
+      "destroyTitle_one": "Destroy {{count}} earlier version",
+      "destroyTitle_other": "Destroy {{count}} earlier versions",
+      "destroyThem": "Destroy",
+      "destroyText": "They do not come back. Was there a password in them? Then change it in the system itself too: it can still be in a backup, or in the draft of a colleague."
+    },
     "delete": {
       "title": "Delete ‘{{title}}’?",
       "text": "Its earlier versions and its pictures go as well, and you cannot undo this. Do you only want it out of the list? Then put it aside."
@@ -213,7 +224,9 @@
       "taken": "I have taken this over",
       "publish": "Publish mine",
       "kept": "When you publish yours, the other one stays among the earlier versions."
-    }
+    },
+    "settings": "The categories of the handbook and the links, in the order in which everybody sees them.",
+    "categoryEmpty": "There is nothing in this category, so nothing gets lost."
   },
   "links": {
     "title": "Links",
