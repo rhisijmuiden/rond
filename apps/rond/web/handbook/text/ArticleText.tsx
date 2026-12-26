@@ -2,7 +2,7 @@ import { Lightbox, copyText, cx } from "@rond/ui";
 import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router-dom";
-import { safeHref, type Block, type Doc, type Inline, type Item } from "../../../shared/handbook/format";
+import { safeHref, type Block, type Doc, type Inline, type Item, type Task } from "../../../shared/handbook/format";
 import { inlineText, nameOf } from "../../../shared/handbook/text";
 
 type Picture = Extract<Block, { type: "image" }>["attrs"];
@@ -97,17 +97,16 @@ function Image({ picture, onOpen }: { picture: Picture; onOpen?: Open }) {
 }
 
 /**
- * What it says is the key, with a number for the second one that is the same. So what a colleague changed is replaced as
- * a whole: React trips over a text that it has to change on a page that the browser translated. A list to tick off
- * stays, and does the same with its lines: what is ticked and did not change keeps its tick.
+ * With the content in its key, what a colleague changes is replaced as a whole and the rest stays, with its ticks.
+ * React trips over a text that it has to take away by itself, once a browser has translated the page.
  */
-function keysOf(content: readonly { type: string }[]) {
-  const times = new Map<string, number>();
-  return content.map((part) => {
-    const says = part.type === "taskList" ? part.type : JSON.stringify(part);
-    const time = (times.get(says) ?? 0) + 1;
-    times.set(says, time);
-    return `${time} ${says}`;
+function keysOf(parts: readonly (Block | Item | Task)[]) {
+  const seen: Record<string, number> = {};
+  return parts.map((part) => {
+    // In a list it is each line that has one.
+    const own = part.type.endsWith("List") ? part.type : JSON.stringify(part);
+    seen[own] = (seen[own] ?? 0) + 1;
+    return `${seen[own]} ${own}`;
   });
 }
 
@@ -129,10 +128,11 @@ function Part({ block, onOpen }: { block: Block; onOpen?: Open }) {
     case "bulletList":
     case "orderedList": {
       const List = block.type === "bulletList" ? "ul" : "ol";
+      const keys = keysOf(block.content);
       return (
         <List>
           {block.content.map((item, i) => (
-            <li key={i}>
+            <li key={keys[i]}>
               <Blocks content={item.content} onOpen={onOpen} />
             </li>
           ))}
@@ -278,12 +278,12 @@ export function ArticleText({
           );
         }
         if (block.type !== "orderedList") return <Part key={keys[i]} block={block} onOpen={setOpen} />;
-        const items = keysOf(block.content);
+        const lines = keysOf(block.content);
         return (
-          <ol key={step}>
+          <ol key={keys[i]}>
             {block.content.map((item, j) => {
               step++;
-              return <Step key={items[j]} item={item} step={step} current={!!steps && step === current} steps={steps} onOpen={setOpen} />;
+              return <Step key={lines[j]} item={item} step={step} current={!!steps && step === current} steps={steps} onOpen={setOpen} />;
             })}
           </ol>
         );

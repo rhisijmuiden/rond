@@ -90,7 +90,8 @@ export function Changes({ before, after }: { before: Written; after: Written }):
         if (!far[i]) {
           const Tag = change.kind === "gone" ? "del" : change.kind === "new" ? "ins" : "div";
           return (
-            <Tag key={i}>
+            // For the same reason as in an article, its content is in the key.
+            <Tag key={`${i} ${JSON.stringify(change)}`}>
               <Part change={change} />
             </Tag>
           );

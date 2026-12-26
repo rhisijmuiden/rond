@@ -75,6 +75,31 @@ test("headings, boxes, tables, lists and pictures", () => {
   assert.match(page([picture("De knop")]), new RegExp(`^<button [^>]*aria-label="enlarge: De knop"><img src="/api/attachments/${ID}" alt="De knop" width="640" height="480" data-id="${ID}"/></button>$`));
 });
 
+test("when a colleague changes the text, everything that stayed is still the same part of the page, with its ticks", () => {
+  type Element = React.ReactElement<{ children?: unknown }>;
+  /** The keys that React gets, of the blocks and of the lines in a list. */
+  const keysOf = (...content: Block[]) => {
+    const keys: (string | null)[] = [];
+    const Look = () => {
+      const { children } = (ArticleText({ doc: doc(...content) }) as React.ReactElement<{ children: [Element[]] }>).props;
+      for (const block of children[0]) {
+        const { children: lines } = (typeof block.type === "function" ? (block.type as (props: unknown) => Element)(block.props) : block).props;
+        keys.push(block.key, ...(Array.isArray(lines) ? lines.map((line: Element) => line.key) : []));
+      }
+      return null;
+    };
+    html(React.createElement(Look));
+    return keys;
+  };
+  const tasks = (...lines: string[]): Block => ({ type: "taskList", content: lines.map((line) => ({ type: "taskItem", content: [p(line)] })) });
+  const points = (...lines: string[]): Block => ({ type: "bulletList", content: lines.map((line) => li(p(line))) });
+  const heading: Block = { type: "heading", content: [piece("Kop")] };
+  const before = keysOf(heading, p("Een."), tasks("Licht", "Geluid"), p("Een."), points("Rood", "Groen"), steps(li(p("Uit.")), li(p("Aan."))), p("Klaar."));
+  const after = keysOf(p("Nieuw."), heading, p("Een."), tasks("Deur", "Licht", "Geluid uit"), p("Een."), points("Blauw", "Groen"), steps(li(p("Aan."))), p("Echt klaar."));
+  assert.equal(new Set(before).size, 13, "two that are the same are still two");
+  assert.deepEqual(before.map((key) => after.includes(key)), [true, true, true, true, false, true, true, false, true, true, false, true, false]);
+});
+
 test("a difference shows what went and what came, and how much stayed the same", () => {
   const written = (title: string, ...content: Block[]): Written => ({ kind: "howto", title, alsoCalled: "", doc: doc(...content) });
   const shows = (before: Written, after: Written) => html(React.createElement(Changes, { before, after }));
