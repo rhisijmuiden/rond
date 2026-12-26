@@ -75,21 +75,38 @@ test("changing a link and deleting one stand in the log, with who did it and wha
 test("every change in the handbook gives one line, with the number of the article; reading gives none", async () => {
   const d = await draft(kim);
   await ok(publish(kim, d));
-  await ok(sam("POST", "/api/handbook/to-write", { title: "Lamp" }), 201);
-  const { checked } = await ok<{ checked: { id: number } }>(sam("POST", "/api/handbook/articles/1/checks"));
-  await ok(sam("DELETE", `/api/handbook/checks/${checked.id}?why=password`));
-  await ok(sam("GET", "/api/handbook"));
+  await ok(sam("GET", "/api/handbook/articles/1"));
   await ok(admin("PUT", "/api/settings/handbook/categories/2", { name: { en: "Cables" } }));
+  const second = await draft(kim, { articleId: 1, baseVersionId: 1, title: "The desk" });
   assert.deepEqual(
-    lines.map((l) => [l.user, l.method, l.path, l.article]),
+    lines.map((l) => [l.user, l.method, l.path, l.status, l.article]),
     [
-      [kim.id, "POST", "/api/handbook/drafts", null],
-      [kim.id, "POST", `/api/handbook/drafts/${d.id}/publish`, 1],
-      [sam.id, "POST", "/api/handbook/to-write", 2],
-      [sam.id, "POST", "/api/handbook/articles/1/checks", 1],
-      [sam.id, "DELETE", `/api/handbook/checks/${checked.id}`, 1],
-      [admin.id, "PUT", "/api/settings/handbook/categories/2", undefined],
+      [kim.id, "POST", "/api/handbook/drafts", 201, null],
+      [kim.id, "POST", "/api/handbook/drafts/1/publish", 200, 1],
+      [admin.id, "PUT", "/api/settings/handbook/categories/2", 200, undefined],
+      [kim.id, "POST", "/api/handbook/drafts", 201, 1],
     ],
   );
   assert.ok(!JSON.stringify(lines).includes("On the desk"), "nothing of what somebody wrote");
+
+  await ok(publish(kim, second));
+  const third = await draft(kim, { articleId: 1, baseVersionId: 2 });
+  lines = [];
+  const calls: [Somebody, string, string, unknown?][] = [
+    [kim, "PUT", "/api/handbook/drafts/3", { savedAt: third.savedAt }],
+    [kim, "DELETE", "/api/handbook/drafts/3"],
+    [kim, "POST", "/api/handbook/articles/1/checks", { problem: "It stays dark" }],
+    [sam, "PATCH", "/api/handbook/checks/1", { repaired: true }],
+    [kim, "DELETE", "/api/handbook/checks/1?why=password"],
+    [sam, "PATCH", "/api/handbook/articles/1", { archived: true }],
+    [sam, "POST", "/api/handbook/versions/1/putback", { baseVersionId: 2 }],
+    [admin, "DELETE", "/api/handbook/versions/3/earlier"],
+    [admin, "DELETE", "/api/handbook/articles/1"],
+  ];
+  for (const [who, method, url, body] of calls) await ok(who(method, url, body));
+  await ok(sam("POST", "/api/handbook/to-write", { title: "Lamp" }), 201);
+  assert.deepEqual(lines, [
+    ...calls.map(([who, method, url]) => ({ user: who.id, method, path: url.split("?")[0], status: 200, article: 1 })),
+    { user: sam.id, method: "POST", path: "/api/handbook/to-write", status: 201, article: 2 },
+  ]);
 });

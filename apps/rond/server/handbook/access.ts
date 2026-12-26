@@ -38,8 +38,6 @@ export function published(db: Db, user: Reader, articleId: number) {
 
 /** For all routes of the handbook and the links: staff only. Everybody there may change everything, so the log says who did what. */
 export function guardHandbook(scope: FastifyInstance, { ctx: { log } }: Platform) {
-  // Before anything is read, and again when all of it is in: meanwhile somebody can have lost their role.
-  scope.addHook("onRequest", async (req) => requireStaff(req));
   scope.addHook("preHandler", async (req) => requireStaff(req));
   // Before the answer goes out. Whoever does not wait for it did change something all the same.
   scope.addHook("onSend", async (req, reply) => {

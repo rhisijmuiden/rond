@@ -24,7 +24,7 @@ One Node process serves the API and the built web app on port 8080, with one SQL
 |---|---|---|
 | `/etc/rond/env` | root, readable for `rond` | Settings: port, proxy, update repository |
 | `/var/lib/rond/app.db` | `rond` | Database |
-| `/var/lib/rond/attachments` | `rond` | Screenshots and what came along with a mail, one file each, most pictures with a small version next to it (`<id>.small`). The name is a random id without extension; the rest is in the table `attachments` |
+| `/var/lib/rond/attachments` | `rond` | Screenshots, pictures of the handbook and what came along with a mail, one file each, most screenshots with a small version next to it (`<id>.small`). The name is a random id without extension; the rest is in the table `attachments` |
 | `/var/lib/rond/conf/secret.key` | `rond` | Key that encrypts stored passwords and client secrets |
 | `/var/lib/rond/conf/initial-password` | `rond` | First password of `admin`, gone after it is changed, never in a backup |
 | `/var/lib/rond/updates` | `rond` | Downloaded package, emptied at every start |
@@ -84,7 +84,7 @@ Articles and links, in `apps/rond/server/handbook`. What the server and the brow
 
 | File | What |
 |---|---|
-| `access.ts` | Who may read an article: `mayReadArticle()`, the only place that decides it. And the line in the log for every change, because everybody with a role may change everything |
+| `access.ts` | The check that all of this is for staff. Who may read an article: `mayReadArticle()`, the only place that decides it. And the line in the log for every change, because everybody with a role may change everything |
 | `articles.ts` | The lists, the search, an article with everything around it, and what people said about it |
 | `drafts.ts`, `versions.ts` | Writing and publishing, and the versions from before |
 | `pictures.ts` | Which version and which draft needs which picture |

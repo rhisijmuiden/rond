@@ -56,7 +56,7 @@ export function toWrite(db: Db, user: Reader): ToWrite[] {
 }
 
 /** Which articles a text has a link to, also when it is to a place in one. What somebody typed cannot look like this: the quotes in it have a \ before them. */
-const linksTo = (json: string) => new Set([...json.matchAll(/"href":"\/handbook\/(\d+)(?=["#?])/g)].map((m) => Number(m[1])));
+const linksTo = (json: string) => new Set([...json.matchAll(/"href":"\/handbook\/(\d+)/g)].map((m) => Number(m[1])));
 
 /** Which articles have a link to this one. */
 function linkedFrom(db: Db, id: number) {
@@ -129,7 +129,7 @@ export function registerArticles(server: FastifyInstance, { ctx: { db } }: Platf
     drafts: db.prepare("SELECT id, article_id AS articleId, title FROM article_drafts WHERE user_id = ? ORDER BY saved_at DESC").all(req.user!.id) as unknown as Handbook["drafts"],
   }));
 
-  server.get("/api/handbook/search", async (req) => search(db, req.user, z.object({ q: z.string().max(200).default("") }).parse(req.query).q));
+  server.get("/api/handbook/search", async (req) => search(db, req.user, z.object({ q: z.string().max(200) }).parse(req.query).q));
 
   server.get<IdParam>("/api/handbook/articles/:id", async (req): Promise<Article | Missing> => {
     const id = Number(req.params.id);
