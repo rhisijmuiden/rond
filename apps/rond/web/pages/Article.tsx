@@ -11,7 +11,7 @@ import { OnThisPage, Tree } from "../handbook/Beside";
 import { dayOf, daysSince } from "../handbook/dates";
 import { GoesWith } from "../handbook/GoesWith";
 import { NewArticle } from "../handbook/NewArticle";
-import { OwnDraft, Problem, Published, PutAside } from "../handbook/OnTop";
+import { Failed, OwnDraft, Problem, Published, PutAside } from "../handbook/OnTop";
 import { CheckRing, useSayings, type Sayings } from "../handbook/parts";
 import { Progress } from "../handbook/Progress";
 import { useSteps } from "../handbook/steps";
@@ -77,7 +77,7 @@ function Rest({ article }: { article: Article }) {
   const { user } = useSession();
   const { state } = useLocation();
   const navigate = useNavigate();
-  const { busy, change } = useChange(article);
+  const { busy, error, change } = useChange(article);
   const [asks, setAsks] = useState(false);
   return (
     <div className="mt-4.5 flex flex-wrap gap-x-5 print:hidden">
@@ -88,7 +88,7 @@ function Rest({ article }: { article: Article }) {
         {t("handbook.versions.title")}
       </Link>
       {!article.archived && (
-        <button type="button" disabled={busy} onClick={() => void change(() => patch<Article>(articleUrl(article.id), { archived: true }), () => window.scrollTo({ top: 0, behavior: "smooth" }))} className={LINK}>
+        <button type="button" aria-disabled={busy} onClick={() => void change(() => patch<Article>(articleUrl(article.id), { archived: true }), () => window.scrollTo({ top: 0, behavior: "smooth" }))} className={LINK}>
           {t("handbook.aside.put")}
         </button>
       )}
@@ -97,6 +97,7 @@ function Rest({ article }: { article: Article }) {
           {t("common.delete")}
         </button>
       )}
+      <Failed error={error} />
       {asks && (
         <ConfirmDialog
           title={t("handbook.delete.title", { title: article.title })}
@@ -157,9 +158,14 @@ function Reading({ article }: { article: Article }) {
   useEffect(() => {
     if (just) navigate(pathname + hash, { replace: true, state: along });
   }, []);
-  // The page was not there yet when the browser looked for the place in the address.
+  // The page was not there yet when the browser looked for the place in the address. The keyboard goes along, as with any link.
   useEffect(() => {
-    if (hash && !isBack) document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView();
+    const place = hash && !isBack && document.getElementById(decodeURIComponent(hash.slice(1)));
+    if (!place) return;
+    place.scrollIntoView();
+    place.tabIndex = -1;
+    place.style.outlineOffset = "4px";
+    place.focus({ preventScroll: true });
   }, [hash, key]);
 
   return (

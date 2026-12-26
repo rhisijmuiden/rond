@@ -1,9 +1,9 @@
-import { Alert, Button, Field, IconButton, Input, del, post, refreshLive, useErrorText } from "@rond/ui";
+import { Alert, Button, Field, IconButton, Input, post, refreshLive, useErrorText } from "@rond/ui";
 import { Plus, X } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { ArticleRow, Handbook, ToWrite } from "../../shared/handbook/contract";
-import { HANDBOOK, articleUrl } from "./actions";
+import { HANDBOOK, dropTitle } from "./actions";
 import { groupsOf, isOld, piecesOf } from "./list";
 import { ArticleLink, CheckRing, type Sayings } from "./parts";
 
@@ -64,7 +64,7 @@ function ToWriteList({ titles, said, onWrite }: { titles: ToWrite[]; said: Sayin
                   <Plus className="size-5 shrink-0 text-sidebar-fg" strokeWidth={1.8} aria-hidden />
                   <Item title={title.title} below={t(title.by ? "handbook.toWrite.by" : "handbook.toWrite.bySomebody", { name: title.by && said.nameOf(title.by), ago: said.ago(title.at) })} />
                 </button>
-                <IconButton label={t("handbook.toWrite.remove", { title: title.title })} onClick={() => void save(del(articleUrl(title.id)))} className="-mr-2.5 text-sidebar-fg! hover:bg-white/8! hover:text-white!">
+                <IconButton label={t("handbook.toWrite.remove", { title: title.title })} onClick={() => void save(dropTitle(title.id))} className="-mr-2.5 text-sidebar-fg! hover:bg-white/8! hover:text-white!">
                   <X className="size-4" aria-hidden />
                 </IconButton>
               </li>

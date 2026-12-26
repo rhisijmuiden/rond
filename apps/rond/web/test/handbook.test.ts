@@ -36,6 +36,7 @@ const { getI18n } = await import("react-i18next");
 const { MemoryRouter, Route, Routes } = await import("react-router-dom");
 const { initI18n } = await import("../../../../packages/ui/src/i18n/index");
 const { session, setLive } = await import("@rond/ui");
+const { dropTitle } = await import("../handbook/actions");
 const { doneOf, keptOf } = await import("../handbook/steps");
 const { ArticlePage } = await import("../pages/Article");
 const { HandbookPage } = await import("../pages/Handbook");
@@ -220,6 +221,19 @@ test("a title that is still to write says who missed it, and a number that is no
   setLive("/api/handbook/articles/5", { ...BOOK.toWrite[0], writing: [milan], draftId: null });
   inThisOrder(wordsOn(ArticlePage, "/handbook/5", "/handbook/:id").words, "The coffee machine", "This is not written yet. Noor missed it 3 days ago.", "Write this article", "Milan is writing it already.");
   for (const id of ["x", "1e3", "-1"]) assert.match(wordsOn(ArticlePage, `/handbook/${id}`, "/handbook/:id").words, /This article does not exist/);
+});
+
+test("a title that goes off the list does not take along what a colleague wrote meanwhile", async () => {
+  const there: Record<string, unknown> = { "/api/handbook/articles/5": BOOK.toWrite[0], "/api/handbook/articles/2": ARTICLE };
+  const calls: string[] = [];
+  let status = 200;
+  Object.assign(globalThis, {
+    fetch: async (path: string, { method }: { method: string }) => (calls.push(`${method} ${path}`), new Response(JSON.stringify(there[path] ?? { error: "not_found" }), { status: there[path] ? status : 404 })),
+  });
+  for (const id of [5, 2, 99]) await dropTitle(id);
+  assert.deepEqual(calls.filter((call) => !call.startsWith("GET")), ["DELETE /api/handbook/articles/5"]);
+  status = 500;
+  await assert.rejects(dropTitle(5));
 });
 
 test("earlier versions: who and when, with the newest on top", () => {

@@ -1,4 +1,4 @@
-import { Alert, Button, ConfirmDialog, IconButton, buttonClass, cx, del, hasRole, patch, post, useErrorText, useSession } from "@rond/ui";
+import { Alert, Button, ConfirmDialog, IconButton, buttonClass, cx, del, hasRole, intoSight, patch, post, useErrorText, useSession } from "@rond/ui";
 import { Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -16,11 +16,11 @@ const Box = ({ warns, children, actions }: { warns?: boolean; children: ReactNod
     <div className="flex flex-wrap gap-2.5">{actions}</div>
   </div>
 );
-const Failed = ({ error }: { error: unknown }) => {
+export const Failed = ({ error }: { error: unknown }) => {
   const errorText = useErrorText();
   return (
     !!error && (
-      <Alert tone="bad" className="mt-2.5">
+      <Alert ref={intoSight} tone="bad" className="mt-2.5 w-full">
         {errorText(error)}
       </Alert>
     )
@@ -133,7 +133,7 @@ export function Published({ article, before, onClose }: { article: Article; /** 
         {before !== null && !isBack && (
           <button
             type="button"
-            disabled={busy}
+            aria-disabled={busy}
             onClick={() =>
               void change(
                 () => post<Article>(`${HANDBOOK}/versions/${before}/putback`, { baseVersionId: article.version.id }),

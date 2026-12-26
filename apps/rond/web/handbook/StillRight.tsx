@@ -9,12 +9,14 @@ import { isOld } from "./list";
 /** One call that changes an article, and what came of it. */
 export function useChange(article: Article) {
   const { busy, error, save } = useSaving({ title: article.title, text: "sending.notDone" });
-  const change = (call: () => Promise<Article>, then?: (article: Article) => void) =>
-    save(async () => {
+  const change = async (call: () => Promise<Article>, then?: (article: Article) => void) => {
+    if (busy) return; // a button that is switched off loses the keyboard, so it only says that it is
+    await save(async () => {
       const changed = await call();
       void showArticle(changed);
       then?.(changed);
     });
+  };
   return { busy, error, change };
 }
 
@@ -89,7 +91,7 @@ export function StillRight({ article, answer, said }: { article: Article; answer
         </p>
       </div>
       {isYes ? (
-        <button key="undo" type="button" disabled={answer.busy} onClick={answer.undo} className="min-h-11 font-semibold text-link underline underline-offset-3 hover:decoration-2">
+        <button key="undo" type="button" aria-disabled={answer.busy} onClick={answer.undo} className="min-h-11 font-semibold text-link underline underline-offset-3 hover:decoration-2">
           {t("handbook.undo")}
         </button>
       ) : (
