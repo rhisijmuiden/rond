@@ -98,8 +98,9 @@ export class MailboxMock {
   /** Every question, as somebody would write it. */
   asked: string[] = [];
   mistakes: string[] = [];
+  /** What still has to go wrong: see `play`. */
+  plays: { when: RegExp; how: ErrorCode | "cut" | "line" | Answer; times: number }[] = [];
   private known: { open: string[] | "all"; since: number; asked: number } | null = null;
-  private plays: { when: RegExp; how: ErrorCode | "cut" | "line" | Answer; times: number }[] = [];
   private busy = new Set<ServerResponse>();
   private count = 0;
 

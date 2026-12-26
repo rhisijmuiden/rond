@@ -92,6 +92,8 @@ const ANSWERS: ["loginSays" | "mailSays", number, unknown, string, ReturnType<ty
   ["mailSays", 400, api("ErrorInvalidUser"), "mail_app_mailbox", "server"],
   ["mailSays", 400, api("ErrorNonExistentMailbox"), "mail_app_mailbox", "server"],
   ["mailSays", 400, api("MailboxNotEnabledForRESTAPI"), "mail_app_mailbox", "server"],
+  ["mailSays", 403, api("ErrorGroupIsUsedInNonGroupURI"), "mail_app_mailbox", "server"],
+  ["mailSays", 403, api("ErrorQuotaExceeded"), "ErrorQuotaExceeded: Says Microsoft.", "server"],
   ["mailSays", 429, api("ApplicationThrottled"), "ApplicationThrottled: Says Microsoft.", "server"],
   ["mailSays", 503, "<h1>Busy</h1>", "HTTP 503", "server"],
   ["mailSays", 200, "<h1>Welcome</h1>", "HTTP 200", "server"],
