@@ -1,7 +1,7 @@
 # API contract
 
 All routes are JSON under `/api`. Errors: `{ "error": "<code>", "message"?: string }`. Wrong input: 400 `{ "error": "validation_failed", "issues": [{ path, message }] }`.
-Everything except the sign-in routes and `GET /api/system/health` needs a session (401 `unauthorized`). The session and the roles are looked at when a call begins, and again when all of it is in (except for a picture): a slow one can take minutes. Unknown routes answer 404 `not_found`, without reading what comes along. A body has at most 256 KB (413), except for a picture.
+Everything except the sign-in routes and `GET /api/system/health` needs a session (401 `unauthorized`). The session and the roles are looked at when a call begins, and again when all of it is in (except for a picture): a slow one can take minutes. Unknown routes answer 404 `not_found`, without reading what comes along. A body has at most 256 KB (413), except for a picture, and for a draft of the [handbook](#writing) (1 MB).
 
 A page says who is on its screen with the header `X-Rond-User: <user id>`. When the session belongs to somebody else by now, every route that needs a session answers 401 `other_person` before it does anything. So what one person typed never goes in the name of another. Without the header this is not checked.
 
@@ -72,7 +72,8 @@ Routes as in the code: `/api/settings/mail*`, `/api/backup/*`, `/api/system/upda
 - `GET /api/backup/runs` -> `{ running: boolean, runs, restoreError: { error: string, message?: string } | null }`. `restoreError` is why the last restore failed; the Backup page shows it. It is null after a start and as soon as a new restore begins. After a restore that worked, `running` stays true until Rond restarts.
 - `POST /api/backup/restore`: `not_found`, `backup_running` and `target_unreachable` as above, 409 `backup_newer` (made by a newer version than this one; `message` is that version: install that one or a newer one first), 409 `backup_incomplete` (the full backup it builds on is gone), 422 `backup_damaged` (cannot be read, has no database or secret key, holds anything but files and folders, or does not fit on the disk; `message` has the detail). Rond looks at the size before it fetches an archive, and again when it unpacks it. After any error the current data is untouched.
 - The answer to a restore comes when everything is unpacked, and Rond restarts right after it. A proxy can give up earlier. So when an answer is not from Rond (no `error` in it, or no answer at all), the web app asks for `/api/backup/runs` every few seconds. A 401 means that Rond is back with the backup, because a restore signs everybody out. A `restoreError`, or nothing running any more, means that nothing has changed.
-- Numbers that were given out after the backup was made do not come back after a restore: the next ticket gets the number that it would have had. Otherwise a link in a mail, or an answer that still waits in a browser, ends up at another ticket.
+- Numbers that were given out after the backup was made do not come back after a restore: the next ticket gets the number that it would have had. Otherwise a link in a mail, or an answer that still waits in a browser, ends up at another ticket. The same goes for articles, their versions, drafts and links.
+- The handbook is in every backup, with all versions and drafts. Versions that an administrator destroyed are still in the backups from before, and come back when somebody restores one of those: destroy them again then.
 - SCP: an empty `hostKeySha256` is filled in at the first successful test or the first real connection. After that only that server is accepted.
 - `GET /api/system/info` is open to every signed-in user, but returns only `{ app, version, channel }` to non-admins.
 - `GET /api/system/update` -> `{ settings, applying: boolean, lastCheck: UpdateCheck | null, state: { status: "installing" | "installed" | "failed", from?, to?, error?, at } | null }`. `applying` is true from the moment that somebody starts an update. Until the package is there, `state` is still the one of the update before. `error` is `update_damaged` (not the package that was announced), `update_unfinished` (no restart after 8 minutes, or a restart with the same version) or else what the system said, in English. `POST .../check` -> `UpdateCheck = { current, channel, latest, available, isDowngrade, releaseName?, releaseNotes?, releaseUrl?, publishedAt?, canApply, reason?: "development_build", checkedAt }`, or 502 `update_check_failed` (`message` says why, in English).
@@ -154,6 +155,7 @@ What is in an event, next to `author` (who did it):
 `person` is null only when that account was deleted. Giving a ticket back is always `released`, also when a lead does it with `PUT .../assignee`. Only `PATCH` gives a `status` event. Taking, asking, answering, closing and so on change the status as well, but there the message or event itself tells it.
 
 ## Categories
+These are the categories of tickets. The [main categories](#main-categories) of the handbook are something else.
 - `GET /api/categories` (everybody) -> `{ categories: { id, name: Name, goesTo: Person[] }[], mailbox: string | null }` without archived ones, in order. `mailbox` is where people can mail instead, while that works (see [Mailbox](#mailbox)). `goesTo` is who gets your report: the fixers of that category; nobody there: all fixers; no fixers at all: the administrators. It is chosen as if you are not there, because your report has to reach somebody else. Only when there is nobody else, it is you. Somebody without a mail address (`reachable: false`, see [Team](#team)) would not hear about it, so they only count when nobody with a role has an address. Until then it rather is you, or a project lead.
 - `GET /api/settings/categories` (admin) -> `{ categories: { id, name: Name, fixerIds: number[], archived: boolean, tickets: number }[], staff: { id, name, reachable: boolean }[] }`. `staff` is everybody with a role.
 - `POST /api/settings/categories { name: { en?, nl? }, fixerIds }`, `PUT /api/settings/categories/:id { name?, fixerIds?, archived? }`, `DELETE /api/settings/categories/:id` (409 `category_in_use` when it has tickets: archive it), `PUT /api/settings/categories/order { ids: number[] }` (all ids, once each). All answer the same as the GET.
@@ -163,15 +165,15 @@ What is in an event, next to `author` (who did it):
 - A new installation starts with: Studio and broadcast, Workplace and account, Website and app, Studio and building, Software bug, New idea, Not sure.
 
 ## Screenshots
-- `POST /api/attachments?name=<file name>` with the image as the raw body and its own `Content-Type` -> 201 `Attachment`. At most 10 MB (413 `attachment_too_large`), PNG, JPEG or WebP by content, not by name (415 `attachment_type`), at most 50 megapixels (400 `attachment_dimensions`). Someone can have 20 uploads that are not in a ticket yet (429 `too_many_uploads`); what is not used within 24 hours is deleted. 400 `attachment_incomplete` when the connection broke halfway.
+- `POST /api/attachments?name=<file name>` with the image as the raw body and its own `Content-Type` -> 201 `Attachment`. At most 10 MB (413 `attachment_too_large`), PNG, JPEG or WebP by content, not by name (415 `attachment_type`), at most 50 megapixels (400 `attachment_dimensions`). Someone can have 20 uploads that are not in a ticket or in the [handbook](#the-text-of-an-article) yet (429 `too_many_uploads`); what is not used within 24 hours is deleted. One in a draft of an article is used. 400 `attachment_incomplete` when the connection broke halfway.
 - 507 `disk_full` when the server has less than 500 MB free. Only uploads stop then, so there is room for everything else, and an administrator can still clear up.
 - The browser makes the picture smaller first by drawing it again: the longest side is at most 2560 px for a screenshot (the file was a PNG) and 1920 px for a photo (any other file). A capture of a whole page may be longer, up to 16,000 px, so that it stays 960 px wide. Drawing it again also removes the location that phones put in a photo.
 - `name` in the answer is the file name without folders and with the extension that fits the content. Without a name it is `screenshot`.
-- `GET /api/attachments/:id` -> the image; `HEAD` gives only the headers. A `MailFile` comes as `application/octet-stream` and always as a download, so no browser opens it by itself. Only for who uploaded it as long as it is not in a ticket; after that for who may read the message it belongs to. Otherwise 404.
-- `DELETE /api/attachments/:id` -> `{ ok: true }`: your own, not yet used, with its small version. 403 when it is in a ticket, 404 when you may not see it.
+- `GET /api/attachments/:id` -> the image; `HEAD` gives only the headers. A `MailFile` comes as `application/octet-stream` and always as a download, so no browser opens it by itself. Only for who uploaded it as long as it is not in a ticket or in the handbook; after that for who may read the message it belongs to. One in the handbook is only for staff: for who may read an article that has it in one of its versions, and for who has it in a draft. Otherwise 404.
+- `DELETE /api/attachments/:id` -> `{ ok: true }`: your own, not yet used, with its small version. 403 when it is in a ticket or in the handbook, 404 when you may not see it.
 - `PUT /api/attachments/:id/small` with a small version for the tiles as the raw body -> `{ ok: true }`. For the same pictures as `DELETE`, with the same 403 and 404. JPEG by content (415), at most 100 kB (413) and 1000 px a side (400 `attachment_dimensions`). 400 `attachment_incomplete` and 507 are as above. A second one changes nothing. The browser sends it right after the picture: what a tile shows, so cut from the top to a shape between 1:2 and 2:1, 288 px on the short side. A picture of less than 40 kB gets none.
 - `GET /api/attachments/:id/small` -> the small version, or the image itself when there is none. For who may see the image.
-- A report or message has at most 6 (`attachmentIds`), shown in that order. One that came by mail can have more. An unknown, used or someone else's id: 400 `attachment_unknown`.
+- A report or message has at most 6 (`attachmentIds`), shown in that order. One that came by mail can have more. An unknown, used or someone else's id: 400 `attachment_unknown`. One that is in the handbook is used.
 
 ## Tickets
 - `POST /api/tickets { categoryId, title, body, attachmentIds? }` -> 201 `{ id, goesTo: Person[] }`, with the same people as in `GET /api/categories`. `title` 3 to 120 characters on one line, `body` 1 to 5000 (by [mail](#mailbox) 20,000). Before the server counts, it cleans every title and text: characters that turn the reading direction go out, and so do control characters (a space comes in their place in a title; line breaks and tabs stay in a text). 400 `category_unknown` (also archived). At most 20 reports an hour for one person: 429 `too_many_tickets`. The same report again within 10 minutes (same person, category, title, text and pictures) answers with the number that is there: an answer can get lost on its way back, and then people try again. That gives no second mail and does not count for the hour. Without pictures the earlier report has to be open still: after it was closed the same words are a new report. When somebody moved it to another category meanwhile, it is still the same report.
@@ -196,7 +198,7 @@ Every call below answers with the changed `Ticket`, and marks it as read for you
 - `reachable` is whether there is an address to mail to (see [Mail](#mail)), also when outgoing mail is off. Do not offer anybody without one when somebody else assigns a ticket, asks for help or picks who knows about a category: nobody would tell them. The `admin` of the installation starts like that. They can take a ticket themselves, also one that a colleague has, and the server does not refuse them. In `people` they are only there for themselves, or when they have something: a category, a ticket or one they help with.
 - `categoryIds` has no archived categories. `mailNew` is on until someone turns it off. `mailEnabled` is whether outgoing mail is on at all: the page must not promise mail while nobody sends it.
 - `PUT /api/team/me { categoryIds?, mailNew? }` (staff) -> the same as the GET: what you are good at, and whether you get mail about new reports. 400 `category_unknown` (also archived).
-- When someone loses all roles or is deleted, their open tickets become free again and they leave all categories.
+- When someone loses all roles or is deleted, their open tickets become free again and they leave all categories. What they published in the [handbook](#handbook) stays. Drafts wait until they have a role again; when the account is deleted, the drafts go too.
 
 ## Mail
 Only when outgoing mail is turned on. In the language of the reader, with a link when the public address is set up (Microsoft sign-in). Nobody gets mail about what they did themselves.
@@ -338,3 +340,179 @@ type MailInPile = {
 | `mail_needs_app`, `mail_app_secret`, `mail_app_unknown`, `mail_app_failed` | As with sending |
 
 Rond reads with the client secret of the Microsoft sign-in. So whoever has that secret, or a backup of Rond, can read this mailbox.
+
+# Handbook
+
+What the team knows, written by the team: articles under main categories. An article is an explanation or a how-to. It lives in `apps/rond`, just like the tickets.
+
+Everything in this part and in [Links](#links) is for staff. Anybody else gets 403 `forbidden` and does not see it in the menu. Who may read an article is decided in one function on the server, `mayReadArticle(user, article)`. Today that is `isStaff(user)`. Every answer with something of an article in it asks that function: the lists, the search, an article, its versions and its pictures.
+
+## Who may do what in the handbook
+
+| | Staff | Admin |
+|---|---|---|
+| Read, search, write and change every article, put an earlier version back | yes | yes |
+| Say that it worked, that it did not, or that it is right again | yes | yes |
+| Put an article aside and take it back; add a title to "Still to be written" or remove it | yes | yes |
+| Add and change a link | yes | yes |
+| Delete an article or a link, destroy earlier versions, take back the answer of somebody else | | yes |
+| Main categories | | yes |
+
+- Nobody approves anything: an [earlier version](#earlier-versions) of an article can be put back. A link has no versions. It says who changed it last.
+- A draft is only for who writes it. To everybody else it does not exist (404), also to an administrator.
+
+## Types of the handbook
+`Name` and `Person` are those of [Tickets](#types). `Person | null` is null when that account was deleted. `Doc` is the text of an article: see [The text of an article](#the-text-of-an-article).
+
+```ts
+type HandbookCategory = { id: number; name: Name };     // a main category. Not the same as a category of tickets
+type Kind = "explanation" | "howto";                    // Uitleg, How-to
+
+/** An article in a list. */
+type ArticleRow = {
+  id: number; title: string; kind: Kind; categoryId: number;
+  steps: number;                // how many steps a how-to has. 0 for an explanation
+  lookedAt: string;             // when somebody last said whether it is right, or repaired it. Nobody yet: when it was first published
+  problem: { by: Person | null } | null;   // who said that something is wrong, until somebody says that it is right again. More of them: the first
+  archived: boolean;            // put aside
+};
+/** A title that somebody missed. It has the number that the article will have. */
+type ToWrite = { id: number; title: string; by: Person | null; at: string };
+
+type Version = { id: number; by: Person | null; at: string };
+/** What somebody writes. */
+type Written = { kind: Kind; title: string; alsoCalled: string; doc: Doc };   // alsoCalled: other words that people look for, with commas. Can be ""
+
+type Article = ArticleRow & Written & {
+  version: Version;             // the newest one: what everybody sees
+  checked: { id: number; by: Person | null; at: string } | null;              // the last "It worked" or "Still right"
+  problems: { id: number; by: Person | null; at: string; text: string }[];    // what stands on top, oldest first
+  links: Link[];                // the links that say this article belongs to them, or whose address stands in the text
+  related: ArticleRow[];        // articles that this one has a link to, or that have a link to this one
+  writing: Person[];            // others who are changing it: their draft was saved in the last hour
+  draftId: number | null;       // your own draft of it
+};
+
+type Draft = Written & {
+  id: number;
+  articleId: number | null;     // of an article, or of a title that is still to write. null: a new article
+  categoryId: number | null;    // null: nothing picked. An article that is there already stays where it is
+  baseVersionId: number | null; // the version you started from. null: there was none, or it was destroyed
+  savedAt: string;
+};
+```
+
+## Reading
+- `GET /api/handbook` -> `{ categories: HandbookCategory[], articles: ArticleRow[], toWrite: ToWrite[], drafts: { id, articleId: number | null, title: string }[] }`. All articles, also those that were put aside. Categories in their order, `toWrite` and your own drafts newest first. The page puts the articles in order: explanations first, then how-tos, both by the alphabet. It also decides what is in "Have a look": not put aside, and `lookedAt` is more than twelve months ago.
+- `GET /api/handbook/search?q=` -> `{ articles: (ArticleRow & { found?: { in: "alsoCalled" | "text", line: string } })[], links: Link[], loose: boolean }`. The best ones first, at most 100 together. What was put aside comes last. `found` says where the word stands when it is not in the title, with that line. `q` has at most 200 characters; an empty one finds nothing.
+  - Every word has to be somewhere: in the title, the other names, the text or an address that the text has a link to. Of a link in the name, the other names, what it is for or the address. A part of a word counts. Capitals, accents, hyphens and apostrophes do not.
+  - The title goes before the other names, those before the text. A whole word goes before a part of one.
+  - Nothing found: then come the articles and links whose name looks like it, with `loose: true`. The page says "Did you mean". Otherwise people think that this is about what they typed.
+- `GET /api/handbook/articles/:id` -> `Article`. When it is still to write: `ToWrite & { writing: Person[], draftId: number | null }`, so without `version`. A link to such an article works before it is there. 404 `not_found` when it was deleted.
+
+## Writing
+Somebody writes in a draft on the server. Nobody else sees it until it is published, and it waits as long as needed: after signing in again, or on another device.
+
+- `POST /api/handbook/drafts { articleId, baseVersionId, categoryId, kind, title, alsoCalled, doc }` -> 201 `Draft`. The page sends it at the first change, not when somebody opens the page: that would leave empty drafts. You have one draft for an article. When there is one already, the answer is 200 with that one, and nothing is changed in it. Also 200: exactly the same new article again within 10 minutes, because an answer can get lost on its way back. 404 when the article is gone.
+- `GET /api/handbook/drafts/:id` -> `Draft`.
+- `PUT /api/handbook/drafts/:id { savedAt, baseVersionId?, categoryId?, kind?, title?, alsoCalled?, doc? }` -> `{ savedAt }`. What is not sent stays as it is. The `savedAt` that you send is the one you got last. When it is not the newest any more, you went on writing somewhere else: 409 `draft_changed`, and nothing is saved.
+- `DELETE /api/handbook/drafts/:id` -> `{ ok: true }`.
+- `POST /api/handbook/drafts/:id/publish { savedAt }` -> `Article`. What everybody sees after this is the draft as the server has it, so save first. An old `savedAt`: 409 `draft_changed`, as with saving. The draft is gone after it.
+  - Somebody else published meanwhile: 409 `article_changed`. Your draft stays. The page shows what the other one changed and asks what to do. To put yours on top of theirs, save the newest version as `baseVersionId` and publish again. Theirs stays among the earlier versions.
+  - The same call again gives the same answer and no second version. Only when nothing was changed it is 404.
+  - The same as the version that is there: no new version. Only another category: that is changed, without a new version.
+  - A new article whose title is on the list "Still to be written" gets that place, so the links to it work.
+  - The server takes out what somebody left empty: lines, items, boxes, and a heading with only empty lines under it.
+  - Publishing does not say that it is right: `checked` and `problems` stay as they were.
+- A draft may have an empty title, no category and an empty text. Publishing needs a title and a text: 400 `article_title_required`, `article_empty`. A new article needs a category too: 400 `category_unknown`.
+- A category or a version that is gone meanwhile counts as null in a draft. It is no reason to refuse what somebody typed. When the article itself is deleted, the draft becomes one for a new article.
+- `POST /api/handbook/to-write { title }` -> `{ id }`: 201, or 200 when there is an article or a title with this name already. Then it is the number of that one. An empty title: 400 `article_title_required`.
+- `PATCH /api/handbook/articles/:id { archived: boolean }` -> `Article`. Put aside is not gone: it can still be read and found, and changed.
+- `DELETE /api/handbook/articles/:id` -> `{ ok: true }` (admin). With all versions and answers. A title that is still to write: everybody of staff, but 409 `article_linked` when an article has a link to it.
+- A title that is still to write can be read, written and removed. Everything else of an article answers 404 for it.
+
+## Is it right?
+- `POST /api/handbook/articles/:id/checks { problem?: string }` -> `Article`. Without `problem`: "It worked" of a how-to, "Still right" of an explanation. With one (1 to 300 characters, one line): what goes wrong. It stands on top of the article for everybody. The same answer of the same person again within 10 minutes changes nothing.
+- `PATCH /api/handbook/checks/:id { repaired: boolean }` -> `Article`. For a `problem`: "It is right again", or undo that. Only this takes it off the article. "It worked" does not: somebody can get through a how-to thanks to the line that stands on top of it. For one without a `problem`: 404.
+- `DELETE /api/handbook/checks/:id` -> `Article`: take back your own answer. An administrator can take back every answer, for when there is a password in it. Others get 403.
+- Nobody gets a mail about this.
+
+## Earlier versions
+Every version stays, whole.
+
+- `GET /api/handbook/articles/:id/versions` -> `Version[]`, newest first.
+- `GET /api/handbook/versions/:id` -> `Version & Written`.
+- `POST /api/handbook/versions/:id/putback { baseVersionId }` -> `Article`. It makes a new version with what stood in this one, in your name. `baseVersionId` is the newest that you saw: 409 `article_changed` when there is a newer one.
+- `DELETE /api/handbook/versions/:id/earlier` -> `{ ok: true }` (admin): destroys all versions of the article from before this one, with the pictures that nothing else uses. For when a password stands in them. First publish a version without it, then destroy what came before that one. A password that somebody typed last month is in every version since, so there is no way to destroy only one. It is still in the backups from before, and it can be in a draft of a colleague. So the page says: change that password too.
+
+## The text of an article
+An article is kept as JSON in a shape of our own. The server only takes what is in this list, and refuses the rest. There is no HTML in it, and none is made of it on the server.
+
+```ts
+type Doc = { type: "doc"; v: 1; content: Block[] };
+type Block =
+  | { type: "paragraph"; content?: Inline[] }
+  | { type: "heading"; content?: Inline[] }                                    // one kind of heading
+  | { type: "bulletList"; content: { type: "listItem"; content: Block[] }[] }
+  | { type: "orderedList"; content: { type: "listItem"; content: Block[] }[] } // the steps of a how-to
+  | { type: "taskList"; content: { type: "taskItem"; content: Block[] }[] }    // to tick off while reading. That is not kept
+  | { type: "codeBlock"; content?: { type: "text"; text: string }[] }          // a command, to copy
+  | { type: "image"; attrs: { id: string; alt: string; width: number; height: number } }   // id of an Attachment
+  | { type: "callout"; attrs: { kind: "careful" | "need" }; content: Block[] } // "Mind this", "What you need"
+  | { type: "table"; content: { type: "tableRow"; content: { type: "tableCell" | "tableHeader"; content: Block[] }[] }[] };
+type Inline = { type: "text"; text: string; marks?: Mark[] } | { type: "hardBreak" };
+type Mark = { type: "bold" | "code" } | { type: "link"; attrs: { href: string } };
+```
+
+- Headings, boxes and tables stand at the top level only. An item of a list begins with a paragraph.
+- A link goes to `http:`, `https:`, `mailto:` or `tel:`, or to a page of Rond itself: `/handbook/12`. An address with a password in it (`https://name:password@...`) is refused.
+- Passwords do not belong in the handbook: all of staff can read it, and they stay in the earlier versions. The page warns when something in the text looks like one. The server does not look for them.
+- Something that is not allowed: 400 `validation_failed`. `path` is the place, like `["doc", "content", "3"]`, so the page can go there. `message` is `too_long`, `too_deep`, `table_too_large`, `link_not_allowed` or `attachment_unknown`. Another word there means that somebody sent what the editor never makes.
+
+**Pictures** are those of [Screenshots](#screenshots). In an article may be: your own upload that is not in a ticket, a picture that is in an article you may read, and one that is in your own draft already. Anything else is `attachment_unknown`. So a picture of a ticket never gets in by copying: the reporter did not send it for that.
+
+- A picture belongs to every version and every draft that has it. When the last one of those is gone, the picture goes too.
+- A draft holds on to every picture that was in it, until it is published or thrown away. So "undo" brings a picture back.
+
+## Main categories
+- `POST /api/settings/handbook/categories { names: { en?, nl? }[] }` (1 to 20: all of them, or none when one is wrong), `PUT /api/settings/handbook/categories/:id { name }`, `DELETE /api/settings/handbook/categories/:id`, `PUT /api/settings/handbook/categories/order { ids: number[] }` (all ids, once each). All for administrators, and all answer `{ categories: HandbookCategory[] }`. To read them there is `GET /api/handbook`.
+- 400 `category_name_required`, 409 `main_category_name_taken`, 404 `not_found`. 409 `main_category_in_use`: there is an article or a link in it, maybe one that was put aside. Move those first. There is no putting aside for a category: an empty one can simply go.
+- A new installation has none: another team has other categories. Until there is one, the pages of the handbook and the links only say that. An administrator can make them there. The page suggests six, and one click takes them over: Broadcast and streaming, Studio, Network and servers, Website and app, Accounts and office, Building.
+
+## Limits of the handbook
+
+| What | At most |
+|---|---|
+| Title of an article, or one that is still to write | 120 characters, one line |
+| Other names | 200 characters, one line |
+| Name of a main category | 60 characters |
+| Text of an article | 200,000 characters, 20,000 parts, 24 deep |
+| Table | 20 columns, 200 rows |
+| Description of a picture | 300 characters |
+| Address in a link | 2,000 characters |
+| Body of a draft | 1 MB (413) |
+
+# Links
+
+Everything that people open in the browser, by main category. Also what only works in the studio.
+
+```ts
+type Link = {
+  id: number; categoryId: number;
+  name: string; url: string;
+  purpose: string;                              // what it is for, in one line. Can be ""
+  alsoCalled: string;                           // other words that people look for. Can be ""
+  onlyHere: boolean;                            // only works on the network of the studio
+  articleId: number | null;                     // the article that belongs to it
+  changed: { by: Person | null; at: string } | null;   // who changed it last. null: nobody since it was added
+};
+```
+
+- `GET /api/links` -> `{ categories: HandbookCategory[], links: Link[] }`. The page puts the links in the order of the alphabet. It also searches in them by itself, in the same way as the server.
+- `POST /api/links { categoryId, name, url, purpose?, alsoCalled?, onlyHere?, articleId? }`, `PUT /api/links/:id` with the same fields (what is not sent stays as it is), `DELETE /api/links/:id` (admin). All answer the same as the GET. `POST` answers 201; when there is a link with this name and address already it is 200 and there is no second one.
+- `url` begins with `http://` or `https://` and has no password in it: 400 `address_invalid`. Inside a studio many things have no https. The page puts `https://` in front when somebody leaves it out.
+- 400 `category_unknown`, 400 `article_unknown` (also one that is still to write), 404 `not_found`.
+- For two weeks the page shows who changed a link: another address sends all colleagues somewhere else.
+- `name` has 1 to 80 characters, `purpose` and `alsoCalled` at most 200, all on one line. An address has at most 2,000.
+- When an article is deleted, its links stay with `articleId: null`.
+- Rond does not look whether a link works.

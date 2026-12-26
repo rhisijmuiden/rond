@@ -1,0 +1,17 @@
+{
+  "errors": {
+    "draft_changed": "Je hebt ondertussen ergens anders verder geschreven. Hier is niets opgeslagen.",
+    "article_changed": "Iemand anders heeft dit artikel ondertussen veranderd. Kijk eerst wat er anders is.",
+    "article_title_required": "Geef het artikel een titel.",
+    "article_empty": "Er staat nog niets in dit artikel.",
+    "article_linked": "Er staat een link naar deze titel in een ander artikel. Haal die link daar eerst weg.",
+    "article_unknown": "Dit artikel is er niet meer. Kies een ander.",
+    "main_category_name_taken": "Er is al een hoofdcategorie met deze naam.",
+    "main_category_in_use": "In deze categorie staat nog een artikel of een link, misschien een die opzij is gezet. Verplaats die eerst.",
+    "address_invalid": "Dit adres werkt hier niet. Het begint met https:// of http:// en er staat geen wachtwoord in.",
+    "too_long": "Deze tekst is te lang voor één artikel. Maak er twee van.",
+    "too_deep": "Er staan hier te veel lijsten in elkaar. Haal er een paar niveaus uit.",
+    "table_too_large": "Deze tabel is te groot. Er passen 20 kolommen en 200 rijen in.",
+    "link_not_allowed": "Deze link kan niet in een artikel. Hij begint met https://, http://, mailto: of tel:, en er staat geen wachtwoord in."
+  }
+}
