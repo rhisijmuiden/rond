@@ -95,10 +95,11 @@ const BEFORE: Partial<Record<MailKind, [en: string, nl: string]>> = {
 };
 test("while nobody reads the mailbox, every mail is as it was in 0.2.0, letter by letter", async () => {
   await everyMail({ address: "", reads: false }, (kind, language, { message }) => {
-    if (kind === "received" || kind === "takenIn") return; // these are new
     const { subject, text, html, to: _, date: __, ...more } = message;
-    assert.equal(createHash("sha256").update(JSON.stringify([subject, text, html])).digest("hex").slice(0, 12), BEFORE[kind]?.[language === "en" ? 0 : 1], `${kind}, ${language}`);
-    assert.deepEqual(more, {}, "and nothing else goes along");
+    assert.deepEqual(more, {}, "nothing else goes along");
+    // These are new. They can still go out when somebody turned it off in the meantime.
+    if (kind === "received" || kind === "takenIn") assert.ok(!text.includes({ en, nl }[language].addMore), kind);
+    else assert.equal(createHash("sha256").update(JSON.stringify([subject, text, html])).digest("hex").slice(0, 12), BEFORE[kind]?.[language === "en" ? 0 : 1], `${kind}, ${language}`);
   });
 });
 
@@ -118,6 +119,7 @@ test("while Rond reads the mailbox, every mail says that you can answer it, and 
     assert.deepEqual(parts.slice(1), parts.slice(1).toSorted((a, b) => a - b), kind);
     assert.ok(text.endsWith(` ${texts[language].youCanAnswer}\n`) && !text.includes(texts[language].footer), kind);
     assert.equal(replyTo, BOX);
+    if (kind === "closed") assert.ok(text.includes(texts[language].closedText.replace("{{actor}}", "fixer").replace("{{mailbox}}", BOX)), "an answer does not open it again");
   });
 });
 
@@ -127,6 +129,16 @@ test("the words of a note are not in the line that an inbox shows: some programs
     const { body, note } = EVERY[kind];
     if (body) assert.deepEqual([text.includes(`> ${body.split("\n")[0]}`), preview(html).includes(body.split("\n")[0]!)], [true, !note], `${kind}, ${language}`);
   });
+});
+
+test("a long report: a mail has the beginning of it, without half an emoji at the end", async () => {
+  const t = await startRond();
+  const fixer = somebody(t, "fixer", ["fixer"]);
+  const id = await report(somebody(t, "jan"), { body: `x${"🎤".repeat(4000)}` });
+  const { text, html } = renderMail(t.p.ctx.db, "new", { userId: fixer.id, ticketId: id, messageId: null }, null, { address: BOX, reads: true })!.message;
+  assert.ok(text.length < 6000 && text.includes(en.rest));
+  for (const part of [text, html!]) assert.ok(Buffer.from(part).toString() === part);
+  await t.stop();
 });
 
 test("whoever reported it can be a colleague too: what he answers to a note stays a note, and a colleague can open it again for him", async () => {

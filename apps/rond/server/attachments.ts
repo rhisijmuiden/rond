@@ -148,9 +148,9 @@ export class AttachmentStore {
     }
   }
 
-  /** Deletes uploads that did not get into a ticket. */
+  /** Deletes files of a mail that did not get into a ticket. */
   drop(ids: string[]) {
-    for (const id of ids) this.db.prepare("DELETE FROM attachments WHERE id = ? AND ticket_id IS NULL").run(id);
+    for (const id of ids) this.db.prepare("DELETE FROM attachments WHERE id = ?").run(id);
     this.removeFiles(ids);
   }
 

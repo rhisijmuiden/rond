@@ -308,8 +308,10 @@ test("somebody changes something while Microsoft is thinking", async ({ mock }) 
   }, { times: 1 });
   w.box.deliver();
   w.box.deliver();
+  const warned = mock.method(w.t.p.ctx.log, "warn");
   await w.look();
   assert.deepEqual([w.count("tickets"), w.count("mail_in WHERE state != 'quiet'"), (await w.page()).off], [0, 0, "byHand"]);
+  assert.equal(warned.mock.callCount(), 0, "nothing is wrong with that mail");
 
   // And turned off while Rond waits for the list, or off and on again: then it does not even write down what is in it.
   await w.on({ categoryId: 2 });
@@ -317,16 +319,39 @@ test("somebody changes something while Microsoft is thinking", async ({ mock }) 
   const list = graph.list.bind(graph);
   for (const what of [() => w.on({}), turnOff]) {
     w.box.deliver();
+    let lastOkAt: unknown;
     mock.method(graph, "list", async function* (...how: Parameters<typeof list>) {
       for await (const page of list(...how)) {
         await turnOff();
-        await what();
+        ({ lastOkAt } = await what());
         yield page;
       }
     }, { times: 1 });
     await w.look();
-    assert.deepEqual([w.count("tickets"), w.count("mail_in")], [0, 2]);
+    assert.deepEqual([w.count("tickets"), w.count("mail_in"), (await w.page()).lastOkAt], [0, 2, lastOkAt]);
   }
+});
+
+test("a look that takes long: whoever pressed the button gets an answer, and it goes on without them", async ({ mock }) => {
+  await w.on();
+  await w.look();
+  let go = () => {};
+  const { graph } = w.t.p.mail;
+  const read = graph.read.bind(graph);
+  mock.method(graph, "read", async (...how: Parameters<typeof read>) => {
+    await new Promise<void>((resolve) => (go = resolve));
+    return read(...how);
+  }, { times: 1 });
+  w.box.deliver();
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const pressed = ok<Page>(w.admin("POST", "/api/settings/mailbox/look"));
+  while (w.became().length === 0) await new Promise(setImmediate);
+  mock.timers.tick(20_000);
+  assert.deepEqual([(await pressed).state, w.became()], ["ok", ["new"]]);
+  mock.timers.reset();
+  go();
+  await w.look();
+  assert.deepEqual(w.became(), ["ticket #1"]);
 });
 
 test("Rond stops while it is reading: it finishes what it is busy with, and the rest comes after the start", async () => {

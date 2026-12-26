@@ -53,8 +53,8 @@ export class TicketWork {
       .run(report.title, report.body, report.categoryId, reporterId, now(), mail ? JSON.stringify(mail) : null);
     const id = Number(lastInsertRowid);
     this.attachments.claim(report.attachmentIds, reporterId, id, null);
-    // Whoever mails gets the number back: there is no page that shows it.
-    const received: Notice = [mail?.takenInBy ? "takenIn" : "received", mail ? [reporterId] : []];
+    // Whoever mails gets the number back: there is no page that shows it. On the page he does it himself, and then he gets no mail.
+    const received: Notice = [mail?.takenInBy ? "takenIn" : "received", [reporterId]];
     this.outbox.add(id, null, mail ? (mail.takenInBy ?? null) : reporterId, received, ["new", candidates(this.db, report.categoryId, [reporterId])]);
     return id;
   }

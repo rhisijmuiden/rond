@@ -40,6 +40,8 @@ const ANSWER: Record<MailKind, "reply" | "note"> = {
 };
 /** By mail a report can be longer than this, and it goes to many people. */
 const MOST_QUOTE = 5000;
+/** Without half an emoji at the end: that is no text, and a mail server can refuse it. */
+const start = (text: string, most: number) => text.slice(0, most).replace(/[\uD800-\uDBFF]$/, "");
 
 const plainText = (p: MailParts) =>
   [p.line, p.heading, ...p.paragraphs, p.quote?.replace(/^/gm, "> "), p.more, p.button && `${p.button.label}: ${p.button.url}`, `--\n${p.footer}`].filter(Boolean).join("\n\n") + "\n";
@@ -123,7 +125,7 @@ export function renderMail(db: Db, kind: MailKind, ids: { userId: number; ticket
   }
 
   const said = message?.body || (SHOWS_REPORT.includes(kind) ? ticket.body : undefined);
-  const quote = said?.slice(0, MOST_QUOTE).replace(/[\uD800-\uDBFF]$/, "");
+  const quote = said && start(said, MOST_QUOTE);
   const count = (what: string) => (db.prepare(`SELECT COUNT(*) AS n FROM attachments WHERE ticket_id = ? AND message_id IS ? AND type ${what} 'file'`).get(ticket.id, message?.body ? ids.messageId : null) as { n: number }).n;
   const [pictures, files] = quote ? [count("!="), count("=")] : [0, 0];
   const more = [
@@ -136,7 +138,7 @@ export function renderMail(db: Db, kind: MailKind, ids: { userId: number; ticket
   const parts: MailParts = {
     language,
     line: reads ? lineFor(language, answer ?? undefined) : undefined,
-    preview: `${heading}. ${shown.replace(/\s+/g, " ").slice(0, 120)}`,
+    preview: `${heading}. ${start(shown.replace(/\s+/g, " "), 120)}`,
     heading,
     paragraphs,
     quote,

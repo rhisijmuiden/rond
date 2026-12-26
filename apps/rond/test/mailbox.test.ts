@@ -62,8 +62,8 @@ test("the confirmation: one, as an answer to the mail, that says what did not co
   assert.equal(more, undefined);
   for (const line of [/^Subject: \[#1\] Geen geluid\r$/m, /^In-Reply-To: <his@example\.com>\r$/m, /^References: <his@example\.com>\r$/m, /^Reply-To: support@example\.com\r$/m, /^Auto-Submitted: auto-replied\r$/m, /^X-Auto-Response-Suppress: OOF, AutoReply\r$/m])
     assert.match(confirmation!.raw, line);
-  const { text } = renderMail(w.db, "received", { userId: jan.id, ticketId: 1, messageId: null }, "https://rond.example.com", { address: BOX, reads: true })!.message;
-  assert.deepEqual(text.split("\n\n"), [
+  const made = () => renderMail(w.db, "received", { userId: jan.id, ticketId: 1, messageId: null }, "https://rond.example.com", { address: BOX, reads: true })!.message;
+  assert.deepEqual(made().text.split("\n\n"), [
     "-- Rond: typ je antwoord boven deze regel. --",
     "We hebben je mail",
     "Het is nu melding 1. Iemand van het team kijkt ernaar. Je hoort van ons zodra er nieuws is.",
@@ -82,6 +82,8 @@ test("the confirmation: one, as an answer to the mail, that says what did not co
   w.box.deliver(outsider);
   await w.look();
   assert.deepEqual([w.became(), mails().filter((mail) => mail.to !== "fixer").length], [["ticket #1", "answer #1", "waiting unsure", "quiet outside"], 1]);
+  w.db.exec("UPDATE mail_in SET id = 0 WHERE state = 'answer'"); // as if it waited since before the report, and somebody added it by hand
+  assert.equal(made().inReplyTo, theirs);
 
   // An id that would break the header lines is not used. And Rond could not find out which files there were.
   w.box.play(/\/attachments\?/, "ErrorInternalServerError", 2);
@@ -253,12 +255,12 @@ test("nothing in it, or encrypted: it waits; only a photo or only a subject is a
 test("files come along: pictures to look at, others to download, and what stays out has its name in the ticket and the mail", async () => {
   const pdf = Buffer.from("%PDF-1.7 a small one");
   const logo = { name: "logo.png", contentType: "image/png", bytes: png(120, 40), isInline: true };
-  await w.mail({ files: [{ name: "scherm.png", contentType: "image/png", bytes: png() }, logo, { name: "../Bon 12.PDF", bytes: pdf }, { name: "macro.docm", bytes: pdf }, { name: "Notulen", type: "link" }] });
+  await w.mail({ files: [{ name: "scherm.jpg", contentType: "image/jpeg", bytes: png() }, logo, { name: "../Bon 12.PDF", bytes: pdf }, { name: "macro.docm", bytes: pdf }, { name: "Kosten $&", type: "link" }] });
   const { attachments, files: others, mail } = await w.ticket();
   assert.deepEqual(attachments.map(({ name, type, width }) => [name, type, width]), [["scherm.png", "image/png", 640]]);
   assert.deepEqual(others.map(({ name, size }) => [name, size]), [["Bon 12.pdf", pdf.length]]);
-  assert.deepEqual([mail!.leftOut, mail!.small], [[{ name: "macro.docm", why: "kind" }, { name: "Notulen", why: "kind" }], 1]);
-  assert.match(lastTo(jan).text, /Dit kon niet mee: macro\.docm, Notulen\. Het staat nog in de mailbox\./);
+  assert.deepEqual([mail!.leftOut, mail!.small], [[{ name: "macro.docm", why: "kind" }, { name: "Kosten $&", why: "kind" }], 1]);
+  assert.match(lastTo(jan).text, /Dit kon niet mee: macro\.docm, Kosten \$&\. Het staat nog in de mailbox\./);
   assert.match(lastTo(fixer).text, /There is a picture with it\. You can see it in Rond\. There is a file with it\. You can find it in Rond\./);
 
   const url = `/api/attachments/${others[0]!.id}`;
@@ -347,9 +349,10 @@ test("a colleague answers: what the mail said decides whether the reporter reads
   // Some programs take the header lines away, others what is below the answer. Either of the two is enough.
   const noLines = { answers: undefined, references: undefined };
   const noQuote = { text: "Only this." };
-  for (const half of [noLines, noQuote]) w.box.answer(about.raw, { words: "Only this.", ...half });
+  // And nobody knows in which of two places Microsoft gives those lines.
+  for (const half of [noLines, noQuote, { ...noQuote, parentsIn: "headers" }, { ...noQuote, parentsIn: "properties" }] as const) w.box.answer(about.raw, { words: "Only this.", ...half });
   await w.look();
-  assert.deepEqual((await w.said()).slice(-2), [["note", "fixer", "Only this."], ["note", "fixer", "Only this."]]);
+  assert.deepEqual((await w.said()).slice(-4), Array(4).fill(["note", "fixer", "Only this."]));
 
   // Somebody passes that mail on to jan, who answers it.
   for (const half of [{}, noLines, noQuote]) w.box.answer(about.raw, { words: "I do not!", from: "jan@example.com", ...half });
@@ -469,10 +472,10 @@ test("a mail did not arrive: a mark at that person until there is another addres
   const gone = raw.replace(/<[0-9a-f]{32}@/g, `<${"b".repeat(32)}@`);
   w.box.bounce(gone);
   w.box.bounce(raw.replace(/<[0-9a-f]{32}@/g, "<spam@"));
-  w.box.bounce(raw, { headers: outside, from: "postmaster@example.net" });
+  w.box.bounce(raw, { headers: outside, from: "postmaster@example.com" });
   w.box.bounce(raw, { itemClass: "REPORT.IPM.Note.DELAYED" });
   await w.look();
-  assert.deepEqual(w.became().slice(4), ["waiting bounce", "quiet automatic", "quiet outside", "quiet automatic"]);
+  assert.deepEqual(w.became().slice(4), ["waiting bounce", "quiet automatic", "quiet automatic", "quiet automatic"]);
   assert.equal(await mark(), false);
   w.t.p.sso.saveConfig({ allowedDomains: ["example.com", "example.onmicrosoft.com"] });
   await refused(w.admin("POST", `/api/settings/mailbox/mails/${(await w.piles()).check[0]!.id}/ticket`), 400, "person_needed");
@@ -566,6 +569,10 @@ test("Rond stops at any moment: after the next start there is one ticket, one co
   w.db.exec("CREATE TRIGGER broken BEFORE UPDATE ON mail_in WHEN NEW.state = 'ticket' BEGIN SELECT RAISE(ABORT, 'broken'); END");
   await w.look();
   assert.deepEqual([w.became(), w.count("tickets"), w.count("mail_outbox"), w.graph.mails.length, files()], [["new"], 0, 0, 0, []]);
+  // And once more while it puts a file away.
+  w.db.exec("DROP TRIGGER broken; CREATE TRIGGER broken BEFORE INSERT ON attachments BEGIN SELECT RAISE(ABORT, 'broken'); END; UPDATE mail_in SET next_try_at = NULL");
+  await w.look();
+  assert.deepEqual([w.became(), files()], [["new"], []]);
   w.db.exec("DROP TRIGGER broken; UPDATE mail_in SET next_try_at = NULL");
   await w.look();
   assert.deepEqual([w.became(), (await w.ticket()).files.length, mails().map((mail) => mail.to), files().length], [["ticket #1"], 1, ["jan", "fixer"], 1]);
@@ -573,6 +580,7 @@ test("Rond stops at any moment: after the next start there is one ticket, one co
 
 test("by hand: a mail that waits becomes a ticket of the sender, or of whoever the administrator picks", async () => {
   const waits = async () => (await w.piles()).check[0]!;
+  w.db.prepare("UPDATE users SET roles = ? WHERE id = ?").run('["admin","fixer"]', w.admin.id); // he normally hears it when there is something new
   await w.mail({ headers: unsure, text: "De lamp is kapot.", files: [{ name: "a.pdf", bytes: Buffer.from("a") }] });
   const { ticketId } = await ok<{ ticketId: number }>(w.admin("POST", `/api/settings/mailbox/mails/${(await waits()).id}/ticket`));
   await w.sent();
@@ -675,6 +683,24 @@ test("by hand: the mail was deleted, two administrators press at once, or nothin
   assert.deepEqual(await ok(w.admin("POST", "/api/settings/mailbox/mails/done", { ids: [mine!.id, other[0]!.id, id, 999] })), { check: [], other: [] });
   assert.deepEqual(w.became(), ["ticket #1", "quiet notNeeded", "ticket #2", "quiet notNeeded"]);
   assert.equal(w.count("mail_in WHERE state = 'quiet' AND (sender IS NOT NULL OR subject IS NOT NULL OR text IS NOT NULL OR detail IS NOT NULL)"), 0);
+});
+
+test("by hand: somebody else was first while Microsoft gave the mail", async ({ mock }) => {
+  const { graph } = w.t.p.mail;
+  const read = graph.read.bind(graph);
+  const meanwhile = (what: () => Promise<unknown>) =>
+    mock.method(graph, "read", async (...how: Parameters<typeof read>) => {
+      await what();
+      return read(...how);
+    }, { times: 1 });
+  await w.mail();
+  await w.mail({ from: "new@example.com", headers: unsure });
+  const { id } = (await w.piles()).check[0]!;
+  meanwhile(() => ok(w.admin("DELETE", "/api/tickets/1")));
+  await refused(w.admin("POST", `/api/settings/mailbox/mails/${id}/add`, { ticketId: 1 }), 404, "ticket_unknown");
+  meanwhile(() => ok(w.admin("POST", "/api/settings/mailbox/mails/done", { ids: [id] })));
+  await refused(w.admin("POST", `/api/settings/mailbox/mails/${id}/ticket`), 409, "mail_done");
+  assert.equal(w.count("users WHERE username = 'new@example.com'"), 0, "no account for nothing");
 });
 
 test("Rond cannot fetch it: that is said, and it stays where it is", async () => {

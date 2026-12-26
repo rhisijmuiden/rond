@@ -40,12 +40,15 @@ const CASES: [what: string, mail: Mail, itemClass: string | undefined, outcome: 
   ["it went out and came back in", mail(put(jan, RESULT, "spf=none (sender IP is ) smtp.mailfrom=jan@example.com;")), "IPM.Note", "unsure"],
   ["only Received-SPF shows that", mail(plus(jan, "Received-SPF: None (protection.outlook.com: example.com does not designate permitted sender hosts)")), "IPM.Note", "unsure"],
   ["only the machine that handed it in", mail(plus(jan, "X-MS-Exchange-CrossTenant-OriginalAttributedTenantConnectingIp: TenantId=1;Ip=[192.0.2.1]")), "IPM.Note", "unsure"],
+  ["the stamps twice", mail(plus(jan, STAMPS)), "IPM.Note", "unsure"],
   ["two results", mail(plus(jan, "Authentication-Results: dkim=none")), "IPM.Note", "unsure"],
+  ["only the verdict of Microsoft about somebody outside", mail(put(jan, RESULT, "compauth=pass reason=100")), "IPM.Note", "unsure"],
+  ["the results in a code", mail(put(jan, RESULT, "=?us-ascii?Q?spf=3Dfail?=")), "IPM.Note", "unsure"],
+  ["the results on another line", mail(plus(jan, "X-MS-Exchange-Authentication-Results: dkim=none")), "IPM.Note", "unsure"],
   ["DMARC failed", mail(put(jan, RESULT, "dkim=none header.d=none;dmarc=fail action=none header.from=example.com;")), "IPM.Note", "unsure"],
   ["a flow, or Copilot", mail(plus(jan, "x-ms-mail-application: Microsoft Power Automate")), "IPM.Note", "unsure"],
   ["on behalf of somebody else", mail(jan, JAN, { sender: who("piet@example.com") }), "IPM.Note", "unsure"],
   ["our domain in other letters", mail(jan, "jan@ｅｘａｍｐｌｅ.com"), "IPM.Note", "unsure"],
-  ["a letter that becomes one of ours", mail(jan, "jan@e\u212aample.com"), "IPM.Note", "unsure"],
   ["another domain with our stamps", mail(jan, "jan@example.net"), "IPM.Note", "unsure"],
   ["how Exchange calls him inside", mail(jan, "/O=EXCHANGELABS/OU=EXCHANGE ADMINISTRATIVE GROUP/CN=RECIPIENTS/CN=0123-JAN"), "IPM.Note", "unsure"],
   ["not to the mailbox", mail(jan, JAN, { toRecipients: [who("piet@example.com")] }), "IPM.Note", "notForUs"],
@@ -60,9 +63,20 @@ const CASES: [what: string, mail: Mail, itemClass: string | undefined, outcome: 
   ["a newsletter", mail(plus(jan, "Precedence: bulk")), "IPM.Note", "automatic"],
   ["passed on by the mailbox of a colleague", mail(plus(jan, "X-MS-Exchange-Organization-AutoForwarded: true")), "IPM.Note", "automatic"],
   ["no-reply in our own domain", mail(jan, "no-reply@example.com"), "IPM.Note", "automatic"],
+  ["the postmaster of our own domain", mail(jan, "postmaster@example.com"), "IPM.Note", "automatic"],
+  ["Exchange itself, with nothing else that says so", mail(jan, EXCHANGE), "IPM.Note", "automatic"],
   ["the mailbox itself", mail(jan, "Support@Example.com"), "IPM.Note", "automatic"],
   ["an invitation", mail(jan, JAN, { "@odata.type": "#microsoft.graph.eventMessageRequest" }), "IPM.Schedule.Meeting.Request", "automatic"],
+  ["the same, and Graph gave no class", mail(jan, JAN, { "@odata.type": "#microsoft.graph.eventMessageRequest" }), undefined, "automatic"],
 ];
+
+test("one line is enough to see that nobody wrote this mail, or that it was passed on", () => {
+  const verdict = (line: string) => judge(mail(plus(jan, line)), "IPM.Note", ["example.com"], ["support@example.com"]);
+  const said = ["Auto-Submitted: auto-replied", "Precedence: junk", "Resent-From: <piet@example.com>", "X-MS-Exchange-Message-Is-Ndr:", "Return-Path: <>", "X-MS-Exchange-Inbox-Rules-Loop: piet@example.com", "X-MS-Exchange-Generated-Message-Source: Mailbox Rules Agent", "X-MS-Exchange-ForwardingLoop: piet@example.com;1234"];
+  for (const line of said) assert.deepEqual(verdict(line), { why: "automatic" }, line);
+  const nothing = ["Auto-Submitted: no", "Precedence: first-class", "Return-Path: jan@example.com", "X-MS-Exchange-ForwardingLoop: ForwardingHandled;1234", "X-MS-Exchange-Organization-AutoForwarded: false"];
+  for (const line of nothing) assert.deepEqual(verdict(line), { address: JAN }, line);
+});
 
 test("only a colleague who sent it from a mailbox of ours, to us, gets in", () => {
   for (const [what, one, itemClass, want] of CASES) {
@@ -70,4 +84,6 @@ test("only a colleague who sent it from a mailbox of ours, to us, gets in", () =
     assert.equal("why" in verdict ? verdict.why : "ok", want, what);
     if ("address" in verdict) assert.equal(verdict.address, JAN);
   }
+  // The sign for kelvin is an ordinary k in small letters.
+  assert.deepEqual(judge(mail(jan, "jan@\u212aantine.example.com"), "IPM.Note", ["kantine.example.com"], ["support@example.com"]), { why: "unsure" });
 });
