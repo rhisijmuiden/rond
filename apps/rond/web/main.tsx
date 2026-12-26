@@ -1,16 +1,17 @@
 import "@rond/ui/styles.css";
 import { lazyPage, mountPlatformApp } from "@rond/ui";
-import { CircleDot, Plus, Tags, UsersRound } from "lucide-react";
+import { CircleDot, Inbox, Plus, Tags, UsersRound } from "lucide-react";
 import en from "./i18n/en.json";
 import nl from "./i18n/nl.json";
 import { ReportPage } from "./pages/Report";
 import { TicketPage } from "./pages/Ticket";
-import { AnswersBadge, OpenBadge } from "./tickets/badges";
+import { AnswersBadge, MailBadge, OpenBadge } from "./tickets/badges";
 
 // People start on the report page, or on the ticket that a mail is about. The rest comes after it, so nobody waits for pages that most people never see.
 const TicketsPage = lazyPage(() => import("./pages/Tickets"), "TicketsPage");
 const TeamPage = lazyPage(() => import("./pages/Team"), "TeamPage");
 const CategoriesPage = lazyPage(() => import("./pages/Categories"), "CategoriesPage");
+const MailboxPage = lazyPage(() => import("./pages/Mailbox"), "MailboxPage");
 
 mountPlatformApp({
   appName: "Rond",
@@ -25,13 +26,17 @@ mountPlatformApp({
       ],
     },
   ],
-  adminNav: [{ to: "/settings/categories", label: "app.categories", icon: Tags }],
+  adminNav: [
+    { to: "/settings/categories", label: "app.categories", icon: Tags },
+    { to: "/settings/mailbox", label: "mailbox.title", icon: Inbox, badge: MailBadge },
+  ],
   routes: [
     { path: "/", element: <ReportPage /> },
     { path: "/tickets/:id", element: <TicketPage /> },
     { path: "/tickets", element: <TicketsPage />, role: "staff" },
     { path: "/team", element: <TeamPage />, role: "staff" },
     { path: "/settings/categories", element: <CategoriesPage />, role: "admin" },
+    { path: "/settings/mailbox", element: <MailboxPage />, role: "admin" },
   ],
   translations: { en, nl },
 });

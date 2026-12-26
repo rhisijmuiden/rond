@@ -97,7 +97,7 @@ export function SettingsCard({ title, description, icon, children }: { title: Re
     <Card className="grid gap-x-10 gap-y-5 p-5 md:p-[22px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.9fr)]">
       <div className="flex gap-3">
         {icon}
-        <div className="min-w-0">
+        <div className="min-w-0 [overflow-wrap:anywhere]">
           <h2 className="text-lg leading-snug tracking-tight">{title}</h2>
           {description && <p className="mt-1 max-w-prose text-small text-muted">{description}</p>}
         </div>

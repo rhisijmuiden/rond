@@ -24,7 +24,7 @@ interface Person {
   /** Microsoft account that signed in at least once. */
   linked: boolean;
   lastSeenAt: string | null;
-  /** The mail server refuses their address. */
+  /** The mail server refuses their address, or a mail to it came back. */
   mailRefused: boolean;
 }
 
@@ -57,13 +57,14 @@ function PersonDialog({ person, onClose, onSent }: { /** null: add someone. */ p
   const [ticked, setTicked] = useState<Partial<Record<Role, boolean>>>({});
   const roles = ROLES.filter((r) => ticked[r] ?? person?.roles.includes(r));
   const [password, setPassword] = useState("");
+  const [mailWorks, setMailWorks] = useState(false);
 
   const submit = () =>
     save(async () => {
       // Microsoft knows the name and address of its own accounts; both are filled in at every sign-in.
       const details = local ? { displayName: typed.displayName?.trim(), email: typed.email?.trim(), password: password || undefined } : {};
       const sent = person
-        ? put(`/api/users/${person.id}`, { roles: Object.keys(ticked).length > 0 ? roles : undefined, ...details })
+        ? put(`/api/users/${person.id}`, { roles: Object.keys(ticked).length > 0 ? roles : undefined, mailRefused: mailWorks ? false : undefined, ...details })
         : post("/api/users", { username: username.trim(), authProvider: local ? "local" : "entra", roles, language: currentLanguage(), ...details });
       await sent.finally(onSent);
       onClose();
@@ -123,6 +124,8 @@ function PersonDialog({ person, onClose, onSent }: { /** null: add someone. */ p
             </Field>
           </div>
         )}
+        {/* Another address begins without the mark by itself. */}
+        {person?.mailRefused && typed.email === undefined && <Tick checked={mailWorks} onChange={setMailWorks} label={t("people.mailWorks")} description={t("people.mailWorksHint", { address: person.email ?? person.username })} />}
         <RolePicker value={roles} onChange={(role, on) => setTicked({ ...ticked, [role]: on })} />
         {!!person?.roles.length && roles.length === 0 && (
           <Alert ref={intoSight} tone="warn">

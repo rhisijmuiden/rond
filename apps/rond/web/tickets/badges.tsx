@@ -18,3 +18,10 @@ export function OpenBadge() {
   const label = [t("app.open", { count: open }), assignedUnread > 0 && t("app.news", { count: assignedUnread })].filter(Boolean).join(", ");
   return <NavCount news={assignedUnread > 0} value={open} label={label} />;
 }
+
+/** Behind "Mailbox" in the menu: mails that wait for an administrator. */
+export function MailBadge() {
+  const { t } = useTranslation();
+  const count = useCounts()?.mailCheck ?? 0;
+  return <NavCount news value={count} label={t("mailbox.news.check", { count })} />;
+}

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { BackupFailed } from "../report/BackupFailed";
 import { Coming } from "../report/Coming";
 import { MailWaiting } from "../report/MailWaiting";
+import { MailboxNews } from "../report/MailboxNews";
 import { Answered, MyReports } from "../report/MyReports";
 import { ReportForm } from "../report/ReportForm";
 import { Setup } from "../report/Setup";
@@ -16,6 +17,7 @@ export function ReportPage() {
       {hasRole(user, "admin") && (
         <>
           <MailWaiting />
+          <MailboxNews />
           <BackupFailed />
           <Setup myId={user!.id} />
         </>
