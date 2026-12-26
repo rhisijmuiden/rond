@@ -97,6 +97,7 @@ export const blocks = [
     },
   }).configure({
     openOnClick: false,
+    linkOnPaste: false, // that is addressOver()
     isAllowedUri: (href) => safeHref(href) !== null,
     shouldAutoLink: (href) => safeHref(href) !== null,
     HTMLAttributes: { target: null, rel: null, class: null },
