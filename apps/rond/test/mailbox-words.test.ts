@@ -73,6 +73,11 @@ test("of an answer only the new words are taken, whatever program it comes from"
       }
 });
 
+test("a header in another language: by our name, or by a date", () => {
+  assert.equal(cut(`Ja.\n\nVon: Support\nBetreff: Geen geluid\n\n${sent("nl")}`), "Ja.");
+  assert.equal(cut(`Ja.\n\nVon: Geluidsdienst\nGesendet: Montag, 21. Dezember 2026 10:15\nAn: Jan Jansen\n\n${sent("nl")}`), "Ja.");
+});
+
 test("the same without our line, in Dutch and English", () => {
   for (const [program, language, between, quote, above] of PROGRAMS.filter(([name, , between]) => between && !name.includes("German"))) {
     if (above === false) continue; // then nobody can tell
@@ -115,7 +120,7 @@ test("a mail that opens a ticket keeps what somebody passed on, without the line
   const passedOn = "Kun jij dit?\n\n---------- Forwarded message ---------\nVan: Klant <klant@example.net>\nDate: ma 21 dec 2026 om 10:15\nSubject: Vraag\nTo: <jan@example.com>\n\nKunnen jullie dit repareren?";
   assert.equal(newWords(passedOn, { opens: true }).text, passedOn);
   assert.equal(newWords(`Kijk.\n\n${HEAD.nl}${sent("nl")}`, { opens: true }).text, "Kijk.", "a mail of Rond is not passed on along with it");
-  assert.equal(newWords("De printer rookt.\n\nVerzonden vanaf mijn iPhone", { opens: true }).text, "De printer rookt.");
+  assert.equal(newWords("De printer rookt.\n\n--\nVerzonden vanaf mijn iPhone\n\nOutlook voor iOS downloaden", { opens: true }).text, "De printer rookt.");
 });
 
 test("a strange text does not keep the server busy", () => {

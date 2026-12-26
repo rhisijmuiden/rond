@@ -35,7 +35,9 @@ test("pictures and the files of the list come along, the rest is named", async (
     { name: "plan.xlsm" },
     { name: "x.html", type: "text/html" },
     { name: "geen.png", type: "image/png", data: Buffer.from("<html>") },
-    { name: "map", kind: "referenceAttachment" },
+    { name: "half.jpg", type: "image/jpeg", data: jpeg().subarray(0, 60) },
+    { name: "poster.png", type: "image/png", data: png(10_000, 6000) },
+    { name: "map.pdf", kind: "referenceAttachment" },
     { name: "mail", kind: "itemAttachment", type: "message/rfc822" },
     { name: "smime.p7s" },
     { name: "~WRD0001.jpg", type: "image/jpeg" },
@@ -50,9 +52,9 @@ test("pictures and the files of the list come along, the rest is named", async (
     ["Offerte.pdf", "file", 0, 0, false],
     ["logo.png", "image/png", 120, 40, true],
   ]);
-  assert.deepEqual(along.left, ["plan.xlsm", "x.html", "geen.png", "map", "mail", "film.gif"].map((name) => ({ name, why: "kind" })));
-  assert.deepEqual(asked.map((one) => one.id), ["0", "1", "2", "5", "10", "11", "12"], "what stays out is not fetched");
-  assert.equal(howMany(along), 9);
+  assert.deepEqual(along.left, ["plan.xlsm", "x.html", "geen.png", "half.jpg", "poster.png", "map.pdf", "mail", "film.gif"].map((name) => ({ name, why: "kind" })));
+  assert.deepEqual(asked.map((one) => one.id), ["0", "1", "2", "5", "6", "7", "12", "13", "14"], "what stays out is not fetched");
+  assert.equal(howMany(along), 11);
 });
 
 test("a small picture stays out, unless there is nothing else", async () => {
@@ -68,12 +70,15 @@ test("a small picture stays out, unless there is nothing else", async () => {
 });
 
 test("at most 20 files and 35 MB, and 10 MB for a picture", async () => {
-  const many = await mailWith(...Array.from({ length: 22 }, (_, n) => ({ name: `${n}.txt` })), { name: "logo.png", data: png(20, 20) }).bring();
-  assert.deepEqual([many.taken.length, many.left], [20, ["20.txt", "21.txt", "logo.png"].map((name) => ({ name, why: "count" }))]);
-  const big = mailWith({ name: "a.zip", size: 36 * MB }, { name: "b.zip", data: Buffer.alloc(30 * MB) }, { name: "c.zip", data: Buffer.alloc(6 * MB) }, { name: "d.zip", data: Buffer.alloc(5 * MB) }, { name: "e.png", type: "image/png", size: 11 * MB }, { name: "f.png", type: "image/png", size: 1000, data: Buffer.alloc(11 * MB) });
+  const logo = { name: "logo.png", data: png(20, 20) };
+  const many = await mailWith(logo, ...Array.from({ length: 22 }, (_, n) => ({ name: `${n}.txt` })), logo).bring();
+  assert.deepEqual([many.taken.length, many.left], [21, ["20.txt", "21.txt", "logo.png"].map((name) => ({ name, why: "count" }))]);
+  const pictures = [{ name: "a.png", type: "image/png", size: 11 * MB }, { name: "b.png", type: "image/png", size: 1000, data: Buffer.alloc(11 * MB) }];
+  // Microsoft counts some bytes more than there are in the file: the last one just fits.
+  const big = mailWith({ name: "a.zip", size: 36 * MB }, ...pictures, { name: "b.zip", data: Buffer.alloc(30 * MB) }, { name: "c.zip", data: Buffer.alloc(6 * MB) }, { name: "d.zip", size: 5 * MB + 260, data: Buffer.alloc(5 * MB) });
   const along = await big.bring();
-  assert.deepEqual([names(along.taken), along.left], [["b.zip", "d.zip"], ["a.zip", "c.zip", "e.png", "f.png"].map((name) => ({ name, why: "size" }))]);
-  assert.equal(big.asked[0]!.atMost, 35 * MB);
+  assert.deepEqual([names(along.taken), along.left], [["b.zip", "d.zip"], ["a.zip", "a.png", "b.png", "c.zip"].map((name) => ({ name, why: "size" }))]);
+  assert.deepEqual(big.asked.map((one) => one.atMost / MB), [10, 35, 5]);
 });
 
 test("a file that does not come is tried again, and named the last time", async () => {
@@ -105,6 +110,7 @@ test("the name of a file is only words", () => {
     ["C:\\map\\Offerte café.PDF", "Offerte café.pdf"],
     ["\u200b.htaccess", "htaccess"],
     ["fdp.\u202eexe.pdf", "fdp.exe.pdf"],
+    ["cafe\u0301.pdf. ", "caf\u00e9.pdf"],
     ['a<b>"c|?.txt', "a_b__c__.txt"],
     [`${"a".repeat(200)}.pdf`, `${"a".repeat(80)}.pdf`],
     ["", "attachment"],
@@ -118,7 +124,7 @@ test("a photo loses its location and keeps the way that it is turned", () => {
   const exif = (turn: number) =>
     Buffer.concat([Buffer.from("Exif\0\0II*\0", "latin1"), Buffer.from([8, 0, 0, 0, 2, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, turn, 0, 0, 0, 0x25, 0x88, 4, 0, 1, 0, 0, 0, 38, 0, 0, 0, 0, 0, 0, 0]), Buffer.from("52.4583N 4.6067E")]);
   const part = (marker: number, content: Buffer) => Buffer.concat([Buffer.from([0xff, marker, (content.length + 2) >> 8, (content.length + 2) & 255]), content]);
-  const photo = (turn: number) => Buffer.concat([Buffer.from([0xff, 0xd8]), part(0xe1, exif(turn)), part(0xfe, Buffer.from("52.4583N")), jpeg(4000, 3000).subarray(2), Buffer.from("52.4583N behind the end")]);
+  const photo = (turn: number) => Buffer.concat([Buffer.from([0xff, 0xd8]), part(0xe1, exif(turn)), part(0xfe, Buffer.from("52.4583N")), jpeg(4000, 3000).subarray(2), jpeg(100, 100), Buffer.from("52.4583N behind the end")]);
 
   const lying = cleanPhoto(photo(6))!;
   assert.equal(lying.turn, 6);
@@ -126,6 +132,11 @@ test("a photo loses its location and keeps the way that it is turned", () => {
   assert.deepEqual(readImage((at, length) => lying.data.subarray(at, at + length)), { type: "image/jpeg", width: 4000, height: 3000 });
   assert.equal(cleanPhoto(lying.data)!.turn, 6, "still in the picture, for who shows it");
   assert.equal(cleanPhoto(photo(1))!.turn, 1);
+  // How the colours are stored stays. A small picture goes: it can be of before somebody cut something off.
+  const jfif = Buffer.concat([Buffer.from("JFIF\0"), Buffer.from([1, 2, 0, 0, 72, 0, 72, 1, 1]), Buffer.from("tiny")]);
+  const parts = [part(0xe0, jfif), part(0xe2, Buffer.from("ICC_PROFILE\0 colours")), part(0xee, Buffer.from("Adobe colours")), part(0xe2, Buffer.from("MPF\0 another picture"))];
+  const { data } = cleanPhoto(Buffer.concat([Buffer.from([0xff, 0xd8]), ...parts, jpeg().subarray(2)]))!;
+  assert.deepEqual(["JFIF", "tiny", "ICC_PROFILE\0 colours", "Adobe colours", "MPF"].map((what) => data.includes(what)), [true, false, true, true, false]);
   assert.equal(cleanPhoto(Buffer.from("ffd8ffe1", "hex")), null);
   assert.equal(cleanPhoto(png()), null);
 });

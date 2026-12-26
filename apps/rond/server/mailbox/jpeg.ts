@@ -6,16 +6,6 @@ export type Cleaned = { data: Buffer; turn: number };
 
 const starts = (b: Buffer, s: string, at = 0) => b.length >= at + s.length && b.toString("latin1", at, at + s.length) === s;
 
-/** Null when it is not a whole JPEG. */
-export function cleanPhoto(b: Buffer): Cleaned | null {
-  try {
-    return starts(b, "\xff\xd8") ? cleanJpeg(b) : null;
-  } catch (err) {
-    if (err instanceof RangeError) return null; // a damaged file that points outside itself
-    throw err;
-  }
-}
-
 /** The way a photo has to be turned, from the TIFF part of EXIF; 0 when it isn't there. */
 function turnOf(t: Buffer): number {
   if (t.length < 8 || (!starts(t, "II*\0") && !starts(t, "MM\0*"))) return 0;
@@ -32,7 +22,9 @@ function turnOf(t: Buffer): number {
 const turnOnly = (turn: number) =>
   Buffer.concat([Buffer.from([0xff, 0xe1, 0x00, 0x22]), Buffer.from("Exif\0\0MM\0*", "latin1"), Buffer.from([0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, turn, 0, 0, 0, 0, 0, 0])]);
 
-function cleanJpeg(b: Buffer): Cleaned | null {
+/** Null when it is not a whole JPEG. */
+export function cleanPhoto(b: Buffer): Cleaned | null {
+  if (!starts(b, "\xff\xd8")) return null;
   const out: Buffer[] = [];
   let turn = 0;
   let scans = 0;

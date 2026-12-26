@@ -100,7 +100,7 @@ test("who may answer, and who reads it", () => {
 });
 
 test("subjects, numbers, ids and addresses", () => {
-  assert.deepEqual(ids([{ name: "references", value: "<a@x>,<b@y>\r\n <c@z><d@w>" }, { name: "In-Reply-To", value: " <d@w> (Jan's message)" }]), ["<d@w>", "<c@z>", "<b@y>", "<a@x>"]);
+  assert.deepEqual(ids([{ name: "references", value: "<a@x>,<b@y>\r\n <c@z><d@w>" }, { name: "In-Reply-To", value: " <b@y> (Jan's message)" }]), ["<b@y>", "<d@w>", "<c@z>", "<a@x>"]);
   for (const [subject, want] of [[`RE: Re: AW: Antw.: [EXTERN] ${S}`, S], [`Re[2]: ${S}`, S], [`W.: ${S}`, S], [`RE : ${S}`, S], ["Wat: is dit", "Wat: is dit"], ["Reparatie: lamp", "Reparatie: lamp"]] as const) assert.equal(plainSubject(subject), want);
   for (const [subject, want] of [["FW: x", true], ["RE: Fwd: x", true], ["Doorst: x", true], ["[EXTERN] FW: x", true], ["RE: x", false], ["Fwiw: x", false]] as const) assert.equal(isForward(subject), want, subject);
   assert.deepEqual(numbers("RE: [#12] a [#12] [# 3] #4 [5]"), [12]);
