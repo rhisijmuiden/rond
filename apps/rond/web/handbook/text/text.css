@@ -178,6 +178,9 @@
     .article > p:first-child { font-size: 12.5pt; }
     .article pre button { display: none; }
     .article a[data-address]::after { content: " (" attr(data-address) ")"; }
+    /* Paper does not scroll: a long address goes on on the next line, and with many columns a long word does too. */
+    .article td code, .article td a, .article table:has(tr > :nth-child(8)) * { overflow-wrap: anywhere; }
+    .article table:has(tr > :nth-child(6)) { font-size: 0.75rem; }
     .article h2 { break-after: avoid; }
     .article li, .article pre, .article [data-callout], .article tr, .article .picture { break-inside: avoid; }
     /* A printer leaves out the colour behind a box. */
