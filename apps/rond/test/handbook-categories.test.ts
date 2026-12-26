@@ -42,7 +42,7 @@ test("another name and another order", async () => {
   await ok(admin("POST", URL, { names: SIX.slice(0, 3) }));
   assert.deepEqual(names(await ok<Answer>(admin("PUT", `${URL}/order`, { ids: [3, 1, 2] }))), ["Network", "Broadcast", "Studio"]);
   assert.deepEqual(names(await ok<Answer>(admin("POST", URL, { names: [{ nl: "Gebouw" }] }))), ["Network", "Broadcast", "Studio", "Gebouw"]);
-  for (const ids of [[1, 2, 3], [1, 2, 3, 3], [1, 2, 3, 5]]) await refused(admin("PUT", `${URL}/order`, { ids }), 400, "validation_failed");
+  for (const ids of [[1, 2, 3], [1, 2, 3, 3], [1, 2, 3, 4, 4]]) await refused(admin("PUT", `${URL}/order`, { ids }), 400, "validation_failed");
   await refused(admin("PUT", `${URL}/1`, { name: { en: "NETWORK" } }), 409, "main_category_name_taken");
   await refused(admin("PUT", `${URL}/1`, { name: {} }), 400, "category_name_required");
   await refused(admin("PUT", `${URL}/9`, { name: { en: "New" } }), 404, "not_found");

@@ -1,8 +1,8 @@
 /** What stands around an article: what people said about it, what came before, and what it has to do with. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Article, Draft, Handbook, Links, Version, Written } from "../shared/handbook/contract.ts";
-import { addCategories, changed, doc, draft, emptyHandbook, p, publish, read, steps, written } from "./handbook-world.ts";
+import type { Article, Handbook, Links, Version, Written } from "../shared/handbook/contract.ts";
+import { addCategories, changed, doc, draft, emptyHandbook, p, read, steps, written } from "./handbook-world.ts";
 import { ok, refused, somebody, startRond, type Somebody, type TestPlatform } from "./helpers.ts";
 
 let t: TestPlatform;
@@ -87,28 +87,33 @@ test("the same answer again within ten minutes is one answer; another answer, an
   const article = await written(kim);
   const count = () => (t.p.ctx.db.prepare("SELECT COUNT(*) AS n FROM article_checks").get() as { n: number }).n;
   const first = await say(kim, article.id);
+  assert.equal(first.problem, null);
   assert.deepEqual(await say(kim, article.id), first);
   await say(kim, article.id, "It stays dark");
-  await say(kim, article.id, "It stays dark");
+  const { problems: [line] } = await say(kim, article.id, "It stays dark");
   await say(kim, article.id, "The button is gone");
   await say(sam, article.id);
   assert.equal(count(), 4);
+  await repair(sam, line!.id);
+  assert.equal((await say(kim, article.id, "It stays dark")).problems.length, 2, "it was right for a moment");
   await changed(kim, article, { doc: doc(p("Under the desk")) });
   assert.notEqual((await say(kim, article.id)).checked!.id, first.checked!.id, "about the new version");
-  t.p.ctx.db.prepare("UPDATE article_checks SET at = ?").run(new Date(Date.now() - 11 * 60_000).toISOString());
+  earlier(11 / (24 * 60));
   await say(kim, article.id);
-  assert.equal(count(), 6);
+  assert.equal(count(), 7);
   for (const problem of ["", " \n", "x".repeat(301)]) await refused(kim("POST", `/api/handbook/articles/${article.id}/checks`, { problem }), 400, "validation_failed");
   assert.equal((await say(kim, article.id, "x".repeat(300))).problems.at(-1)!.text.length, 300);
 });
 
 test("a new version does not say that it is right", async () => {
   const first = await written(kim);
+  earlier(5);
+  const second = await changed(kim, first, { doc: doc(p("Another way")) });
+  assert.ok(second.lookedAt < ago(4));
   await say(sam, first.id, "It stays dark");
   const { checked } = await say(sam, first.id);
-  const after = await changed(kim, first, { doc: doc(p("Another way")) });
-  assert.deepEqual([after.checked, after.problems.length], [checked, 1]);
-  assert.ok(after.version.at >= after.lookedAt);
+  const third = await changed(kim, second, { doc: doc(p("One more")) });
+  assert.deepEqual([third.checked, third.problems.length], [checked, 1]);
 });
 
 test("put aside: it can still be read and changed, and stays aside until somebody takes it back", async () => {
@@ -123,7 +128,8 @@ test("put aside: it can still be read and changed, and stays aside until somebod
 
 test("earlier versions stay whole, and one can be put back", async () => {
   const first = await written(kim, { kind: "howto", title: "Restart", alsoCalled: "reboot", categoryId: 1, doc: doc(steps("Press it", "Wait")) });
-  const second = await changed(sam, first, { kind: "explanation", title: "Restarting", alsoCalled: "", categoryId: 2, doc: doc(p("Do not")) });
+  const second = await changed(sam, first, { kind: "explanation", title: "Restarting", alsoCalled: "", categoryId: 2, doc: doc(steps("Do not", "Really")) });
+  assert.deepEqual([first.steps, second.steps], [2, 0], "a list in an explanation is no list of steps");
   await say(sam, first.id, "It stays dark");
   assert.deepEqual(await ok<Version[]>(kim("GET", `/api/handbook/articles/${first.id}/versions`)), [second.version, first.version]);
   const { kind, title, alsoCalled, doc: text } = first;
@@ -131,10 +137,10 @@ test("earlier versions stay whole, and one can be put back", async () => {
 
   const putback = (who: Somebody, baseVersionId: number) => who("POST", `/api/handbook/versions/${first.version.id}/putback`, { baseVersionId });
   await refused(putback(kim, first.version.id), 409, "article_changed");
-  const back = await ok<Article>(putback(kim, second.version.id));
+  const back = await ok<Article>(putback(sam, second.version.id));
   assert.deepEqual([back.kind, back.title, back.alsoCalled, back.doc, back.steps], [kind, title, alsoCalled, text, 2]);
-  assert.deepEqual([back.version.by, back.categoryId, back.problems.length, back.checked], [kim.person, 2, 1, null], "in the name of who did it, in the same place, and nobody said that it is right");
-  assert.deepEqual(await ok(putback(kim, second.version.id)), back, "pressed twice");
+  assert.deepEqual([back.version.by, back.categoryId, back.problems.length, back.checked], [sam.person, 2, 1, null], "in the name of who did it, in the same place, and nobody said that it is right");
+  assert.deepEqual(await ok(putback(sam, second.version.id)), back, "pressed twice");
   assert.equal((await ok<Version[]>(kim("GET", `/api/handbook/articles/${first.id}/versions`))).length, 3);
   for (const url of ["/api/handbook/versions/99", "/api/handbook/articles/99/versions"]) await refused(kim("GET", url), 404, "not_found");
 });
@@ -147,12 +153,12 @@ test("what goes with an article: links that say so, and links whose address stan
   await add("Typed", "https://typed.example.com");
   assert.deepEqual((await read(kim, id)).links, [status, mixer]);
   await ok(admin("DELETE", `/api/handbook/articles/${id}`));
-  assert.equal((await ok<Links>(kim("GET", "/api/links"))).links[1]!.articleId, null, "the link stays");
+  assert.deepEqual((await ok<Links>(kim("GET", "/api/links"))).links[1], { ...mixer, articleId: null }, "the link stays");
 });
 
 test("read as well: articles that this one has a link to, or that have a link to this one", async () => {
   const to = (id: number | string) => doc(p("Read", `/handbook/${id}`));
-  const [one, lonely] = [await written(kim, { title: "One" }), await written(kim, { title: "Lonely" })];
+  const [one, lonely] = [await written(kim, { title: "One" }), await written(kim, { title: "Lonely", doc: doc(p('Or type "href":"/handbook/1"')) })];
   const two = await written(kim, { title: "Two", doc: to(`${one.id}#step-2`) });
   t.p.ctx.db.prepare("UPDATE sqlite_sequence SET seq = ? WHERE name = 'articles'").run(one.id * 10 - 1);
   const ten = await written(kim, { title: "Ten", doc: to(one.id * 10) }); // a link to itself
@@ -167,9 +173,7 @@ test("read as well: articles that this one has a link to, or that have a link to
 
 test("your own drafts and the missed titles come newest first", async () => {
   for (const title of ["One", "Two"]) await ok(kim("POST", "/api/handbook/to-write", { title }), 201);
-  const [first] = [await draft(kim, { title: "Three" }), await draft(kim, { title: "" })];
-  t.p.ctx.db.prepare("UPDATE article_drafts SET saved_at = ? WHERE id != ?").run(ago(1), first.id);
+  for (const [title, days] of [["Three days", 3], ["One day", 1], ["Two days", 2]] as const) t.p.ctx.db.prepare("UPDATE article_drafts SET saved_at = ? WHERE id = ?").run(ago(days), (await draft(kim, { title })).id);
   const { toWrite, drafts } = await ok<Handbook>(kim("GET", "/api/handbook"));
-  assert.deepEqual([toWrite.map((a) => a.title), drafts.map((d) => d.title)], [["Two", "One"], ["Three", ""]]);
-  await ok<Draft>(publish(kim, first));
+  assert.deepEqual([toWrite.map((a) => a.title), drafts.map((d) => d.title)], [["Two", "One"], ["One day", "Two days", "Three days"]]);
 });

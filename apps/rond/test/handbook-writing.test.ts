@@ -46,9 +46,10 @@ test("a draft can be half done, and what is not sent stays as it is", async () =
 });
 
 test("the same new article again within ten minutes is the same draft: the first answer got lost", async () => {
+  await draft(kim, { articleId: (await written(sam)).id }); // the same text, but of an article
   const first = await draft(kim);
   assert.deepEqual(await ok(kim("POST", "/api/handbook/drafts", fields())), first);
-  await draft(kim, { alsoCalled: "desk" });
+  for (const more of [{ categoryId: 2 }, { kind: "howto" as const }, { title: "The other mixer" }, { alsoCalled: "desk" }, { doc: doc(p("Under the desk")) }]) await draft(kim, more);
   await draft(sam);
   t.p.ctx.db.prepare("UPDATE article_drafts SET saved_at = ? WHERE id = ?").run(new Date(Date.now() - 11 * 60_000).toISOString(), first.id);
   assert.notEqual((await draft(kim)).id, first.id);
@@ -60,8 +61,10 @@ test("one draft of an article for each person: a second one on another screen gi
   assert.deepEqual(await ok(kim("POST", "/api/handbook/drafts", fields({ articleId: id, title: "Typed at work" }))), first);
   const other = await draft(sam, { articleId: id, baseVersionId: version.id });
   assert.deepEqual([(await read(kim, id)).draftId, (await read(kim, id)).writing], [first.id, [sam.person]]);
-  t.p.ctx.db.prepare("UPDATE article_drafts SET saved_at = ? WHERE id = ?").run(new Date(Date.now() - 61 * 60_000).toISOString(), other.id);
-  assert.deepEqual((await read(kim, id)).writing, [], "an hour without a change");
+  for (const [minutes, writing] of [[59, [sam.person]], [61, []]] as const) {
+    t.p.ctx.db.prepare("UPDATE article_drafts SET saved_at = ? WHERE id = ?").run(new Date(Date.now() - minutes * 60_000).toISOString(), other.id);
+    assert.deepEqual((await read(kim, id)).writing, writing, `${minutes} minutes without a change`);
+  }
   await refused(kim("POST", "/api/handbook/drafts", fields({ articleId: 99 })), 404, "not_found");
 });
 
@@ -200,8 +203,8 @@ test("nothing changed: no new version, but another category counts; nothing pick
 test("a title that somebody missed has its number from the start, and the article gets it", async () => {
   const id = await missed(sam, "The Café mixer");
   assert.equal((await ok<{ id: number }>(kim("POST", "/api/handbook/to-write", { title: "the cafe  mixer" }))).id, id, "the same name");
-  const { toWrite } = await handbook(kim);
-  assert.deepEqual(toWrite, [{ id, title: "The Café mixer", by: sam.person, at: toWrite[0]!.at }]);
+  const { articles, toWrite } = await handbook(kim);
+  assert.deepEqual([articles, toWrite], [[], [{ id, title: "The Café mixer", by: sam.person, at: toWrite[0]!.at }]]);
   assert.deepEqual(await ok<Missing>(kim("GET", `/api/handbook/articles/${id}`)), { ...toWrite[0], writing: [], draftId: null });
 
   const article = await written(kim, { title: "The cafe mixer" });

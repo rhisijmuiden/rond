@@ -40,11 +40,13 @@ test("what somebody types gives the right one first", () => {
 test("every word has to be somewhere, and nothing asked is nothing found", () => {
   assert.deepEqual(find(items, "wifi router").found.map((a) => a.id), [4]);
   assert.equal(find(items, "wifi vakantie").loose, true);
-  for (const q of ["", "  ", "vakantie", "pizza"]) assert.deepEqual(find(items, q).found, [], q);
+  const long = `${"wifi ".repeat(8)}vakantie`;
+  assert.deepEqual([first(long), find(items, long).loose], [4, false], "eight words are enough");
+  for (const q of ["", "  ", "vakantie", "pizza", "kabelbaan"]) assert.deepEqual(find(items, q).found, [], q);
 });
 
 test("a typing error or two letters that changed places gives what looks like it, and says that it is a guess", () => {
-  for (const [q, id] of [["wfii", 4], ["wachtwoort", 10], ["mixre", 1], ["stoppenkast", 12]] as const) assert.deepEqual([find(items, q).loose, first(q)], [true, id], q);
+  for (const [q, id] of [["wfii", 4], ["je wachtwoort", 10], ["mixre", 1], ["stoppenkast", 12]] as const) assert.deepEqual([find(items, q).loose, first(q)], [true, id], q);
 });
 
 test("the title goes before the other names, those before the text, and what was put aside comes last", () => {
@@ -60,6 +62,7 @@ test("the words are marked in the text as somebody typed it", () => {
     ["De foto's van Café Zuid", "foto cafe", "De [foto]'s van [Café] Zuid"],
     ["De foto's", "fotos", "De [foto's]"],
     ["\u{1f600} studio 2", "studio", "\u{1f600} [studio] 2"],
+    ["Studio \u{1f600}", "\u{1f600}", "Studio [\u{1f600}]"],
     ["Nothing", "x", "Nothing"],
   ] as const) assert.equal(shown(text, q), wanted);
   for (const text of ARTICLES.flat()) assert.equal(marked(text, "de studio").map((piece) => piece.text).join(""), text);
@@ -70,7 +73,8 @@ test("the line under a title has the word in it, also far into a long one", () =
   const line = lineWith(`Eerst iets anders\n${long}`, "Nieuwsbrief", "nieuwsbrief email")!;
   assert.match(line, /^….*E-mail.*…$/);
   assert.ok(line.length <= 142);
-  assert.equal(lineWith("De E-mail gaat om twaalf uur weg", "Nieuwsbrief", "email"), "De E-mail gaat om twaalf uur weg");
+  const short = "Iedere vrijdag om twaalf uur, ook in de vakantie, gaat de E-mail weg";
+  assert.equal(lineWith(short, "Nieuwsbrief", "email"), short);
   assert.equal(lineWith("E-mail", "Email", "email"), undefined, "it is in the title already");
 });
 
@@ -89,14 +93,13 @@ const search = (q: string) => ok<Found>(kim("GET", `/api/handbook/search?q=${enc
 
 test("the server says where the word stands, and with what line", async () => {
   const list = async () => (await ok<Handbook>(kim("GET", "/api/handbook"))).articles;
-  const mixer = await written(kim, { title: "Geluidstafel", alsoCalled: "mengpaneel, mixer", doc: doc(p("Eerst dit"), p("Kijk bij stilte naar de kabels"), p("Meer", "https://help.example.com/tafel?word=zebra")) });
+  const mixer = await written(kim, { title: "Geluidstafel", alsoCalled: "Mengpaneel, Mixer", doc: doc(p("Eerst dit"), p("Kijk bij stilte naar de Kabels"), p("Meer", "https://help.example.com/tafel?word=zebra")) });
   await written(kim, { title: "Kabels" });
   const [one, two] = await list();
-  assert.deepEqual(await search("kabels"), { articles: [two, { ...one, found: { in: "text", line: "Kijk bij stilte naar de kabels" } }], links: [], loose: false });
-  assert.deepEqual((await search("MIXER")).articles, [{ ...one, found: { in: "alsoCalled", line: "mengpaneel, mixer" } }]);
+  assert.deepEqual(await search("kabels"), { articles: [two, { ...one, found: { in: "text", line: "Kijk bij stilte naar de Kabels" } }], links: [], loose: false });
+  assert.deepEqual((await search("MIXER")).articles, [{ ...one, found: { in: "alsoCalled", line: "Mengpaneel, Mixer" } }]);
   assert.deepEqual((await search("help.example")).articles, [{ ...one, found: { in: "text", line: "https://help.example.com/tafel" } }], "also an address that it has a link to");
-  assert.deepEqual((await search("geluidstafle")).articles, [one], "a guess has no line");
-  assert.equal((await search("geluidstafle")).loose, true);
+  for (const q of ["geluidstafle", "geluidstafel stilte xyz"]) assert.deepEqual(await search(q), { articles: [one], links: [], loose: true }, "a guess has no line");
   for (const q of ["zebra", ""]) assert.deepEqual(await search(q), { articles: [], links: [], loose: q !== "" });
 
   // Only the version that everybody sees counts.
@@ -114,8 +117,10 @@ test("links are searched together with the articles, and what was put aside come
   await written(kim, { title: "Other", doc: doc(p("Turn the radio on")) });
   const { articles, links, loose } = await search("radio");
   assert.deepEqual([articles.map((a) => a.title), links.map((l) => l.name), loose], [["Other", "Radio"], ["Player"], false]);
-  assert.deepEqual((await search("stream")).links.map((l) => l.name), ["Player"]);
-  assert.deepEqual((await search("player.example")).links.length, 2);
+  for (const [q, names] of [["stream", ["Player"]], ["lamp", ["Lamp"]], ["player.example", ["Player", "Lamp"]]] as const) {
+    const answer = await search(q);
+    assert.deepEqual([answer.links.map((l) => l.name), answer.loose], [names, false], q);
+  }
   // An article has this word, so a link that only looks like it stays away.
   await written(kim, { title: "Lamps in the hall" });
   assert.deepEqual([(await search("lamps")).articles.length, (await search("lamps")).links], [1, []]);

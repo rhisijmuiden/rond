@@ -37,7 +37,7 @@ test("a picture stays as long as a version or a draft has it, and what nobody us
   const [now, before, drafted, loose] = [await upload(kim), await upload(kim), await upload(kim), await upload(kim)];
   const first = await written(kim, { doc: doc(p("One"), image(now), image(before)) });
   await changed(sam, first, { doc: doc(p("Two"), image(now)) });
-  await draft(kim, { title: "New", doc: doc(p("Three"), image(drafted)) });
+  await saved(kim, await draft(kim, { title: "New" }), { doc: doc(p("Three"), image(drafted)) });
   aDayLater();
   assert.deepEqual(there(now, before, drafted, loose), [true, true, true, false]);
   assert.equal((await sam("GET", `/api/attachments/${before}`)).status, 200);
@@ -83,13 +83,15 @@ test("a picture of an article can be copied to another one; one in the draft of 
 
 test("in the handbook it is for staff only, also for who put it there, and it does not change any more", async () => {
   const robin = somebody(t, "robin", ["fixer"]);
-  const id = await upload(robin);
+  const [id, drafted] = [await upload(robin), await upload(robin)];
   await written(robin, { doc: doc(p("Look"), image(id)) });
+  await draft(robin, { title: "New", doc: doc(image(drafted)) });
   for (const url of [`/api/attachments/${id}`, `/api/attachments/${id}/small`]) assert.equal((await sam("GET", url)).status, 200);
+  assert.equal((await robin("GET", `/api/attachments/${drafted}`)).status, 200);
   await refused(uploadSmall(robin, id), 403, "forbidden");
   await refused(robin("DELETE", `/api/attachments/${id}`), 403, "forbidden");
   t.p.ctx.db.prepare("UPDATE users SET roles = '[]' WHERE id = ?").run(robin.id);
-  for (const who of [robin, noor]) for (const url of [`/api/attachments/${id}`, `/api/attachments/${id}/small`]) await refused(who("GET", url), 404, "not_found");
+  for (const who of [robin, noor]) for (const url of [`/api/attachments/${id}`, `/api/attachments/${id}/small`, `/api/attachments/${drafted}`]) await refused(who("GET", url), 404, "not_found");
   await refused(robin("DELETE", `/api/attachments/${id}`), 404, "not_found");
 });
 
@@ -130,6 +132,7 @@ test("destroying what came before: the newest version stays, the words are out o
   const SECRET = "Lantern" + "Meadow" + "42";
   const long = (words: string) => p(`${"Some text. ".repeat(1200)}${words}${" More text.".repeat(1200)}`);
   const [kept, gone, inDraft] = [await upload(kim), await upload(kim), await upload(sam)];
+  const another = await written(kim, { title: "Another" });
   const first = await written(kim, { alsoCalled: SECRET, doc: doc(long(SECRET), image(kept), image(gone)) });
   const second = await changed(kim, first, { doc: doc(long(SECRET), image(kept)), alsoCalled: "" });
   const third = await changed(kim, second, { doc: doc(long("somebody"), image(kept)) });
@@ -138,10 +141,13 @@ test("destroying what came before: the newest version stays, the words are out o
 
   for (const who of [kim, sam]) await refused(who("DELETE", `/api/handbook/versions/${third.version.id}/earlier`), 403, "forbidden");
   await refused(noor("DELETE", `/api/handbook/versions/${third.version.id}/earlier`), 403, "forbidden");
-  assert.equal((await ok<unknown[]>(kim("GET", `/api/handbook/articles/${first.id}/versions`))).length, 3);
+  const versions = () => ok(kim("GET", `/api/handbook/articles/${first.id}/versions`));
+  assert.deepEqual(await versions(), [third.version, second.version, first.version]);
+  await ok(admin("DELETE", `/api/handbook/versions/${second.version.id}/earlier`));
+  assert.deepEqual(await versions(), [third.version, second.version]);
   assert.deepEqual(await ok(admin("DELETE", `/api/handbook/versions/${third.version.id}/earlier`)), { ok: true });
-  assert.deepEqual(await ok(kim("GET", `/api/handbook/articles/${first.id}/versions`)), [third.version]);
-  assert.deepEqual(await read(kim, first.id), { ...third, writing: [sam.person], draftId: null });
+  assert.deepEqual(await versions(), [third.version]);
+  assert.deepEqual([await read(kim, first.id), await read(kim, another.id)], [{ ...third, writing: [sam.person], draftId: null }, another]);
   await refused(admin("GET", `/api/handbook/versions/${first.version.id}`), 404, "not_found");
   assert.deepEqual(inFiles(SECRET), []);
   assert.deepEqual(there(kept, gone, inDraft), [true, false, true]);
