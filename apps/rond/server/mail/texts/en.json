@@ -10,6 +10,14 @@
   "rest": "The rest is in Rond.",
   "youCanAnswer": "You can just answer this mail.",
   "answerOnClosed": "This report is done already. Not solved after all? Then open it again.",
+  "closedText": "{{actor}} finished it. Not solved after all? Pick that in Rond and it opens again. An answer to this mail does not do that. Is it about something else? Then send a new mail to {{mailbox}}.",
+  "addMore": "Forgot something, or want to add a photo? Just answer this mail.",
+  "thisIsIt": "This is what we have:",
+  "stays": {
+    "files": "This did not come along: {{files}}. It is still in the mailbox.",
+    "unknown": "Rond could not see whether there were files with your mail. If so, they are still in the mailbox.",
+    "text": "The end of your text did not come along, because it was too long. It is still in the mailbox."
+  },
   "line": {
     "type": "Rond: type your reply above this line.",
     "reply": "The reporter will get it.",
@@ -20,6 +28,34 @@
     "onlySubject": "(only a subject)",
     "onlyPicture": "(only a picture)",
     "onlyFile": "(only a file)"
+  },
+  "alerts": {
+    "down": {
+      "subject": "Rond cannot read the mailbox",
+      "text": "For an hour now, Rond has not been able to read {{mailbox}}. Nothing gets lost: the mail stays there and comes in as soon as it works again. The page Mailbox in Rond says what is wrong."
+    },
+    "up": {
+      "subject": "Rond can read the mailbox again",
+      "text": "Rond can read {{mailbox}} again. What came in meanwhile gets its report now."
+    },
+    "waits": {
+      "subject": "Mail is waiting for an administrator",
+      "text": "Rond did not make a report of a mail to {{mailbox}}, because something is not right or not clear. Please have a look, on the page Mailbox in Rond. You get this at most once a day, and only when there is something new."
+    },
+    "tooWide": {
+      "subject": "Rond has stopped reading the mailbox",
+      "text": "The app can open other mailboxes too, not only {{mailbox}}. Nobody agreed to that, so Rond has turned reading off. The page Mailbox in Rond says what to do."
+    }
+  },
+  "received": {
+    "heading": "We have your mail",
+    "text": "It is now report {{number}}. Someone from the team will look at it. You will hear from us as soon as there is news.",
+    "why": "You get this mail because you mailed {{mailbox}}."
+  },
+  "takenIn": {
+    "heading": "{{actor}} made a report for you",
+    "text": "It comes from a mail to {{mailbox}} and is now report {{number}}. You will hear from us as soon as there is news.",
+    "why": "You get this mail because this report has your name on it."
   },
   "new": {
     "heading": "New report: {{category}}",

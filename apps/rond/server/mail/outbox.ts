@@ -1,5 +1,6 @@
 import { mailError, mailFailure, type MailConnection, type MailMessage, type Platform } from "@rond/platform";
 import type { FastifyInstance } from "fastify";
+import { Mailbox } from "../mailbox/state.js";
 import { mailAddress } from "../people.js";
 import { renderMail, type MailKind } from "./render.js";
 
@@ -34,7 +35,10 @@ export class Outbox {
   private missed = 0;
   /** The mail server was away for so long that a mail was given up, and none went out since. */
   private gaveUp = false;
-  constructor(private platform: Platform, private now: () => number = Date.now) {}
+  private mailbox: Mailbox;
+  constructor(private platform: Platform, private now: () => number = Date.now) {
+    this.mailbox = new Mailbox(platform);
+  }
 
   private get db() {
     return this.platform.ctx.db;
@@ -157,13 +161,18 @@ export class Outbox {
     const nextAt = wait && this.time(wait);
     if (nextAt) this.db.prepare("UPDATE mail_outbox SET attempts = attempts + 1, next_at = ? WHERE id = ?").run(nextAt, row.id);
     else this.drop(row);
-    let mail: ReturnType<typeof renderMail> = null;
+    let mail: MailMessage | undefined;
     let refused: string | null = null;
     try {
-      mail = renderMail(this.db, row.kind, { userId: row.user_id, ticketId: row.ticket_id, messageId: row.message_id }, this.platform.publicUrl());
-      // No holiday reply, please. The second one is for Exchange, and the only one that is left after Microsoft Graph. Not
-      // `All`: then nobody hears that a mail did not arrive either.
-      if (mail) await send({ ...mail, id: row.uid, headers: { "Auto-Submitted": "auto-generated", "X-Auto-Response-Suppress": "OOF, AutoReply" } });
+      const made = renderMail(this.db, row.kind, { userId: row.user_id, ticketId: row.ticket_id, messageId: row.message_id }, this.platform.publicUrl(), this.mailbox.forMail());
+      mail = made?.message;
+      if (made && mail) {
+        // Before it goes: an answer can be there within a second. Also while nobody reads the answers, because somebody can turn that on tomorrow.
+        this.db.prepare("INSERT OR REPLACE INTO mail_sent (uid, user_id, ticket_id, answer, sent_at) VALUES (?, ?, ?, ?, ?)").run(row.uid, row.user_id, row.ticket_id, made.answer, this.time());
+        // No holiday reply, please. The second one is for Exchange, and the only one that is left after Microsoft Graph. Not
+        // `All`: then nobody hears that a mail did not arrive either.
+        await send({ ...mail, id: row.uid, headers: { "Auto-Submitted": mail.inReplyTo ? "auto-replied" : "auto-generated", "X-Auto-Response-Suppress": "OOF, AutoReply" } });
+      }
     } catch (err) {
       const failure = mailFailure(err);
       const about = { err, kind: row.kind, ticket: row.ticket_id, user: row.user_id };
@@ -175,7 +184,7 @@ export class Outbox {
         return failure === "server" ? null : false;
       }
       log.warn(about, "mail dropped: the mail server does not accept this address");
-      refused = mail!.to;
+      refused = mail!.to as string;
     }
     // For the page with the accounts, and for whoever asks this person something.
     if (mail) this.db.prepare("UPDATE users SET mail_refused = ? WHERE id = ? AND mail_refused IS NOT ?").run(refused, row.user_id, refused);

@@ -1,0 +1,515 @@
+/** From a mail to a ticket, with the whole of Rond and a stand-in for Microsoft: what becomes of every kind of mail. */
+import assert from "node:assert/strict";
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { forged, inside, outside, put, type Post } from "../../../packages/platform/test/mail-lines.ts";
+import { received, type Delivery } from "../../../packages/platform/test/mailbox-mock.ts";
+import { AttachmentStore } from "../server/attachments.ts";
+import { MIGRATIONS } from "../server/schema.ts";
+import { jpeg, ok, png, refused, report, upload, type Somebody } from "./helpers.ts";
+import { BOX, MailWorld, type Piled } from "./mailbox-world.ts";
+
+let w: MailWorld;
+let [jan, fixer] = [] as unknown as Somebody[];
+test.beforeEach(async () => {
+  w = await MailWorld.start();
+  jan = w.person("jan", [], "nl");
+  fixer = w.person("fixer", ["fixer"]);
+  await w.on();
+});
+test.afterEach(() => w.stop());
+
+const outsider: Delivery = { from: "piet@example.net", name: "Piet", headers: outside };
+/** Exchange does not say for sure that this colleague sent it. */
+const unsure = (post: Post) => put(inside(post), "X-MS-Exchange-CrossTenant-FromEntityHeader", "Internet");
+/** The mails that went out, without those to administrators: to whom, the first line under the bar, and all of it. */
+const mails = () =>
+  w.graph.mails
+    .map(({ raw }) => {
+      const { to, text } = received(raw);
+      return { to: to.split("@")[0], says: text.split("\r\n")[2], text, raw };
+    })
+    .filter((mail) => mail.to !== "alerts");
+/** So many seconds from now by the clock of Exchange, but it is there already. */
+const later = (seconds: number) => ({ at: Date.now() + seconds * 1000, visible: 0 });
+const lastTo = (who: Somebody) => mails().findLast((mail) => mail.to === who.person.name)!;
+const act = (who: Somebody, id: number, action: string, body?: unknown) => ok(who("POST", `/api/tickets/${id}/${action}`, body));
+const files = () => readdirSync(join(w.t.root, "data", "attachments"));
+
+test("a mail of a colleague becomes a ticket: they get the number, and the fixers hear that it is there", async () => {
+  await w.mail({ subject: "RE: FW: Geen geluid", text: "Microfoon 2 doet niets.\r\n\r\nVerstuurd vanaf mijn iPhone" });
+  assert.deepEqual(w.became(), ["ticket #1"]);
+  const ticket = await w.ticket();
+  assert.deepEqual([ticket.title, ticket.body, ticket.reporter, ticket.category.id, ticket.status], ["Geen geluid", "Microfoon 2 doet niets.", jan.person, 1, "new"]);
+  assert.deepEqual(ticket.mail, { at: w.box.items[0]!.fields.receivedDateTime });
+  assert.deepEqual(mails().map(({ to, says }) => [to, says]), [["jan", "We hebben je mail"], ["fixer", "New report: Studio and broadcast"]]);
+  // The next looks find the same mail, still unread. And a restart changes nothing.
+  await w.look();
+  await w.look();
+  assert.deepEqual([w.count("tickets"), w.graph.mails.length], [1, 2]);
+});
+
+test("the same mail once more, with another id: nothing, unless nobody could trust the first copy", async () => {
+  const same = { messageId: "<one@example.com>", at: Date.now() };
+  await w.mail(same);
+  await w.mail(same);
+  assert.deepEqual(w.became(), ["ticket #1", "quiet again #1"]);
+  const other = { messageId: "<two@example.com>", at: Date.now(), subject: "Geen beeld" };
+  await w.mail({ ...other, headers: unsure });
+  assert.deepEqual(w.became().slice(2), ["waiting unsure"]);
+  await w.mail(other);
+  assert.deepEqual(w.became().slice(2), ["quiet again #2", "ticket #2"], "and the first copy has nothing left to wait for");
+});
+
+test("from outside: nobody hears anything, and only a colleague is fetched", async () => {
+  for (let n = 0; n < 60; n++) w.box.deliver({ ...outsider, from: `spam${n}@example.net`, at: Date.now() - n });
+  await w.mail();
+  const page = await w.page();
+  assert.deepEqual([page.check, page.other, w.count("tickets"), w.graph.mails.map((mail) => received(mail.raw).to)], [0, 60, 1, ["jan@example.com", "fixer@example.com"]]);
+  assert.equal(w.box.asked.filter((url) => /\/messages\/[^/]+\?/.test(url)).length, 1);
+  const { other } = await w.piles();
+  assert.deepEqual([other.length, other[0]!.reason, other[0]!.text], [50, "outside", null]);
+});
+
+test("somebody else in the name of a colleague never gets in, and a colleague that Exchange is not sure of waits", async () => {
+  await w.mail({ headers: (post) => outside(post, forged) });
+  await w.mail({ headers: unsure, text: "Is dit echt van mij?" });
+  await w.mail({ headers: null });
+  assert.deepEqual([w.count("tickets"), mails()], [0, []]);
+  assert.deepEqual(w.became(), ["quiet outside", "waiting unsure", "waiting unsure"]);
+  const { check } = await w.piles();
+  const { sender, subject, text, ticket, detail } = check[1]!;
+  assert.deepEqual([sender, subject, text, ticket], [{ address: "jan@example.com", name: "Jan Jansen", person: jan.person }, "Geen geluid", "Is dit echt van mij?", null]);
+  assert.match(detail!, /^X-MS-Exchange-CrossTenant-FromEntityHeader: Internet$/m);
+  assert.doesNotMatch(detail!, /Received:|Subject:|Message-ID:/, "only what the doubt is about");
+});
+
+test("a mail that Rond sent itself, an out-of-office message and a newsletter do nothing", async () => {
+  await w.mail();
+  const { raw } = lastTo(jan);
+  w.box.holiday(raw);
+  w.box.deliver({ messageId: received(raw).messageId, from: BOX });
+  w.box.deliver({ from: "nieuws@example.com", headers: (post) => [...inside(post), { name: "List-Id", value: "<news.example.com>" }] });
+  await w.look();
+  assert.deepEqual(w.became(), ["ticket #1", "quiet automatic", "quiet own", "quiet automatic"]);
+  assert.equal(w.graph.mails.length, 2);
+});
+
+test("a new colleague gets an account, with the language that most people have, and is found at the first sign-in", async () => {
+  for (const name of ["piet", "els", "kim"]) w.person(name, [], "nl");
+  await w.mail({ from: "Nieuw.Iemand@example.com", name: "Nieuw Iemand" });
+  const { id, ...account } = w.db.prepare("SELECT id, username, email, display_name, language, roles, auth_provider, external_id FROM users WHERE username LIKE 'nieuw%'").get() as Record<string, unknown>;
+  assert.deepEqual(account, { username: "nieuw.iemand@example.com", email: "nieuw.iemand@example.com", display_name: "Nieuw Iemand", language: "nl", roles: "[]", auth_provider: "entra", external_id: null });
+  assert.deepEqual((await w.ticket()).reporter, { id, name: "Nieuw Iemand" });
+  const { tenantId } = w.t.p.sso.getConfig();
+  assert.deepEqual(w.t.p.sso.resolveUser({ oid: "o", tid: tenantId, preferred_username: "nieuw.iemand@example.com" }, w.t.p.sso.getConfig(), "en"), { ok: true, userId: id });
+});
+
+test("Rond cannot tell who it is, or it was not addressed to the mailbox: it waits", async () => {
+  // A local account can have any address, so that one never counts.
+  w.db.prepare("INSERT INTO users (username, password_hash, email, roles, language) VALUES ('sam@example.com', '!', 'sam@example.com', '[]', 'en')").run();
+  await w.mail({ from: "sam@example.com", name: "Sam" });
+  await w.mail({ to: ["studio@example.com"] });
+  assert.deepEqual(w.became(), ["waiting unknown", "waiting notForUs"]);
+  await w.mail({ to: ["jan@example.com"], cc: ["Support@Example.com"] });
+  assert.equal(w.became()[2], "ticket #1", "in Cc is addressed too");
+});
+
+test("the text: only the words, a safe link becomes the real one, and what is too long stays in the mailbox", async () => {
+  const wrapped = "https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fexample.com%2Fa&data=05%7C02&reserved=0";
+  await w.mail({ text: `Kijk op ${wrapped}.` });
+  assert.equal((await w.ticket()).body, "Kijk op https://example.com/a.");
+  const long = "Er is geen geluid. ".repeat(2000);
+  await w.mail({ subject: "Lang", text: long });
+  const { body, mail } = await w.ticket(2);
+  assert.deepEqual([body.length, mail!.cut], [20_000, true]);
+  assert.match(lastTo(jan).text, /Het einde van je tekst kon niet mee[^]*\r\nDe rest staat in Rond\./);
+  assert.ok(lastTo(fixer).text.length < 6000, "nobody needs all of it in a mail");
+  // HTML is never shown, not even when Microsoft gives it in spite of the question.
+  await w.mail({ subject: "HTML", fields: { body: { contentType: "html", content: "<b>Hallo</b>" } } });
+  assert.equal(w.became()[2], "waiting unreadable");
+  assert.equal((await w.piles()).check[0]!.text, null);
+});
+
+test("nothing in it, or encrypted: it waits; only a photo or only a subject is a report", async () => {
+  await w.mail({ subject: "RE:", text: "\r\n" });
+  await w.mail({ text: "Jan has sent you a protected message.", files: [{ name: "message.rpmsg" }] });
+  assert.deepEqual(w.became(), ["waiting empty", "waiting empty"]);
+  assert.equal((await w.piles()).check[0]!.text, null, "that sentence is not of Jan");
+  await w.mail({ subject: "", text: "", files: [{ name: "IMG_1.jpg", contentType: "image/jpeg", bytes: jpeg() }] });
+  await w.mail({ subject: "Kantine: lamp kapot", text: "" });
+  const [photo, subject] = [await w.ticket(1), await w.ticket(2)];
+  assert.deepEqual([photo.title, photo.body, photo.attachments.length], ["Mail van jan", "(alleen een afbeelding)", 1]);
+  assert.deepEqual([subject.title, subject.body], ["Kantine: lamp kapot", "(alleen een onderwerp)"]);
+});
+
+test("files come along: pictures to look at, others to download, and what stays out has its name in the ticket and the mail", async () => {
+  const pdf = Buffer.from("%PDF-1.7 a small one");
+  const logo = { name: "logo.png", contentType: "image/png", bytes: png(120, 40), isInline: true };
+  await w.mail({ files: [{ name: "scherm.png", contentType: "image/png", bytes: png() }, logo, { name: "../Bon 12.PDF", bytes: pdf }, { name: "macro.docm", bytes: pdf }, { name: "Notulen", type: "link" }] });
+  const { attachments, files: others, mail } = await w.ticket();
+  assert.deepEqual(attachments.map(({ name, type, width }) => [name, type, width]), [["scherm.png", "image/png", 640]]);
+  assert.deepEqual(others.map(({ name, size }) => [name, size]), [["Bon 12.pdf", pdf.length]]);
+  assert.deepEqual([mail!.leftOut, mail!.small], [[{ name: "macro.docm", why: "kind" }, { name: "Notulen", why: "kind" }], 1]);
+  assert.match(lastTo(jan).text, /Dit kon niet mee: macro\.docm, Notulen\. Het staat nog in de mailbox\./);
+  assert.match(lastTo(fixer).text, /There is a picture with it\. You can see it in Rond\. There is a file with it\. You can find it in Rond\./);
+
+  const url = `/api/attachments/${others[0]!.id}`;
+  for (const address of [url, `${url}/small`]) {
+    const got = await jan("GET", address);
+    assert.deepEqual([got.status, got.headers["content-type"], got.body], [200, "application/octet-stream", pdf.toString()]);
+    assert.match(String(got.headers["content-disposition"]), /^attachment; filename="Bon_12\.pdf"/);
+    assert.match(String(got.headers["content-security-policy"]), /sandbox/);
+  }
+  assert.match(String((await jan("GET", `/api/attachments/${attachments[0]!.id}`)).headers["content-disposition"]), /^inline; /);
+  await refused(w.person("stranger")("GET", url), 404, "not_found");
+  await ok(w.admin("DELETE", "/api/tickets/1"));
+  assert.deepEqual(files(), []);
+  await w.look();
+  assert.equal(w.count("tickets"), 0, "a ticket that somebody deleted does not come back");
+});
+
+test("a full disk: the ticket is there, without the file", async ({ mock }) => {
+  const room = mock.method(AttachmentStore.prototype, "hasRoom", () => false);
+  await w.mail({ files: [{ name: "a.pdf", bytes: Buffer.from("a") }] });
+  room.mock.restore();
+  assert.deepEqual([(await w.ticket()).mail!.leftOut, files()], [[{ name: "a.pdf", why: "failed" }], []]);
+});
+
+test("the reporter answers: a reply with only the new words, a photo along with it, and a closed ticket stays closed", async () => {
+  await w.mail();
+  await act(fixer, 1, "take");
+  await act(fixer, 1, "messages", { body: "Which cable?", waiting: true });
+  await w.sent();
+  w.box.answer(lastTo(jan).raw, { words: "De rode.", files: [{ name: "kabel.jpg", contentType: "image/jpeg", bytes: jpeg() }] });
+  await w.look();
+  const ticket = await w.ticket();
+  const message = ticket.messages.at(-1)!;
+  assert.deepEqual([message.kind, message.author, message.body, message.attachments.length, ticket.status], ["reply", jan.person, "De rode.", 1, "busy"]);
+  assert.match(message.mail!.at, /Z$/);
+  assert.equal(lastTo(fixer).says, "jan replied");
+
+  await act(fixer, 1, "close", { body: "New cable" });
+  await w.sent();
+  w.box.answer(lastTo(jan).raw, { words: "Bedankt!" });
+  await w.look();
+  assert.deepEqual([(await w.ticket()).status, (await w.said()).at(-1)], ["done", ["reply", "jan", "Bedankt!"]]);
+  assert.match(lastTo(fixer).text, /This report is done already\. Not solved after all\? Then open it again\./);
+  assert.deepEqual(w.became(), ["ticket #1", "answer #1", "answer #1"]);
+});
+
+test("a colleague answers: what the mail said decides whether the reporter reads it, and in doubt it is a note", async () => {
+  const anna = w.person("anna", ["fixer"]);
+  await w.mail();
+  await act(fixer, 1, "take");
+  w.box.answer(mails().find((mail) => mail.to === "fixer")!.raw, { words: "Which one is it?" });
+  await w.look();
+  assert.deepEqual(await w.said(), [["reply", "fixer", "Which one is it?"]], "that mail showed what jan reported");
+  assert.match(lastTo(jan).text, /fixer heeft gereageerd op je melding[^]*\r\nWhich one is it\?\r\n/);
+
+  await act(anna, 1, "messages", { body: "He always forgets the switch.", note: true });
+  await w.sent();
+  const before = w.graph.mails.length;
+  const about = lastTo(fixer);
+  assert.match(about.text, /^-- Rond: type your reply above this line\. Only fixers will read it\. --/);
+  w.box.answer(about.raw, { words: "I know." });
+  w.box.answer(about.raw, { words: "To jan as well.", to: [BOX, "jan@example.com"] });
+  await w.look();
+  assert.deepEqual((await w.said()).slice(1), [["note", "anna", "He always forgets the switch."], ["note", "fixer", "I know."], ["note", "fixer", "To jan as well."]]);
+  assert.deepEqual([...new Set(mails().slice(before).map((mail) => mail.to))], ["anna"], "jan hears nothing about it");
+  assert.ok((await w.ticket(1, jan)).messages.every((m) => m.kind !== "note"));
+
+  // Somebody passes that mail on to jan, who answers it.
+  w.box.answer(about.raw, { words: "I do not!", from: "jan@example.com" });
+  await w.look();
+  assert.equal(w.became().at(-1), "waiting forwardedNote #1");
+  assert.deepEqual((await w.piles()).check[0]!.ticket, { id: 1, title: "Geen geluid" });
+});
+
+test("somebody who has nothing to do with a ticket cannot get in with an answer, with or without an account", async () => {
+  await w.mail();
+  const { raw } = lastTo(jan);
+  w.person("kees");
+  w.box.answer(raw, { from: "kees@example.com" });
+  w.box.answer(raw, { from: "nobody.knows@example.com" });
+  w.box.deliver({ from: "kees@example.com", subject: "[#1] Geen geluid" });
+  await w.look();
+  assert.deepEqual(w.became().slice(1), ["waiting notInReport #1", "waiting notInReport #1", "waiting notInReport #1"]);
+  assert.equal(w.count("users WHERE username LIKE 'nobody%'"), 0, "no account for this");
+
+  // The account of jan is deleted: nobody is the reporter. That is not the same as somebody without an account.
+  w.db.prepare("DELETE FROM users WHERE id = ?").run(jan.id);
+  w.box.answer(raw, { from: "nobody.knows@example.com" });
+  w.box.answer(raw, { from: "kees@example.com" });
+  w.box.answer(raw, { from: "fixer@example.com", words: "Still busy with it." });
+  await w.look();
+  assert.deepEqual(w.became().slice(4), ["waiting notInReport #1", "waiting notInReport #1", "answer #1"]);
+});
+
+test("which ticket an answer is for: by the mail that it answers, or by the number with the title", async () => {
+  await w.mail();
+  await w.mail({ subject: "Geen beeld", text: "Scherm 3 is zwart." });
+  const [first, second] = mails().filter((mail) => mail.to === "jan");
+  const answers = received(first!.raw).messageId;
+  const cases: [Delivery, string][] = [
+    [{ answers, parentsIn: "properties", subject: "RE: [#1] Geen geluid" }, "answer #1"],
+    [{ answers: "<unknown@example.com>", references: `<unknown@example.com> ${answers}`, subject: "RE: [#1] Geen geluid" }, "answer #1"],
+    [{ subject: "RE: [#2] Geen beeld" }, "answer #2"],
+    [{ answers: w.box.items[0]!.fields.internetMessageId, subject: "RE: Geen geluid" }, "answer #1"], // their own first mail
+    [{ answers, subject: "RE: [#2] Geen beeld" }, "waiting whichReport #1"],
+    [{ answers, subject: "Kantine: lamp kapot" }, "ticket #3"], // an old mail to start something new
+    [{ subject: "[#2] Factuur van een ander bedrijf" }, "ticket #4"],
+    [{ answers: `<${"a".repeat(32)}@example.com>`, subject: "RE: [#9] Iets van vroeger" }, "waiting whichReport"],
+    [{ answers: `<${"a".repeat(32)}@example.net>`, subject: "RE: [#9] Van een andere Rond" }, "ticket #5"],
+  ];
+  for (const [n, [mail, expected]] of cases.entries()) {
+    await w.mail({ text: "Nog iets.", ...mail });
+    assert.equal(w.became().at(-1), expected, `case ${n}: ${JSON.stringify(mail)}`);
+  }
+  await ok(w.admin("DELETE", "/api/tickets/1"));
+  await w.mail({ answers, subject: "RE: [#1] Geen geluid" });
+  assert.equal(w.became().at(-1), "waiting whichReport", "that ticket is gone");
+  assert.ok(second);
+});
+
+test("an answer to a mail that did not work yet waits until that one is through", async ({ mock }) => {
+  const first = w.box.deliver();
+  w.box.play(new RegExp(`/messages/${first.id}`), "ErrorInternalServerError");
+  w.box.deliver({ ...later(5), from: "fixer@example.com", answers: first.fields.internetMessageId, subject: "RE: Geen geluid", text: "Which one?" });
+  await w.look();
+  assert.deepEqual(w.became(), ["new", "new"]);
+  assert.equal(w.count("mail_in WHERE tries = 0"), 1, "waiting for another one uses up no attempt");
+  mock.timers.enable({ apis: ["Date"], now: Date.now() + 61_000 });
+  await w.look();
+  mock.timers.reset();
+  assert.deepEqual([w.became(), await w.said()], [["ticket #1", "answer #1"], [["note", "fixer", "Which one?"]]]);
+});
+
+test("a mail did not arrive: a mark at that person until there is another address, or a mail from them", async () => {
+  await w.mail();
+  const mark = async () => (await ok<{ users: { id: number; mailRefused: boolean }[] }>(w.admin("GET", "/api/users"))).users.find((user) => user.id === jan.id)!.mailRefused;
+  const { raw } = lastTo(jan);
+  w.box.bounce(raw, { itemClass: null }); // Graph can leave out what kind of mail it is
+  await w.look();
+  assert.deepEqual([w.became()[1], await mark(), (await w.ticket()).reporterReachable], ["quiet bounce", true, false]);
+  await act(fixer, 1, "take");
+  await w.sent();
+  assert.deepEqual([lastTo(jan).says, await mark()], ["fixer is met je melding bezig", true], "Microsoft takes every mail, so that says nothing");
+  await w.mail({ subject: "Ik ben er weer" });
+  assert.equal(await mark(), false);
+
+  // Nobody knows who these were for. And one that is not even of the right form was never ours.
+  const gone = raw.replace(/<[0-9a-f]{32}@/g, `<${"b".repeat(32)}@`);
+  w.box.bounce(gone);
+  w.box.bounce(raw.replace(/<[0-9a-f]{32}@/g, "<spam@"));
+  w.box.bounce(raw, { headers: outside, from: "postmaster@example.net" });
+  w.box.bounce(raw, { itemClass: "REPORT.IPM.Note.DELAYED" });
+  await w.look();
+  assert.deepEqual(w.became().slice(3), ["waiting bounce", "quiet automatic", "quiet outside", "quiet automatic"]);
+  assert.equal(await mark(), false);
+});
+
+test("too many within an hour: the rest waits, and an administrator can take it in all the same", async () => {
+  w.db.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20) INSERT INTO tickets (title, body, category_id, reporter_id, created_at) SELECT 'Old', 'x', 1, ${jan.id}, strftime('%FT%H:%M:%fZ', 'now') FROM n`);
+  await w.mail({ text: "Nummer 21", files: [{ name: "a.pdf", bytes: Buffer.from("a") }] });
+  assert.deepEqual([w.became(), files(), w.count("attachments")], [["waiting tooMany"], [], 0]);
+  const [mail] = (await w.piles()).check;
+  assert.equal(mail!.text, "Nummer 21");
+  await ok(w.admin("POST", `/api/settings/mailbox/mails/${mail!.id}/ticket`));
+  await w.sent();
+  assert.deepEqual([w.became(), (await w.ticket(21)).files.length, lastTo(jan).says], [["ticket #21"], 1, "We hebben je mail"]);
+});
+
+test("one that always goes wrong gets four attempts, leaves nothing behind and is in nobody's way", async ({ mock }) => {
+  mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const wait = async (minutes: number) => {
+    mock.timers.setTime(Date.now() + minutes * 60_000);
+    await w.look();
+  };
+  // Its files are on the disk already when the ticket fails.
+  w.db.exec("CREATE TRIGGER broken BEFORE INSERT ON tickets WHEN NEW.title = 'Kapot' BEGIN SELECT RAISE(ABORT, 'broken'); END");
+  w.box.deliver({ subject: "Kapot", files: [{ name: "a.pdf", bytes: Buffer.from("a") }] });
+  await w.mail({ ...later(5), subject: "Goed" });
+  assert.deepEqual([w.became(), files(), w.count("attachments")], [["new", "ticket #1"], [], 0]);
+  const tries = () => (w.db.prepare("SELECT tries FROM mail_in ORDER BY received_at LIMIT 1").get() as { tries: number }).tries;
+  const seen = [tries()];
+  for (const minutes of [0.5, 0.6, 4, 1.1, 14, 1.1]) {
+    await wait(minutes);
+    seen.push(tries());
+  }
+  assert.deepEqual([seen, w.became()[0]], [[1, 1, 2, 2, 3, 3, 4], "waiting unreadable"]);
+  assert.deepEqual([w.count("tickets"), files(), w.count("attachments")], [1, [], 0]);
+});
+
+test("a file that Microsoft does not give comes later, and after the last attempt the ticket comes without it", async ({ mock }) => {
+  mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const bytes = Buffer.from("a");
+  w.box.deliver({ subject: "Later", files: [{ name: "a.pdf", bytes, fails: ["ErrorInternalServerError"] }] });
+  w.box.deliver({ subject: "Nooit", files: [{ name: "b.pdf", bytes, fails: Array(9).fill("ErrorInternalServerError") }, { name: "c.pdf", bytes }] });
+  for (const minutes of [0, 1.1, 5.1, 15.1]) {
+    mock.timers.setTime(Date.now() + minutes * 60_000);
+    await w.look();
+  }
+  const [later, never] = [await w.ticket(1), await w.ticket(2)];
+  assert.deepEqual([later.title, later.files.map((f) => f.name), later.mail!.leftOut], ["Later", ["a.pdf"], undefined]);
+  assert.deepEqual([never.title, never.files.map((f) => f.name), never.mail!.leftOut], ["Nooit", ["c.pdf"], [{ name: "b.pdf", why: "failed" }]]);
+});
+
+test("a mail that is gone, and comes back", async () => {
+  const item = w.box.deliver();
+  w.box.play(/\/messages\/[^/]+\?/, "ErrorItemNotFound");
+  await w.look();
+  assert.deepEqual(w.became(), ["gone"]);
+  assert.equal(w.count("mail_in WHERE sender IS NULL AND subject IS NULL"), 1, "nobody needs those words any more");
+  await w.look();
+  assert.deepEqual([w.became(), item.folder], [["ticket #1"], "inbox"]);
+});
+
+test("Rond stops at any moment: after the next start there is one ticket, one confirmation and no file too many", async () => {
+  const pdf = { name: "a.pdf", bytes: Buffer.from("a") };
+  w.box.deliver({ files: [pdf] });
+  // It gets as far as the files, and then the plug is pulled out.
+  w.db.exec("CREATE TRIGGER broken BEFORE UPDATE ON mail_in WHEN NEW.state = 'ticket' BEGIN SELECT RAISE(ABORT, 'broken'); END");
+  await w.look();
+  assert.deepEqual([w.became(), w.count("tickets"), w.count("mail_outbox"), w.graph.mails.length, files()], [["new"], 0, 0, 0, []]);
+  w.db.exec("DROP TRIGGER broken; UPDATE mail_in SET next_try_at = NULL");
+  await w.look();
+  assert.deepEqual([w.became(), (await w.ticket()).files.length, mails().map((mail) => mail.to), files().length], [["ticket #1"], 1, ["jan", "fixer"], 1]);
+});
+
+test("by hand: a mail that waits becomes a ticket of the sender, or of whoever the administrator picks", async () => {
+  const waits = async () => (await w.piles()).check[0]!;
+  await w.mail({ headers: unsure, text: "De lamp is kapot.", files: [{ name: "a.pdf", bytes: Buffer.from("a") }] });
+  const { ticketId } = await ok<{ ticketId: number }>(w.admin("POST", `/api/settings/mailbox/mails/${(await waits()).id}/ticket`));
+  await w.sent();
+  const ticket = await w.ticket(ticketId);
+  assert.deepEqual([ticket.reporter, ticket.body, ticket.files.length, ticket.mail!.takenInBy], [jan.person, "De lamp is kapot.", 1, w.admin.person]);
+  assert.equal("takenInBy" in (await w.ticket(ticketId, jan)).mail!, false, "how that went is only for colleagues");
+  assert.deepEqual([lastTo(jan).says, /^In-Reply-To:/im.test(lastTo(jan).raw), /^Auto-Submitted: auto-generated\r$/m.test(lastTo(jan).raw)], ["alex heeft een melding voor je gemaakt", false, true]);
+  assert.ok(!mails().some((mail) => mail.to === "alex"), "who did it needs no mail about it");
+
+  // A new colleague without an account: he mailed himself, so this is an answer to his mail.
+  w.db.prepare("UPDATE users SET external_id = 'x', email = 'other@example.com' WHERE id = ?").run(fixer.id);
+  await w.mail({ from: "new@example.com", name: "New", messageId: "<new@example.com>" });
+  assert.equal((await waits()).reason, "unknown");
+  await refused(w.admin("POST", `/api/settings/mailbox/mails/${(await waits()).id}/ticket`), 400, "person_needed");
+  w.db.prepare("UPDATE users SET external_id = NULL WHERE id = ?").run(fixer.id);
+  await ok(w.admin("POST", `/api/settings/mailbox/mails/${(await waits()).id}/ticket`));
+  await w.sent();
+  assert.match(mails().findLast((mail) => mail.to === "new")!.raw, /^In-Reply-To: <new@example\.com>\r$/m);
+
+  // From outside: only for somebody that the administrator picks.
+  await w.mail({ ...outsider, text: "Uw factuur" });
+  const [bill] = (await w.piles()).other;
+  await refused(w.admin("POST", `/api/settings/mailbox/mails/${bill!.id}/ticket`), 400, "person_needed");
+  await refused(w.admin("POST", `/api/settings/mailbox/mails/${bill!.id}/ticket`, { personId: 999 }), 400, "person_needed");
+  const own = await ok<{ ticketId: number }>(w.admin("POST", `/api/settings/mailbox/mails/${bill!.id}/ticket`, { personId: jan.id }));
+  assert.deepEqual([(await w.ticket(own.ticketId)).body, (await w.ticket(own.ticketId)).mail!.takenInBy], ["Uw factuur", w.admin.person]);
+  assert.ok(w.graph.mails.every(({ raw }) => received(raw).to.endsWith("@example.com")), "nobody outside ever gets a mail");
+});
+
+test("by hand: added to a ticket, as a reply of who reported it or else as a note", async () => {
+  await w.mail();
+  await act(fixer, 1, "take");
+  const waiting = (reason: string) => (mail: Piled) => mail.reason === reason;
+  await w.mail({ headers: unsure, subject: "Nog iets", text: "Het is ook in studio 3." });
+  const add = async (reason: string, body: object) => ok(w.admin("POST", `/api/settings/mailbox/mails/${(await w.piles()).check.find(waiting(reason))!.id}/add`, body));
+  const { id } = (await w.piles()).check[0]!;
+  await refused(w.admin("POST", `/api/settings/mailbox/mails/${id}/add`, { ticketId: 99 }), 404, "ticket_unknown");
+  await add("unsure", { ticketId: 1 });
+  w.box.answer(mails()[0]!.raw, { from: "kees@example.com", name: "Kees", words: "Bij mij ook." }); // nobody knows kees yet
+  await w.look();
+  await add("notInReport", { ticketId: 1 });
+  // Typed between our lines: no new words were found, so an administrator sees all of it, and jan does not.
+  const quoted = received(mails()[0]!.raw).text.split("\r\n");
+  await w.mail({ answers: received(mails()[0]!.raw).messageId, subject: "RE: [#1] Geen geluid", text: [quoted[0], ...quoted.slice(1, 4), "Ja, die.", ...quoted.slice(4)].join("\r\n") });
+  assert.equal(w.became().at(-1), "waiting empty #1");
+  await add("empty", { ticketId: 1 });
+  const said = await w.said();
+  assert.deepEqual(said.slice(0, 2), [["reply", "jan", "Het is ook in studio 3."], ["note", "Kees", "Bij mij ook."]]);
+  assert.deepEqual([said[2]![0], /Ja, die\./.test(said[2]![2]!)], ["note", true]);
+  assert.deepEqual((await w.ticket()).messages.filter((m) => m.mail).map((m) => m.mail!.takenInBy?.name), ["alex", undefined, undefined]);
+});
+
+test("by hand: the mail was deleted, two administrators press at once, or nothing needs to happen", async () => {
+  const press = (id: number, action: string, body?: object) => w.admin("POST", `/api/settings/mailbox/mails/${id}/${action}`, body);
+  const gone = await w.mail({ headers: unsure, text: "Weg", files: [{ name: "a.pdf", bytes: Buffer.from("a") }] });
+  const never = await w.mail({ ...outsider });
+  w.box.remove(gone);
+  w.box.remove(never);
+  const { check, other } = await w.piles();
+  await refused(press(check[0]!.id, "again"), 404, "mail_gone");
+  await refused(press(other[0]!.id, "ticket", { personId: jan.id }), 404, "mail_gone");
+  await ok(press(check[0]!.id, "ticket"));
+  assert.deepEqual([(await w.ticket()).body, (await w.ticket()).files], ["Weg", []], "with the words that Rond has");
+
+  await w.mail({ headers: unsure, files: [{ name: "a.pdf", bytes: Buffer.from("a") }] });
+  const { id } = (await w.piles()).check[0]!;
+  const both = await Promise.all([press(id, "ticket"), press(id, "ticket"), press(id, "add", { ticketId: 1 })]);
+  assert.deepEqual(both.map((res) => res.status).sort(), [200, 409, 409]);
+  assert.deepEqual(both.filter((res) => res.status === 409).map((res) => res.body.error), ["mail_done", "mail_done"]);
+  assert.equal(w.count("tickets") + w.count("ticket_messages"), 2);
+  assert.deepEqual([files().length, w.count("attachments")], [1, 1]);
+  await refused(press(id, "again"), 409, "mail_done");
+  await refused(press(999, "ticket"), 404, "not_found");
+
+  await w.mail({ headers: unsure });
+  const [mine] = (await w.piles()).check;
+  assert.deepEqual(await ok(w.admin("POST", "/api/settings/mailbox/mails/done", { ids: [mine!.id, other[0]!.id, id, 999] })), { check: [], other: [] });
+  assert.deepEqual(w.became(), ["ticket #1", "quiet notNeeded", "ticket #2", "quiet notNeeded"]);
+  assert.equal(w.count("mail_in WHERE state = 'quiet' AND (sender IS NOT NULL OR subject IS NOT NULL OR text IS NOT NULL OR detail IS NOT NULL)"), 0);
+});
+
+test("Rond cannot fetch it: that is said, and it stays where it is", async () => {
+  await w.mail({ headers: unsure });
+  const { id } = (await w.piles()).check[0]!;
+  for (const how of ["ErrorInternalServerError", "line"] as const) {
+    w.box.play(/\/messages\/[^/]+\?/, how, 2);
+    await refused(w.admin("POST", `/api/settings/mailbox/mails/${id}/ticket`), 502, "mailbox_unreachable");
+    w.box.plays = [];
+  }
+  assert.deepEqual(w.became(), ["waiting unsure"]);
+});
+
+test("another address of the mailbox: what waited because it was not for us is looked at again", async () => {
+  await w.mail({ to: ["studio@example.com"], text: "Voor de studio" });
+  await w.mail({ to: ["kantine@example.com"], text: "Voor de kantine" });
+  assert.deepEqual(w.became(), ["waiting notForUs", "waiting notForUs"]);
+  const page = await ok<{ own: string[] }>(w.admin("PATCH", "/api/settings/mailbox", { own: ["Studio@example.com", BOX] }));
+  assert.deepEqual(page.own, ["studio@example.com"]);
+  await w.look();
+  assert.deepEqual(w.became(), ["ticket #1", "waiting notForUs"]);
+  assert.equal((await w.piles()).check[0]!.text, "Voor de kantine");
+});
+
+test("once more: after somebody changed the domains of the sign-in, a colleague of the other one gets in", async () => {
+  await w.mail({ from: "piet@example.org", headers: inside });
+  const { id } = (await w.piles()).other[0]!;
+  const again = () => ok(w.admin("POST", `/api/settings/mailbox/mails/${id}/again`));
+  await again();
+  assert.deepEqual(w.became(), ["quiet outside"]);
+  w.t.p.sso.saveConfig({ allowedDomains: ["example.com", "example.org"] });
+  await again();
+  assert.deepEqual(w.became(), ["ticket #1"]);
+});
+
+test("words of who knows who: plain text everywhere, never a name on the disk or a line of its own", async () => {
+  const nasty = `<img src=x onerror=alert(1)>\u202E\r\nBcc: all@example.com`;
+  await w.mail({ from: "new@example.com", name: nasty, subject: nasty, text: `${nasty}\u0000`, files: [{ name: "\u200B../../.htaccess", bytes: Buffer.from("a") }, { name: "../../x.png", contentType: "image/png", bytes: png() }] });
+  const { title, reporter, body, attachments } = await w.ticket();
+  assert.deepEqual([title, reporter!.name], ["<img src=x onerror=alert(1)> Bcc: all@example.com", "<img src=x onerror=alert(1)> Bcc: all@example.com"]);
+  assert.equal(body, "<img src=x onerror=alert(1)>\nBcc: all@example.com");
+  assert.equal(attachments[0]!.name, "x.png");
+  assert.ok(files().every((name) => /^[0-9a-f]{32}$/.test(name)));
+  for (const { raw } of w.graph.mails) assert.doesNotMatch(raw.split("\r\n\r\n")[0]!, /^Bcc:/m);
+  assert.match(lastTo(fixer).raw, /&#60;img src=3Dx/);
+});
+
+test("what 0.2.0 wrote in the database keeps working", async () => {
+  assert.ok(existsSync(join(w.t.root, "data")));
+  const id = await report(jan, { attachmentIds: [await upload(jan)] });
+  const ticket = await w.ticket(id);
+  assert.deepEqual([ticket.mail, ticket.files, ticket.attachments.length], [undefined, [], 1]);
+  assert.equal(MIGRATIONS.length, 3);
+});
