@@ -1,9 +1,9 @@
-import { Alert, Button, Mono, PageHeader, Pill, Ring, cx } from "@rond/ui";
-import { FileText, List, Search, X } from "lucide-react";
+import { Alert, Button, Field, Mono, PageHeader, Pill, Ring, Select, cx } from "@rond/ui";
+import { ChevronLeft, FileText, List, Search, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigationType, useSearchParams, type LinkProps } from "react-router-dom";
-import type { ArticleRow, Kind, Person } from "../../shared/handbook/contract";
+import type { ArticleRow, HandbookCategory, Kind, Person } from "../../shared/handbook/contract";
 import { marked } from "../../shared/handbook/search";
 import { shortNames } from "../tickets/names";
 import { useNameOf } from "../tickets/parts";
@@ -36,6 +36,34 @@ export function useFrom() {
 export function ArticleLink({ article, ...link }: Omit<LinkProps, "to" | "state"> & { article: number }) {
   const from = useFrom();
   return <Link {...link} to={`/handbook/${article}`} state={{ from }} />;
+}
+
+/** The way back, above an article and what belongs to it. */
+export const Back = ({ children, className, ...link }: LinkProps) => (
+  <Link {...link} className={cx("-ml-2 inline-flex min-h-11 items-center gap-1 rounded-md pr-2 pl-1 font-semibold text-link hover:bg-surface-2", className)}>
+    <ChevronLeft className="size-5 shrink-0" aria-hidden />
+    <span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>
+  </Link>
+);
+
+/** Where an article or a link belongs. */
+export function CategoryField({ categories = [], value, canBeNone, isMissing, disabled, onPick }: { categories?: readonly HandbookCategory[]; value: number | null; /** It has none yet. */ canBeNone: boolean; isMissing?: boolean; disabled?: boolean; onPick: (id: number | null) => void }) {
+  const { t } = useTranslation();
+  const nameOf = useNameOf();
+  return (
+    <Field label={t("handbook.write.category")} error={isMissing && t("handbook.write.needCategory")}>
+      {(f) => (
+        <Select {...f} disabled={disabled} value={value ?? ""} onChange={(e) => onPick(Number(e.target.value) || null)}>
+          {canBeNone && <option value="">{t("handbook.write.pickCategory")}</option>}
+          {categories.map((category) => (
+            <option key={category.id} value={category.id}>
+              {nameOf(category.name)}
+            </option>
+          ))}
+        </Select>
+      )}
+    </Field>
+  );
 }
 
 /** The words that somebody looked for stand out. */

@@ -428,8 +428,9 @@ Somebody writes in a draft on the server. Nobody else sees it until it is publis
 - A category or a version that is gone meanwhile counts as null in a draft. It is no reason to refuse what somebody typed. When the article itself is deleted, the draft becomes one for a new article.
 - `POST /api/handbook/to-write { title }` -> `{ id }`: 201, or 200 when there is an article or a title with this name already. Then it is the number of that one. An empty title: 400 `article_title_required`.
 - `PATCH /api/handbook/articles/:id { archived: boolean }` -> `Article`. Put aside is not gone: it can still be read and found, and changed.
-- `DELETE /api/handbook/articles/:id` -> `{ ok: true }` (admin). With all versions and answers. A title that is still to write: everybody of staff, but 409 `article_linked` when an article has a link to it.
-- A title that is still to write can be read, written and removed. Everything else of an article answers 404 for it.
+- `DELETE /api/handbook/articles/:id` -> `{ ok: true }` (admin). With all versions and answers.
+- `DELETE /api/handbook/to-write/:id` -> `{ ok: true }`: takes a title off the list. 409 `article_linked` when an article has a link to it. 404 when it is off the list already, also because a colleague wrote it. So nobody deletes an article by accident with a list from before.
+- A title that is still to write can be read and written with the number of its article. Everything else of an article answers 404 for it.
 
 ## Is it right?
 - `POST /api/handbook/articles/:id/checks { problem?: string }` -> `Article`. Without `problem`: "It worked" of a how-to, "Still right" of an explanation. With one (1 to 300 characters, one line): what goes wrong. It stands on top of the article for everybody. The same answer of the same person again within 10 minutes changes nothing.

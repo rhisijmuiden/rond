@@ -6,7 +6,7 @@ import { useNameOf } from "../tickets/parts";
 import { HANDBOOK } from "./actions";
 import { addressOf, isOurs } from "./links";
 import { groupsOf, inOrder } from "./list";
-import { SecretWarning } from "./parts";
+import { CategoryField, SecretWarning } from "./parts";
 
 export type LinkValues = Omit<Link, "id" | "changed">;
 const EMPTY: LinkValues = { categoryId: 0, name: "", url: "", purpose: "", alsoCalled: "", onlyHere: false, articleId: null };
@@ -90,18 +90,7 @@ export function LinkDialog({ link, categories, onClose, onSave, onDelete }: Prop
         <Field label={t("links.name")}>{(f) => <Input {...f} maxLength={80} autoComplete="off" value={now.name} onChange={(e) => put({ name: e.target.value })} />}</Field>
         <Field label={t("links.purpose")}>{(f) => <Input {...f} maxLength={200} autoComplete="off" placeholder={t("links.oneLine")} value={now.purpose} onChange={(e) => put({ purpose: e.target.value })} />}</Field>
         <SecretWarning text={`${now.name}\n${now.purpose}\n${now.url}`} />
-        <Field label={t("handbook.write.category")}>
-          {(f) => (
-            <Select {...f} value={now.categoryId || ""} onChange={(e) => put({ categoryId: Number(e.target.value) })}>
-              {!link && <option value="">{t("handbook.write.pickCategory")}</option>}
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {nameOf(c.name)}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
+        <CategoryField categories={categories} value={now.categoryId || null} canBeNone={!link} onPick={(id) => put({ categoryId: id ?? 0 })} />
         <Tick checked={now.onlyHere || ticked} onChange={(onlyHere) => put({ onlyHere })} label={t("links.onlyHere")} description={t(ticked ? "links.onlyHereAuto" : "links.onlyHereHint")} />
         <More title={t("links.more")}>
           <div className="space-y-4">

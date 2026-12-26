@@ -1,4 +1,4 @@
-import { Alert, Button, ConfirmDialog, IconButton, buttonClass, cx, del, hasRole, intoSight, patch, post, useErrorText, useSession } from "@rond/ui";
+import { Alert, Button, ConfirmDialog, IconButton, buttonClass, cx, del, hasRole, patch, post, useSession } from "@rond/ui";
 import { Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -7,7 +7,7 @@ import type { Article } from "../../shared/handbook/contract";
 import { HANDBOOK, articleUrl, showArticle } from "./actions";
 import { openWriting, startOf } from "./draft";
 import type { Sayings } from "./parts";
-import { useChange } from "./StillRight";
+import { Failed, useChange } from "./StillRight";
 
 /** What has to be known before somebody reads on, with what can be done about it. */
 const Box = ({ warns, children, actions }: { warns?: boolean; children: ReactNode; actions: ReactNode }) => (
@@ -16,16 +16,6 @@ const Box = ({ warns, children, actions }: { warns?: boolean; children: ReactNod
     <div className="flex flex-wrap gap-2.5">{actions}</div>
   </div>
 );
-export const Failed = ({ error }: { error: unknown }) => {
-  const errorText = useErrorText();
-  return (
-    !!error && (
-      <Alert ref={intoSight} tone="bad" className="mt-2.5 w-full">
-        {errorText(error)}
-      </Alert>
-    )
-  );
-};
 
 /** This person began to write, and did not publish it yet. */
 export function OwnDraft({ article }: { article: Article }) {

@@ -11,7 +11,7 @@ export type Inline = Text | { type: "hardBreak" };
 export type Paragraph = { type: "paragraph"; content?: Inline[] };
 export interface Item { type: "listItem"; content: Block[] }
 export interface Task { type: "taskItem"; content: Block[] }
-export interface Cell { type: "tableCell" | "tableHeader"; content: Block[] }
+interface Cell { type: "tableCell" | "tableHeader"; content: Block[] }
 export interface Row { type: "tableRow"; content: Cell[] }
 export type Block =
   | Paragraph
@@ -70,7 +70,7 @@ const whole = (min: number, max: number): Attr => (v) => (Number.isInteger(v) &&
 const line = (max: number): Attr => (v) => (typeof v === "string" && v.length <= max ? clean(v).replace(/\s+/g, " ").trim() : undefined);
 const pattern = (p: RegExp): Attr => (v) => (typeof v === "string" && p.test(v) ? v : undefined);
 
-export const ATTACHMENT_ID = /^[0-9a-f]{32}$/;
+const ATTACHMENT_ID = /^[0-9a-f]{32}$/;
 const INLINE = ["text", "hardBreak"];
 const PLAIN = ["paragraph", "bulletList", "orderedList", "taskList", "codeBlock", "image"];
 const BLOCKS = ["heading", "callout", "table", ...PLAIN];

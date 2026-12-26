@@ -1,12 +1,11 @@
-import { Alert, Button, Dialog, Field, Input, Select, cx } from "@rond/ui";
+import { Alert, Button, Dialog, Field, Input, cx } from "@rond/ui";
 import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import type { Handbook } from "../../shared/handbook/contract";
-import { useNameOf } from "../tickets/parts";
 import type { Text } from "./draft";
 import { isSameTitle } from "./list";
-import { ArticleLink, useFrom } from "./parts";
+import { ArticleLink, CategoryField, useFrom } from "./parts";
 import { template } from "./text/templates";
 
 /** What somebody can begin with, drawn as a small page. */
@@ -15,14 +14,13 @@ const BEGIN = { explanation: "M12 12h40M12 26h72M12 36h60M12 52h20M42 52h12M64 5
 /** Nothing is sent yet: that begins with the first change on the page to write. */
 export function NewArticle({ book, title: given = "", missing, onClose }: { book: Handbook; title?: string; /** The number of a title that is still to write. */ missing?: number; onClose: () => void }) {
   const { t } = useTranslation();
-  const nameOf = useNameOf();
   const navigate = useNavigate();
   const from = useFrom();
   const group = useId();
   const box = useRef<HTMLDivElement>(null);
   const [title, setTitle] = useState(given);
   const [which, setWhich] = useState<keyof typeof BEGIN>("explanation");
-  const [category, setCategory] = useState("");
+  const [category, setCategory] = useState<number | null>(null);
   const [asked, setAsked] = useState(false);
   const same = title.trim() && book.articles.find((article) => isSameTitle(article.title, title));
   const begin = () => {
@@ -31,7 +29,7 @@ export function NewArticle({ book, title: given = "", missing, onClose }: { book
       box.current!.querySelector("select")!.focus();
       return;
     }
-    const start: Text = { baseVersionId: null, categoryId: Number(category), kind: which === "howto" ? "howto" : "explanation", title: title.trim(), alsoCalled: "", doc: template(which, t) };
+    const start: Text = { baseVersionId: null, categoryId: category, kind: which === "howto" ? "howto" : "explanation", title: title.trim(), alsoCalled: "", doc: template(which, t) };
     navigate(missing === undefined ? "/handbook/new" : `/handbook/${missing}/edit`, { state: { from, start } });
   };
   return (
@@ -73,18 +71,7 @@ export function NewArticle({ book, title: given = "", missing, onClose }: { book
             </label>
           ))}
         </fieldset>
-        <Field label={t("handbook.write.category")} error={asked && !category && t("handbook.write.needCategory")}>
-          {(f) => (
-            <Select {...f} value={category} onChange={(e) => setCategory(e.target.value)}>
-              <option value="">{t("handbook.write.pickCategory")}</option>
-              {book.categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {nameOf(c.name)}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
+        <CategoryField categories={book.categories} value={category} canBeNone isMissing={asked && !category} onPick={setCategory} />
       </div>
     </Dialog>
   );

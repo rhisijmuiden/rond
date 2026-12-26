@@ -7,7 +7,7 @@ import { fold } from "../../shared/handbook/search.js";
 import { searchText, stepsOf } from "../../shared/handbook/text.js";
 import { rowId } from "../input.js";
 import { peopleById } from "../people.js";
-import { newestVersion, published, type VersionRow } from "./access.js";
+import { published, type VersionRow } from "./access.js";
 import { emptyLog, showArticle } from "./articles.js";
 import type { Pictures } from "./pictures.js";
 

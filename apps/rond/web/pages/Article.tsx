@@ -1,6 +1,6 @@
 import { ApiError, Avatar, Button, Card, ConfirmDialog, LoadFailed, Loading, PageHeader, Ring, buttonClass, cx, del, hasRole, patch, refreshLive, useLive, useSession } from "@rond/ui";
-import { ChevronLeft, List, Pencil } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { List, Pencil } from "lucide-react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate, useNavigationType, useParams } from "react-router-dom";
@@ -8,14 +8,14 @@ import type { Article, Handbook, Missing as Unwritten } from "../../shared/handb
 import { headingsOf, stepsOf } from "../../shared/handbook/text";
 import { HANDBOOK, articleUrl } from "../handbook/actions";
 import { OnThisPage, Tree } from "../handbook/Beside";
-import { dayOf, daysSince } from "../handbook/dates";
+import { daysSince } from "../handbook/dates";
 import { GoesWith } from "../handbook/GoesWith";
 import { NewArticle } from "../handbook/NewArticle";
-import { Failed, OwnDraft, Problem, Published, PutAside } from "../handbook/OnTop";
-import { CheckRing, useSayings, type Sayings } from "../handbook/parts";
+import { OwnDraft, Problem, Published, PutAside } from "../handbook/OnTop";
+import { Back, CheckRing, useSayings, type Sayings } from "../handbook/parts";
 import { Progress } from "../handbook/Progress";
 import { useSteps } from "../handbook/steps";
-import { StillRight, useAnswer, useChange } from "../handbook/StillRight";
+import { Failed, StillRight, useAnswer, useChange } from "../handbook/StillRight";
 import { ArticleText } from "../handbook/text/ArticleText";
 import { useNameOf } from "../tickets/parts";
 
@@ -27,17 +27,17 @@ interface Coming {
   published?: { before: number | null };
 }
 
-/** Back to where somebody was searching. */
-function Back() {
+/** To where somebody was searching. */
+function ToHandbook() {
   const { t } = useTranslation();
-  const from = (useLocation().state as Coming | null)?.from;
-  return (
-    <Link to={from ?? "/handbook"} className="-ml-2 inline-flex min-h-11 items-center gap-1 rounded-md pr-2 pl-1 font-semibold text-link hover:bg-surface-2">
-      <ChevronLeft className="size-5" aria-hidden />
-      {t("handbook.title")}
-    </Link>
-  );
+  return <Back to={(useLocation().state as Coming | null)?.from ?? "/handbook"}>{t("handbook.title")}</Back>;
 }
+
+const wide = matchMedia("(min-width: 48rem)");
+const watchWidth = (tell: () => void) => {
+  wide.addEventListener("change", tell);
+  return () => wide.removeEventListener("change", tell);
+};
 
 /** How far somebody can trust it: who changed it last, and who said last that it is right. */
 function Trust({ article, said }: { article: Article; said: Sayings }) {
@@ -132,7 +132,8 @@ function Reading({ article }: { article: Article }) {
   const navigate = useNavigate();
   const { state, hash, key, pathname } = useLocation();
   const isBack = useNavigationType() === "POP" && key !== "default";
-  const { data: book } = useLive<Handbook>(HANDBOOK);
+  // On a phone there is no room for what else is in the handbook, so it does not get it either.
+  const { data: book } = useLive<Handbook>(useSyncExternalStore(watchWidth, () => wide.matches) ? HANDBOOK : null);
   const category = book?.categories.find(({ id }) => id === article.categoryId);
   const { published: just, ...along } = (state as Coming | null) ?? {};
   const [published, setPublished] = useState(just);
@@ -167,11 +168,11 @@ function Reading({ article }: { article: Article }) {
 
   return (
     <div className={cx("grid min-w-0 items-start gap-7 max-[75rem]:flex max-[75rem]:flex-col max-[75rem]:items-stretch print:block", hasSteps ? "grid-cols-[minmax(0,1fr)_172px]" : "grid-cols-[212px_minmax(0,1fr)]", "min-[88.5rem]:grid-cols-[212px_minmax(0,1fr)_172px]")}>
-      <Tree article={article} className={hasSteps ? "max-[88.5rem]:hidden" : "max-[75rem]:hidden"} />
+      <Tree book={book} article={article} className={hasSteps ? "max-[88.5rem]:hidden" : "max-[75rem]:hidden"} />
       <Card className="min-w-0 px-12 pt-3.5 pb-9 max-[75rem]:px-8 max-[75rem]:pb-8 max-md:-mx-4 max-md:-mt-[22px] max-md:rounded-none max-md:border-0 max-md:px-4 max-md:pt-1.5 max-md:shadow-none print:m-0 print:border-0 print:p-0 print:shadow-none">
         <article>
           <div className="mb-3 flex min-h-11 items-center gap-2.5 max-md:mb-2 print:hidden">
-            <Back />
+            <ToHandbook />
             {category && <span className="min-w-0 truncate text-small text-muted max-md:hidden">{nameOf(category.name)}</span>}
             <Link to={`/handbook/${article.id}/edit`} state={along} className={cx(buttonClass("secondary"), "ml-auto px-4!")}>
               <Pencil className="size-4" aria-hidden />
@@ -208,7 +209,7 @@ function ToWrite({ missing }: { missing: Unwritten }) {
   const [begins, setBegins] = useState(false);
   return (
     <>
-      <Back />
+      <ToHandbook />
       <div className="flex flex-col items-center py-14 text-center">
         <Ring value={0.06} size={64} className="mb-5" />
         <PageHeader title={missing.title} description={t(missing.by ? "handbook.unwritten.by" : "handbook.unwritten.bySomebody", { name: missing.by && said.nameOf(missing.by), ago: said.ago(missing.at) })} />

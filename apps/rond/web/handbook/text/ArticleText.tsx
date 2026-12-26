@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router-dom";
 import { safeHref, type Block, type Doc, type Inline, type Item, type Task } from "../../../shared/handbook/format";
 import { inlineText, nameOf } from "../../../shared/handbook/text";
+import { shortUrl } from "../links";
 
 type Picture = Extract<Block, { type: "image" }>["attrs"];
 /** What happens when somebody clicks on a picture. */
@@ -14,7 +15,7 @@ const hrefOf = (piece: Inline | undefined) => (piece?.type === "text" ? piece.ma
 
 /** What paper shows behind a link. Nothing when the words are the address already. */
 function addressOf(href: string, words: string) {
-  const address = href.startsWith("/") ? location.host + href : href.replace(/^(?:https?:\/\/|mailto:|tel:)/, "").replace(/\/$/, "");
+  const address = href.startsWith("/") ? location.host + href : shortUrl(href);
   return words.includes(address) ? undefined : address;
 }
 

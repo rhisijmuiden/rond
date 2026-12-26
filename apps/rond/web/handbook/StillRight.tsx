@@ -20,6 +20,17 @@ export function useChange(article: Article) {
   return { busy, error, change };
 }
 
+export const Failed = ({ error }: { error: unknown }) => {
+  const errorText = useErrorText();
+  return (
+    !!error && (
+      <Alert ref={intoSight} tone="bad" className="mt-2.5 w-full">
+        {errorText(error)}
+      </Alert>
+    )
+  );
+};
+
 export type Answer = ReturnType<typeof useAnswer>;
 /** What somebody says about an article: that it worked, or what went wrong. The same at the end of it and next to the steps. */
 export function useAnswer(article: Article, { onYes, onUndo, onProblem }: { onYes: () => void; onUndo: () => void; onProblem: () => void }) {
@@ -75,7 +86,6 @@ const focus = (field: HTMLElement | null) => field?.focus();
 /** At the end of an article, for who just did what it says. */
 export function StillRight({ article, answer, said }: { article: Article; answer: Answer; said: Sayings }) {
   const { t } = useTranslation();
-  const errorText = useErrorText();
   const { kind, checked, version } = article;
   const howto = kind === "howto";
   const isYes = answer.yes !== null;
@@ -114,11 +124,7 @@ export function StillRight({ article, answer, said }: { article: Article; answer
           </Button>
         </div>
       )}
-      {!!answer.error && (
-        <Alert ref={intoSight} tone="bad" className="w-full">
-          {errorText(answer.error)}
-        </Alert>
-      )}
+      <Failed error={answer.error} />
     </section>
   );
 }

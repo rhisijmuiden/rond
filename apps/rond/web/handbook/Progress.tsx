@@ -8,7 +8,7 @@ const room = takesRoom("--save-bar", 12);
 const TWICE = 400;
 
 /** Where somebody goes on: the first step that is not done, and after the last one what comes below it. */
-export const goTo = (step: number, total: number) => {
+const goTo = (step: number, total: number) => {
   const place = document.getElementById(`step-${step || total}`)!;
   (step ? place : (place.parentElement!.nextElementSibling ?? place)).scrollIntoView({ behavior: "smooth" });
 };

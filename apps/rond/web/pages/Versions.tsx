@@ -1,11 +1,11 @@
 import { Alert, ApiError, At, Avatar, Button, Card, Chip, ConfirmDialog, LoadFailed, Loading, PageHeader, cx, del, hasRole, post, refreshLive, useErrorText, useLive, useSession } from "@rond/ui";
-import { ChevronDown, ChevronLeft } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import type { Article, Version, Written } from "../../shared/handbook/contract";
 import { HANDBOOK, articleUrl, showArticle } from "../handbook/actions";
-import { useSayings } from "../handbook/parts";
+import { Back, useSayings } from "../handbook/parts";
 import { ArticleText } from "../handbook/text/ArticleText";
 import { Changes } from "../handbook/text/Changes";
 import { NoArticle } from "./Article";
@@ -101,10 +101,9 @@ function History({ id }: { id: string }) {
   };
   return (
     <div className="max-w-[52rem]">
-      <Link to={`/handbook/${id}`} state={state} className="mb-2 -ml-2 inline-flex min-h-11 items-center gap-1 rounded-md pr-2 pl-1 font-semibold text-link hover:bg-surface-2">
-        <ChevronLeft className="size-5 shrink-0" aria-hidden />
-        <span className="min-w-0 [overflow-wrap:anywhere]">{article?.title ?? t("handbook.title")}</span>
-      </Link>
+      <Back to={`/handbook/${id}`} state={state} className="mb-2">
+        {article?.title ?? t("handbook.title")}
+      </Back>
       <PageHeader title={t("handbook.versions.title")} description={t("handbook.versions.intro")} />
       <Card className="overflow-hidden max-md:-mx-4 max-md:rounded-none max-md:border-x-0">
         <ul>

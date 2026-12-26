@@ -8,7 +8,7 @@ const MADE = [
   /\bgh[pousr]_\w{20,80}/, /\bAKIA[0-9A-Z]{16}\b/, /\bxox[abprs]-[\w-]{10,80}/, /\beyJ[\w-]{10,200}\.[\w-]{10,400}\.[\w-]{10,200}/, /-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----/,
   /:\/\/[^\s/:@]{1,80}:[^\s/@]{1,80}@/, /\s--?(?:password|passwd|pass)[ =]\S{4,80}/,
   // Made to give a password to somebody: it opens for everybody who has the link.
-  /\bhttps:\/\/share\.1password\.(?:com|eu|ca)\/s\S{1,300}/i, /\bhttps?:\/\/[^\s/]{1,200}\/#\/send\/\S{1,300}/i,
+  /\bhttps:\/\/share\.[^\s/]{1,100}\/s#\S{1,300}/i, /\bhttps?:\/\/[^\s/]{1,200}\/#\/send\/\S{1,300}/i,
 ];
 /** "wachtwoord: staat in de kluis" is no password, "wachtwoord: Zomer2026!" is, and so is one word with nothing behind it. */
 const NO_PASSWORD = /^(?:kluis|onbekend|vergeten|geen|leeg|none|unknown|zelfde|same|verplicht|required)\W*$/i;

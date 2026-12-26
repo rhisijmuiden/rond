@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import * as z from "zod";
 import type { Article, ArticleRow, Found, Handbook, Link, Missing, ToWrite } from "../../shared/handbook/contract.js";
 import type { Doc } from "../../shared/handbook/format.js";
-import { find, fold, lineWith, type Folded } from "../../shared/handbook/search.js";
+import { find, fold, foldLink, lineWith, type Folded } from "../../shared/handbook/search.js";
 import { searchText } from "../../shared/handbook/text.js";
 import { peopleById } from "../people.js";
 import { mayReadArticle, newestVersion, published, type Reader } from "./access.js";
@@ -95,15 +95,16 @@ export function showArticle(db: Db, me: SessionUser, id: number): Article {
 }
 
 function search(db: Db, user: Reader, q: string): Found {
-  const words = db.prepare("SELECT id, also_called AS alsoCalled, search FROM articles WHERE id = ?");
+  const rows = db.prepare("SELECT id, also_called AS alsoCalled, search FROM articles").all() as { id: number; alsoCalled: string; search: string }[];
+  const words = new Map(rows.map((row) => [row.id, row]));
   // Articles and links in one list, or the links would come with "Did you mean" while there is an article that has the word.
   type Item = { article?: ArticleRow; link?: Link; folded: Folded; last?: boolean };
   const items = [
     ...articleRows(db, user).map((article): Item => {
-      const { alsoCalled, search } = words.get(article.id) as { alsoCalled: string; search: string };
+      const { alsoCalled, search } = words.get(article.id)!;
       return { article, folded: [fold(article.title), fold(alsoCalled), search], last: article.archived };
     }),
-    ...allLinks(db).map((link): Item => ({ link, folded: [fold(link.name), fold(link.alsoCalled), fold(`${link.purpose}\n${link.url}`)] })),
+    ...allLinks(db).map((link): Item => ({ link, folded: foldLink(link) })),
   ];
   const { found, loose } = find(items, q);
   /** Where the word stands when it is not in the title. */
@@ -146,11 +147,9 @@ export function registerArticles(server: FastifyInstance, { ctx: { db } }: Platf
   });
 
   server.delete<IdParam>("/api/handbook/articles/:id", async (req) => {
-    const id = Number(req.params.id);
-    const isWritten = !!newestVersion(db, req.user, id);
+    const { article_id: id } = published(db, req.user, Number(req.params.id));
     req.about = { article: id };
-    if (isWritten) requireRole(req, "admin");
-    else if (linkedFrom(db, id).length) throw new HttpError(409, "article_linked");
+    requireRole(req, "admin");
     const had = pictures.held("version_id IN (SELECT id FROM article_versions WHERE article_id = ?)", id);
     db.prepare("DELETE FROM articles WHERE id = ?").run(id);
     pictures.release(had);
@@ -167,6 +166,17 @@ export function registerArticles(server: FastifyInstance, { ctx: { db } }: Platf
     req.about = { article: id };
     reply.status(201);
     return { id };
+  });
+
+  /** Not a part of deleting an article: on an old list a title can stand that a colleague wrote meanwhile. */
+  server.delete<IdParam>("/api/handbook/to-write/:id", async (req) => {
+    const id = Number(req.params.id);
+    if (newestVersion(db, req.user, id)) throw new HttpError(404, "not_found");
+    req.about = { article: id };
+    if (linkedFrom(db, id).length) throw new HttpError(409, "article_linked");
+    db.prepare("DELETE FROM articles WHERE id = ?").run(id);
+    emptyLog(db);
+    return { ok: true };
   });
 
   server.post<IdParam>("/api/handbook/articles/:id/checks", async (req) => {

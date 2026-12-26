@@ -2,7 +2,6 @@ import { Alert, ApiError, Button, Card, buttonClass, hasRole, post, refreshLive,
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router-dom";
-import { HANDBOOK } from "./actions";
 
 const SUGGESTED = ["broadcast", "studio", "network", "website", "accounts", "building"] as const;
 export const CATEGORIES = "/api/settings/handbook/categories";

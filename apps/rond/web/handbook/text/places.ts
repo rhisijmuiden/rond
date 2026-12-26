@@ -50,7 +50,7 @@ export function selectionAt(doc: Node, path: readonly (string | number)[]): Sele
  * Puts something below the block with the cursor, and gives its place. A picture stays in its step; a table goes below that
  * step, and the steps go on after it. An empty line, step or box makes way for it. It never splits a sentence.
  */
-export function putBelow(tr: Transaction, node: Node): number {
+function putBelow(tr: Transaction, node: Node): number {
   const { $to } = tr.selection;
   const only = Fragment.from(node);
   const put = (from: number, to = from) => {

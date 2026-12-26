@@ -1,5 +1,5 @@
 import type { Link } from "../../shared/handbook/contract";
-import { find, fold } from "../../shared/handbook/search";
+import { find, foldLink } from "../../shared/handbook/search";
 
 /** On the network of the studio, by the looks of it: such an address does not work at home. */
 export function isOurs(address: string) {
@@ -14,12 +14,12 @@ export function addressOf(typed: string) {
 }
 
 /** An address as people know it: "stream.example.com". */
-export const shortUrl = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
+export const shortUrl = (url: string) => url.replace(/^(?:https?:\/\/|mailto:|tel:)/, "").replace(/\/$/, "");
 
 /** The same links as the server finds. Without something to look for all of them, by name. */
 export function findLinks(links: readonly Link[], q: string): { found: Link[]; loose: boolean } {
   const byName = [...links].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   if (!q) return { found: byName, loose: false };
-  const { found, loose } = find(byName.map((link) => ({ link, folded: [fold(link.name), fold(link.alsoCalled), fold(`${link.purpose}\n${link.url}`)] as const })), q, Infinity);
+  const { found, loose } = find(byName.map((link) => ({ link, folded: foldLink(link) })), q, Infinity);
   return { found: found.map(({ link }) => link), loose };
 }

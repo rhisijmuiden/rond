@@ -11,8 +11,6 @@ export function addressIn(words: string): string | null {
   if (/^(?:\d{1,3}\.){3}\d{1,3}(?:[:/]|$)|^[\w-]+:\d+(?:\/|$)|^[\w.-]+\.(?:local|lan)(?:[:/]|$)/i.test(words)) return safeHref(`http://${words}`);
   return /^[\w-]+(?:\.[\w-]+)*\.\p{L}{2,}(?:[:/?#]|$)/u.test(words) ? safeHref(`https://${words}`) : null;
 }
-/** An address as people read it. */
-export const short = (href: string) => href.replace(/^(?:https?:\/\/|mailto:|tel:)/, "").replace(/\/$/, "");
 
 /**
  * The address that somebody pastes over words that are selected: those become a link to it. An address that is selected makes

@@ -229,10 +229,12 @@ test("a missed title can be removed by everybody, but not when an article has a 
   const [id, longer] = [await missed(kim, "Mixer"), 10];
   t.p.ctx.db.prepare("INSERT INTO articles (id, title, created_at) VALUES (?, 'Lamp', '')").run(longer);
   const article = await written(kim, { title: "Other", doc: doc(p("See the lamp", `/handbook/${longer}#part-1`)) });
-  await refused(sam("DELETE", `/api/handbook/articles/${longer}`), 409, "article_linked");
-  assert.deepEqual(await ok(sam("DELETE", `/api/handbook/articles/${id}`)), { ok: true }, "10 begins with a 1 as well");
+  await refused(sam("DELETE", `/api/handbook/to-write/${longer}`), 409, "article_linked");
+  assert.deepEqual(await ok(sam("DELETE", `/api/handbook/to-write/${id}`)), { ok: true }, "10 begins with a 1 as well");
   await changed(kim, article, { doc: doc(p("Without a link")) });
-  await ok(sam("DELETE", `/api/handbook/articles/${longer}`));
+  await ok(sam("DELETE", `/api/handbook/to-write/${longer}`));
+  for (const who of [sam, admin]) await refused(who("DELETE", `/api/handbook/to-write/${article.id}`), 404, "not_found"); // on an old list it can still be a title
+  await refused(admin("DELETE", `/api/handbook/articles/${await missed(kim, "Nothing yet")}`), 404, "not_found");
   for (const what of ["checks", "versions"]) await refused(kim(what === "checks" ? "POST" : "GET", `/api/handbook/articles/${await missed(kim, what)}/${what}`), 404, "not_found");
   await refused(kim("PATCH", `/api/handbook/articles/${await missed(kim, "Still nothing")}`, { archived: true }), 404, "not_found");
 });

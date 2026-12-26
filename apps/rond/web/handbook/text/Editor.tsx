@@ -1,4 +1,4 @@
-import { Alert, Button, isImage, tell, useKeepPlace } from "@rond/ui";
+import { Alert, isImage, tell, useKeepPlace } from "@rond/ui";
 import { Editor as Tiptap, getSchema } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
 import { Selection, type EditorState } from "@tiptap/pm/state";

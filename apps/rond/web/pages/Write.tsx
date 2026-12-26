@@ -1,4 +1,4 @@
-import { Alert, ApiError, At, Button, Card, ConfirmDialog, Dialog, Field, Input, LoadFailed, Loading, PageHeader, Pill, Select, cx, get, post, refreshLive, unsaved, useErrorText, useKeepPlace, useLive, useSession } from "@rond/ui";
+import { Alert, ApiError, At, Button, Card, ConfirmDialog, Dialog, Field, Input, LoadFailed, Loading, PageHeader, Pill, cx, get, post, refreshLive, unsaved, useErrorText, useKeepPlace, useLive, useSession } from "@rond/ui";
 import { Check, CloudOff, Loader2 } from "lucide-react";
 import { Suspense, lazy, useEffect, useRef, useState, useSyncExternalStore, type ComponentRef } from "react";
 import { useTranslation } from "react-i18next";
@@ -8,10 +8,9 @@ import { HANDBOOK, articleUrl } from "../handbook/actions";
 import { Difference } from "../handbook/Difference";
 import { openWriting, startOf, type Text, type Writing } from "../handbook/draft";
 import { KINDS } from "../handbook/list";
-import { useSayings } from "../handbook/parts";
+import { CategoryField, useSayings } from "../handbook/parts";
 import { template } from "../handbook/text/templates";
 import { sendPicture } from "../screenshots/sendPicture";
-import { useNameOf } from "../tickets/parts";
 import { NoArticle } from "./Article";
 
 const Editor = lazy(() => import("../handbook/text/Editor"));
@@ -60,7 +59,6 @@ function Title({ value, locked, error, field, onChange, onEnter }: { value: stri
 function Desk({ writing, article }: { writing: Writing; /** null: it is not there yet. undefined: it is gone. */ article: Article | Missing | null | undefined }) {
   const { t } = useTranslation();
   const errorText = useErrorText();
-  const nameOf = useNameOf();
   const navigate = useNavigate();
   const location = useLocation();
   const { from } = (location.state as Coming | null) ?? {};
@@ -121,7 +119,6 @@ function Desk({ writing, article }: { writing: Writing; /** null: it is not ther
   }, [error]);
 
   const needsCategory = copy.articleId === null || !newest;
-  const own = newest?.categoryId ?? null;
   const locked = publishing;
   const discard = (
     <button type="button" onClick={() => (writing.isUntouched() && copy.id === null ? leave() : setAsks(true))} disabled={locked} className={LINK}>
@@ -139,18 +136,7 @@ function Desk({ writing, article }: { writing: Writing; /** null: it is not ther
       </div>
       <div className="flex flex-col gap-7 md:max-[75rem]:gap-5 min-[75rem]:grid min-[75rem]:grid-cols-[212px_minmax(0,1fr)] min-[75rem]:items-start min-[88.5rem]:grid-cols-[212px_minmax(0,1fr)_172px]">
         <div ref={category} className="flex flex-col gap-3.5 max-md:order-last md:max-[75rem]:grid md:max-[75rem]:grid-cols-3 min-[75rem]:sticky min-[75rem]:top-[calc(var(--standstill,0px)+1.5rem)] min-[75rem]:pt-3">
-          <Field label={t("handbook.write.category")} error={code === "category_unknown" && t("handbook.write.needCategory")}>
-            {(f) => (
-              <Select {...f} disabled={locked} value={text.categoryId ?? own ?? ""} onChange={(e) => writing.change({ categoryId: Number(e.target.value) || null })}>
-                {needsCategory && <option value="">{t("handbook.write.pickCategory")}</option>}
-                {book?.categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {nameOf(c.name)}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
+          <CategoryField categories={book?.categories} value={text.categoryId ?? newest?.categoryId ?? null} canBeNone={needsCategory} isMissing={code === "category_unknown"} disabled={locked} onPick={(categoryId) => writing.change({ categoryId })} />
           <fieldset disabled={locked}>
             <legend className="mb-1.5 font-semibold">{t("handbook.kind")}</legend>
             <div className="flex flex-wrap gap-2">

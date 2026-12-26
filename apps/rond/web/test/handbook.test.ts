@@ -20,11 +20,12 @@ registerHooks({
   resolve: (specifier, context, next) => (specifier.startsWith("@brand/") ? { url: "data:text/javascript,export default {}", shortCircuit: true } : next(specifier, context)),
 });
 mock.timers.enable({ apis: ["setInterval", "Date"], now: new Date(2026, 4, 12, 15) }); // no midnight halfway a test
+let isWide = true;
 Object.assign(globalThis, {
   window: Object.assign(globalThis, { addEventListener() {} }),
   document: { documentElement: { dataset: {} }, addEventListener() {} },
   location: { host: "rond.example.com" },
-  matchMedia: () => ({ addEventListener() {} }),
+  matchMedia: (query: string) => ({ addEventListener() {}, get matches() { return isWide && query.includes("width"); } }),
   BroadcastChannel: class extends EventTarget {},
 });
 // Outside a browser React wants something else in the place of what is live. Here it gets the same.
@@ -150,7 +151,7 @@ test("an address of the studio itself is known, and an address without https:// 
   const others = ["www.example.com", "https://example.com/10.0.0.1", "172.15.0.1", "172.32.0.1", "11.0.0.1", "10.example.com", "local.example.com", "mixer.lan.example.com", "https://lan.example.com?x=a.lan", ""];
   assert.deepEqual([...ours, ...others].filter(isOurs), ours);
   assert.deepEqual([" www.example.com/x ", "HTTP://example.com", "https:/example.com", "10.0.0.60", "nas:5000", "mixer.example.com:8080"].map(addressOf), ["https://www.example.com/x", "HTTP://example.com", "https:/example.com", "http://10.0.0.60", "http://nas:5000", "https://mixer.example.com:8080"]);
-  assert.deepEqual(["https://www.example.com/", "http://10.0.0.1/a/"].map(shortUrl), ["www.example.com", "10.0.0.1/a"]);
+  assert.deepEqual(["https://www.example.com/", "http://10.0.0.1/a/", "mailto:help@example.com"].map(shortUrl), ["www.example.com", "10.0.0.1/a", "help@example.com"]);
 });
 
 test("the page with links finds them by everything that the server looks at", () => {
@@ -236,6 +237,17 @@ test("an article says what is wrong before it says anything else, and who said l
   assert.doesNotMatch(explanation.html, /aria-pressed|On this page/);
 });
 
+test("next to an article stands the rest of the handbook, but a phone has no room for it and does not get it", () => {
+  signIn("fixer");
+  setLive("/api/handbook", BOOK);
+  setLive("/api/handbook/articles/2", ARTICLE);
+  const show = () => wordsOn(ArticlePage, "/handbook/2", "/handbook/:id").words;
+  inThisOrder(show(), "Studio", "Network", "The router", "Handbook Network", "Edit", "2 steps");
+  isWide = false;
+  assert.doesNotMatch(show(), /Network|The router/);
+  isWide = true;
+});
+
 test("who said when that an article is right, and whether that still counts", () => {
   signIn("fixer");
   const show = (days: number, article: Partial<Article> = {}) => (setLive("/api/handbook/articles/2", { ...ARTICLE, lookedAt: daysAgo(days), checked: { id: 1, by: noor, at: daysAgo(days) }, ...article }), wordsOn(ArticlePage, "/handbook/2", "/handbook/:id"));
@@ -267,17 +279,13 @@ test("a title that is still to write says who missed it, and a number that is no
   for (const id of ["x", "1e3", "-1"]) assert.match(wordsOn(ArticlePage, `/handbook/${id}`, "/handbook/:id").words, /This article does not exist/);
 });
 
-test("a title that goes off the list does not take along what a colleague wrote meanwhile", async () => {
-  const there: Record<string, unknown> = { "/api/handbook/articles/5": BOOK.toWrite[0], "/api/handbook/articles/2": ARTICLE };
+test("a title that is off the list already is no problem for who takes it off", async () => {
   const calls: string[] = [];
   let status = 200;
-  Object.assign(globalThis, {
-    fetch: async (path: string, { method }: { method: string }) => (calls.push(`${method} ${path}`), new Response(JSON.stringify(there[path] ?? { error: "not_found" }), { status: there[path] ? status : 404 })),
-  });
-  for (const id of [5, 2, 99]) await dropTitle(id);
-  assert.deepEqual(calls.filter((call) => !call.startsWith("GET")), ["DELETE /api/handbook/articles/5"]);
-  status = 500;
-  await assert.rejects(dropTitle(5));
+  Object.assign(globalThis, { fetch: async (path: string, { method }: { method: string }) => (calls.push(`${method} ${path}`), new Response("{}", { status })) });
+  for (status of [200, 404]) await dropTitle(5);
+  assert.deepEqual(calls, Array(2).fill("DELETE /api/handbook/to-write/5"));
+  for (status of [409, 500]) await assert.rejects(dropTitle(5));
 });
 
 test("earlier versions: who and when, with the newest on top", () => {

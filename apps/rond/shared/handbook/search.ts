@@ -1,3 +1,5 @@
+import type { Link } from "./contract.ts";
+
 /** Looking something up, on the server (articles and links) and on the page with links. No index: every article is read. */
 const LETTER = /[\p{L}\p{N}]/u;
 
@@ -17,9 +19,10 @@ function place(text: string, word: string) {
 /** Title before other names before text, and a whole word before a part of one. */
 const POINTS = [[0, 70, 100], [0, 50, 90], [0, 10, 20]];
 export type Folded = readonly [title: string, alsoCalled: string, text: string];
+export const foldLink = ({ name, alsoCalled, purpose, url }: Link): Folded => [fold(name), fold(alsoCalled), fold(`${purpose}\n${url}`)];
 
 /** 0 when one of the words is nowhere. */
-export function score(item: Folded, words: readonly string[]) {
+function score(item: Folded, words: readonly string[]) {
   let sum = 0;
   for (const word of words) {
     const best = Math.max(...item.map((text, i) => POINTS[i]![place(text, word)]!));
@@ -32,7 +35,7 @@ export function score(item: Folded, words: readonly string[]) {
 const pieces = (word: string) => Array.from({ length: word.length - 2 }, (_, i) => word.slice(i, i + 3));
 const letters = (word: string) => [...word].sort().join("");
 /** For who made a typing error: how much of each word is in one word of the title or the other names. From a half on it counts. The same letters in another order ("wfii") count in full. */
-export function resembles([title, alsoCalled]: Folded, words: readonly string[]) {
+function resembles([title, alsoCalled]: Folded, words: readonly string[]) {
   const long = words.filter((word) => word.length >= 4);
   if (!long.length) return 0;
   const there = `${title} ${alsoCalled}`.split(/[^\p{L}\p{N}]+/u);

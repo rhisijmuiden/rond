@@ -1,4 +1,4 @@
-import { cx, useLive } from "@rond/ui";
+import { cx } from "@rond/ui";
 import { ChevronRight } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -6,7 +6,6 @@ import { Link, useLocation } from "react-router-dom";
 import type { Article, Handbook } from "../../shared/handbook/contract";
 import { headingsOf } from "../../shared/handbook/text";
 import { useNameOf } from "../tickets/parts";
-import { HANDBOOK } from "./actions";
 import { groupsOf, inOrder } from "./list";
 import { ArticleLink, KindIcon } from "./parts";
 
@@ -15,10 +14,9 @@ const ROW = "flex w-full items-center gap-2 rounded-md p-2 text-left leading-[1.
 const rowOf = (on: boolean) => cx(ROW, on ? "bg-surface-2 font-semibold" : "text-muted hover:text-fg");
 
 /** The contents of the handbook, next to an article. Only its own category is open. */
-export function Tree({ article, className }: { article: Article; className: string }) {
+export function Tree({ book, article, className }: { book: Handbook | undefined; article: Article; className: string }) {
   const { t } = useTranslation();
   const nameOf = useNameOf();
-  const { data: book } = useLive<Handbook>(HANDBOOK);
   const [open, setOpen] = useState<ReadonlySet<number>>(new Set([article.categoryId]));
   const nav = useRef<HTMLElement>(null);
   const isThere = !!book;

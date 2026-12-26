@@ -3,7 +3,8 @@ import type { ChainedCommands, Editor } from "@tiptap/core";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { addressIn, short, WITH_SCHEME } from "./addresses";
+import { shortUrl } from "../links";
+import { addressIn, WITH_SCHEME } from "./addresses";
 import { looksSecret } from "./secret";
 import { Strip } from "./Toolbar";
 
@@ -54,7 +55,7 @@ export function LinkTo({ editor, onFind, onMissing, onClose }: { editor: Editor;
     }
   };
   const choices = [
-    ...(address ? [{ key: "address", name: t("articleText.linkTo.address", { address: short(address) }), act: () => link(address, short(address)) }] : []),
+    ...(address ? [{ key: "address", name: t("articleText.linkTo.address", { address: shortUrl(address) }), act: () => link(address, shortUrl(address)) }] : []),
     ...found.map(({ id, title }) => ({ key: String(id), name: title, act: () => link(`/handbook/${id}`, title) })),
     // The last one, whatever was found: an article with nearly the same title is another article.
     ...(words.length > 1 && !address && !WITH_SCHEME.test(words) ? [{ key: "missing", name: t("articleText.linkTo.missing", { title: words }), act: () => void missing() }] : []),
