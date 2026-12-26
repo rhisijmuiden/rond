@@ -279,10 +279,10 @@ export const losesSomething = () => unsaved.size > 0 || [...forms.values()].some
 /** Whether somebody misses something when the page loads itself again: also a picture that did not arrive, and a line that says how something ended. */
 export const holdsSomething = () => losesSomething() || isChanging() || outcomes.get().length > 0 || [...forms.values()].some((form) => form.get().uploads.length > 0);
 
-/** Whether a message is on its way, here or in another tab. Without https there are no locks, and only this one counts. */
+/** Whether a message is on its way, here or in another tab, or what somebody writes in the handbook. Without https there are no locks, and only this one counts. */
 export async function isMessageOut() {
   const { held } = (await navigator.locks?.query().catch(() => undefined)) ?? {};
-  return [...forms.values()].some((form) => form.get().phase) || !!held?.some(({ name }) => name === LOCK);
+  return [...forms.values()].some((form) => form.get().phase) || !!held?.some(({ name }) => name === LOCK) || [...unsaved.keys()].some((key) => key.startsWith("handbook."));
 }
 
 /** For somebody who is back: their session ended while they were sending, or a phone threw the page away. */

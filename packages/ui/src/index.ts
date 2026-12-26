@@ -17,7 +17,9 @@ export { ApiError, formatBytes, get, post, put, patch, del, upload } from "./api
 export { askedAt, lastUsed, refreshLive, setLive, stateOf, useLive } from "./live";
 export { useInOrder } from "./inOrder";
 export { useKeepPlace } from "./keepPlace";
-export { MAX_PICTURES, dismiss, isImage, tell, type Pictures } from "./sending";
+export { MAX_PICTURES, dismiss, isImage, tell, unsaved, type Pictures } from "./sending";
+export { readDraft, writeDraft } from "./drafts";
+export { watched } from "./watched";
 export { useSaving } from "./useSaving";
 export { takesRoom } from "./takesRoom";
 export { useSending, type Sending } from "./useSending";
