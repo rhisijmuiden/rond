@@ -31,7 +31,7 @@ function decorations({ doc, selection }: EditorState, { kind, t, parts, secret, 
     const label = t(`articleText.${block.attrs.kind}`);
     all.push(Decoration.node(at, at + block.nodeSize, { "data-label": label, "aria-label": label }));
   });
-  for (const { from, last, to, space } of namesIn(doc)) all.push(Decoration.inline(from, to, { class: "name" }), Decoration.inline(last, to, { class: "alone" }), Decoration.inline(to, to + space, { class: "blank" }));
+  for (const { from, to } of namesIn(doc)) all.push(Decoration.inline(from, to, { class: "name" }));
   const word = secret && placeOf(doc, secret);
   if (word) all.push(Decoration.inline(word.from, word.to, { class: "secret" }));
   if (isLinking) all.push(Decoration.inline(selection.from, selection.to, { class: "linking" }));

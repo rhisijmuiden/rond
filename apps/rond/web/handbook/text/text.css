@@ -39,9 +39,9 @@
   .article [data-callout] li + li { margin-top: 0.25rem; }
 
   .article ul[data-type="taskList"] { padding-left: 0; list-style: none; }
-  .article label { display: flex; align-items: flex-start; gap: 0.75rem; cursor: pointer; }
-  .article label ~ * { margin-left: 34px; }
-  .article input { flex: none; width: 22px; height: 22px; margin-top: 0.2rem; accent-color: var(--brand-primary); cursor: pointer; }
+  .article li > label { display: flex; align-items: flex-start; gap: 0.75rem; cursor: pointer; }
+  .article li > label ~ * { margin-left: 34px; }
+  .article li > label > input { flex: none; width: 22px; height: 22px; margin-top: 0.2rem; accent-color: var(--brand-primary); cursor: pointer; }
 
   .article pre { display: flex; align-items: flex-start; gap: 1rem; padding: 0.25rem 1rem; border-radius: 10px; background: var(--brand-surface-2); }
   .article pre code { flex: 1; min-width: 0; padding: 0.625rem 0; font-size: 0.9375rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -89,9 +89,9 @@
   .article > ol > li:has(> button.name:hover)::before { border-color: var(--brand-primary-light); }
 
   /* The difference between two versions. */
-  .changes > p:first-child { --line: 1.7; font-size: inherit; }
+  .article.changes > p:first-child { --line: 1.7; font-size: inherit; }
   .changes ol { padding-left: 1.75rem; }
-  .changes a[data-address]::after { content: " (" attr(data-address) ")"; }
+  .changes del a[data-address]::after, .changes ins a[data-address]::after { content: " (" attr(data-address) ")"; }
   .changes .far { font-size: 0.875rem; color: var(--brand-text-muted); }
   .changes del { background: var(--ui-bad-soft); text-decoration: line-through; }
   .changes ins { background: var(--ui-ok-soft); text-decoration: underline 1px; text-underline-offset: 3px; }
@@ -111,7 +111,7 @@
 
 @media (pointer: coarse) {
   @layer components {
-    .article label { min-height: 44px; padding: 9px 0; }
+    .article:not(.changes) li > label { min-height: 44px; padding: 9px 0; }
     .article li:has(> label) + li { margin-top: 0; }
   }
 }
@@ -159,8 +159,6 @@
   .ProseMirror [data-callout][data-label]::before { content: attr(data-label); display: block; }
   .ProseMirror li[data-type="taskItem"] { position: relative; padding-left: 34px; }
   .ProseMirror li[data-type="taskItem"]::before { content: ""; position: absolute; top: 0.3rem; left: 2px; width: 20px; height: 20px; border: 2px solid var(--brand-primary-light); border-radius: 5px; }
-  .ProseMirror .alone { display: block; }
-  .ProseMirror .blank { margin-left: -0.28em; }
   .ProseMirror .secret { border-radius: 3px; background: var(--brand-warning); color: var(--brand-ink); }
 
   /* A hint in an empty place is there twice: the one that somebody sees leaves the cursor its place, the other one makes room for it. */
@@ -183,6 +181,6 @@
     /* A printer leaves out the colour behind a box. */
     .article pre, .article [data-callout] { border: 1px solid var(--brand-border); }
     .article .picture { max-width: calc(12cm * var(--ratio)); }
-    .article input { appearance: none; border: 2px solid var(--brand-text-muted); border-radius: 5px; }
+    .article li > label > input { appearance: none; border: 2px solid var(--brand-text-muted); border-radius: 5px; }
   }
 }

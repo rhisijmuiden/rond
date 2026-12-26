@@ -57,14 +57,21 @@ export const blocks = [
   Code.extend({ excludes: "", inclusive: false }),
   HardBreak,
   CodeBlock.extend({ ...plain, addAttributes: () => ({}), renderHTML: () => ["pre", ["code", { spellcheck: "false" }, 0]] }),
-  BulletList.extend(list),
+  // Not "+ ": that is how a telephone number can begin.
+  BulletList.extend({
+    ...list,
+    addInputRules() {
+      return [wrappingInputRule({ find: /^[-*]\s$/, type: this.type })];
+    },
+  }),
+  // Only "1. " begins a list, and only when somebody types it. By itself "3. " does too, and that would become number 1.
   OrderedList.extend({
     ...list,
     addAttributes: () => ({}),
-    // Only "1. " begins a list. By itself "3. " does too, and that would become number 1.
     addInputRules() {
       return [wrappingInputRule({ find: /^1\.\s$/, type: this.type, joinPredicate: () => false })];
     },
+    addProseMirrorPlugins: () => [],
   }),
   ListItem.extend({ content: "paragraph plain*" }),
   ListKeymap,

@@ -1,6 +1,6 @@
-import { Button, Field, IconButton, Input, UnreadableImage, useErrorText } from "@rond/ui";
+import { Button, Field, Input, UnreadableImage, useErrorText } from "@rond/ui";
 import type { Editor } from "@tiptap/core";
-import { Loader2, X } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { LIMITS } from "../../../shared/handbook/format";
 import type { Upload } from "./pictures";
@@ -25,15 +25,18 @@ export function PictureTools({ editor, shown: { dom, at, alt, selected }, locked
     if (!matchMedia("(pointer: coarse)").matches) view.focus();
   };
   if (upload) {
+    const isUnreadable = upload.error instanceof UnreadableImage;
     return (
       <div data-tools role={upload.error ? "alert" : "status"} className="flex min-h-32 flex-col items-center justify-center gap-3 rounded-md border border-line p-4 text-center text-sm">
         {upload.error ? (
           <>
-            <p>{upload.error instanceof UnreadableImage ? t("screenshots.unreadable") : errorText(upload.error)}</p>
+            <p>{isUnreadable ? t("screenshots.unreadable") : errorText(upload.error)}</p>
             <div className="flex flex-wrap justify-center gap-2">
-              <Button size="sm" onClick={onRetry}>
-                {t("common.retry")}
-              </Button>
+              {!isUnreadable && (
+                <Button size="sm" onClick={onRetry}>
+                  {t("common.retry")}
+                </Button>
+              )}
               <Button variant="secondary" size="sm" onClick={leaveOut}>
                 {t("articleText.leaveOut")}
               </Button>
@@ -51,8 +54,8 @@ export function PictureTools({ editor, shown: { dom, at, alt, selected }, locked
   if (!selected || locked) return null;
   return (
     // Over the text below it, so nothing moves. While the field has the focus, the picture itself cannot be dragged: Firefox selects no words in it otherwise.
-    <div data-tools onFocus={() => (dom.draggable = false)} onBlur={() => (dom.draggable = true)} className="absolute inset-x-0 top-full z-1 mt-2 flex items-start gap-1 rounded-md border border-line bg-surface p-3 pr-1 text-sm shadow-float">
-      <Field label={t("articleText.description")} hint={t("articleText.descriptionHint")} className="flex-1">
+    <div data-tools onFocus={() => (dom.draggable = false)} onBlur={() => (dom.draggable = true)} className="absolute inset-x-0 top-full z-1 mt-2 flex flex-wrap items-end gap-2 rounded-md border border-line bg-surface p-3 text-sm shadow-float">
+      <Field label={t("articleText.description")} className="min-w-0 flex-[1_1_14rem]">
         {(control) => (
           <Input
             {...control}
@@ -68,9 +71,9 @@ export function PictureTools({ editor, shown: { dom, at, alt, selected }, locked
           />
         )}
       </Field>
-      <IconButton label={t("articleText.leaveOut")} onClick={leaveOut}>
-        <X className="size-5" aria-hidden />
-      </IconButton>
+      <Button variant="secondary" onClick={leaveOut}>
+        {t("articleText.leaveOut")}
+      </Button>
     </div>
   );
 }
