@@ -1,8 +1,8 @@
-import { Alert, Mono, PageHeader, Pill, cx } from "@rond/ui";
+import { Alert, Button, Mono, PageHeader, Pill, Ring, cx } from "@rond/ui";
 import { FileText, List, Search, X } from "lucide-react";
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useLocation, type LinkProps } from "react-router-dom";
+import { Link, useLocation, useNavigationType, useSearchParams, type LinkProps } from "react-router-dom";
 import type { ArticleRow, Kind, Person } from "../../shared/handbook/contract";
 import { marked } from "../../shared/handbook/search";
 import { shortNames } from "../tickets/names";
@@ -119,6 +119,40 @@ export function ArticleRows({ articles, nameOf, q = "" }: { articles: (ArticleRo
     </ul>
   );
 }
+
+/** What somebody looks for is in the address, so a link and the button Back work: ?q=intercom&kind=howto. */
+export function useAsked() {
+  const { key, search } = useLocation();
+  const back = useNavigationType() === "POP";
+  const [params, setParams] = useSearchParams();
+  const show = useCallback(
+    (values: Record<string, string | null>) =>
+      setParams(
+        (now) => {
+          const next = new URLSearchParams(now);
+          for (const [name, value] of Object.entries(values)) if (value) next.set(name, value);
+            else next.delete(name);
+          return next;
+        },
+        { replace: true },
+      ),
+    [setParams],
+  );
+  // This page in the menu, pressed on the page itself: everything again, from the top.
+  useEffect(() => {
+    if (!search && !back) window.scrollTo(0, 0);
+  }, [key]);
+  return { q: (params.get("q") ?? "").trim(), params, show };
+}
+
+/** There are categories, but nothing is in them yet. */
+export const Empty = ({ text, action, onClick }: { text: string; action: string; onClick: () => void }) => (
+  <div className="flex flex-col items-center gap-4 pt-10 pb-6 text-center">
+    <Ring value={0.06} size={64} />
+    <p className="max-w-prose font-semibold">{text}</p>
+    <Button onClick={onClick}>{action}</Button>
+  </div>
+);
 
 interface SearchProps {
   label: string;

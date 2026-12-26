@@ -1,15 +1,15 @@
-import { Button, Card, LoadFailed, Loading, More, Ring, buttonClass, post, refreshLive, useErrorText, useLive } from "@rond/ui";
+import { Button, Card, LoadFailed, Loading, More, buttonClass, post, refreshLive, useErrorText, useLive } from "@rond/ui";
 import { ExternalLink, Pencil } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useLocation, useNavigate, useNavigationType, useSearchParams } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import type { ArticleRow, Found, Handbook, HandbookCategory, Kind, Link as WebLink, Person } from "../../shared/handbook/contract";
 import { HANDBOOK } from "../handbook/actions";
 import { Completeness } from "../handbook/Completeness";
 import { FirstCategories } from "../handbook/FirstCategories";
 import { KINDS, byBest, groupsOf, inOrder } from "../handbook/list";
 import { NewArticle } from "../handbook/NewArticle";
-import { ArticleRows, Filter, Filters, Head, KindIcon, Marked, ROW, SearchField, useSayings } from "../handbook/parts";
+import { ArticleRows, Empty, Filter, Filters, Head, KindIcon, Marked, ROW, SearchField, useAsked, useFrom, useSayings } from "../handbook/parts";
 import { useNameOf } from "../tickets/parts";
 
 /** Your own drafts, to go on with. */
@@ -154,15 +154,13 @@ const Contents = ({ book, articles, nameOf }: { book: Handbook; articles: Articl
   );
 };
 
-/** What the team knows. What somebody looks for is in the address, so a link and the button Back work: ?q=intercom&kind=howto. */
+/** What the team knows. */
 export function HandbookPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { key, search } = useLocation();
-  const back = useNavigationType() === "POP";
-  const [params, setParams] = useSearchParams();
+  const from = useFrom();
+  const { q, params, show } = useAsked();
   const { data: book, error, refresh } = useLive<Handbook>(HANDBOOK);
-  const q = (params.get("q") ?? "").trim();
   const kind = KINDS.find((k) => k === params.get("kind")) ?? null;
   const asks = q.length > 1;
   const answer = useLive<Found>(asks ? `${HANDBOOK}/search?q=${encodeURIComponent(q)}` : null);
@@ -175,25 +173,7 @@ export function HandbookPage() {
   const [begins, setBegins] = useState<{ title?: string; id?: number } | null>(null);
   const said = useSayings([...(book?.articles ?? []), ...(last?.found.articles ?? [])].map((article) => article.problem?.by).concat((book?.toWrite ?? []).map((title) => title.by)));
 
-  const put = useCallback(
-    (values: { q?: string; kind?: Kind | null }) =>
-      setParams(
-        (now) => {
-          const next = new URLSearchParams(now);
-          for (const [name, value] of Object.entries(values)) if (value) next.set(name, value);
-            else next.delete(name);
-          return next;
-        },
-        { replace: true },
-      ),
-    [setParams],
-  );
-  const find = useCallback((words: string) => put({ q: words }), [put]);
-  // "Handbook" in the menu, pressed on this page: everything again, from the top.
-  useEffect(() => {
-    if (!search && !back) window.scrollTo(0, 0);
-  }, [key]);
-
+  const find = useCallback((words: string) => show({ q: words }), [show]);
   const found = asks ? (last?.found ?? null) : null;
   const ofKind = <T extends { kind: Kind }>(articles: T[], k: Kind | null) => (k ? articles.filter((article) => article.kind === k) : articles);
   const everything = inOrder(book?.articles ?? []);
@@ -205,7 +185,7 @@ export function HandbookPage() {
     setOpens(null);
     // The first one in the list, and that is the best one.
     const [first] = ofKind(answer.data.articles, kind);
-    if (first) navigate(`/handbook/${first.id}`, { state: { from: `/handbook${search}` } });
+    if (first) navigate(`/handbook/${first.id}`, { state: { from } });
     else if (!kind && answer.data.links[0]) window.open(answer.data.links[0].url, "_blank", "noopener");
   }, [opens, q, answer.data]);
 
@@ -229,7 +209,7 @@ export function HandbookPage() {
               <SearchField label={t("handbook.search")} query={q} onQuery={find} onEnter={(words) => setOpens(words.length > 1 ? words : null)} />
               <Filters label={t("handbook.kind")}>
                 {[null, ...KINDS].map((k) => (
-                  <Filter key={k} on={kind === k} icon={k && <KindIcon kind={k} />} count={ofKind(found?.articles ?? articles, k).length} onClick={() => put({ kind: k })}>
+                  <Filter key={k} on={kind === k} icon={k && <KindIcon kind={k} />} count={ofKind(found?.articles ?? articles, k).length} onClick={() => show({ kind: k })}>
                     {t(`handbook.filters.${k ?? "all"}`)}
                   </Filter>
                 ))}
@@ -239,15 +219,11 @@ export function HandbookPage() {
           <Drafts drafts={book.drafts} />
           <Card className="px-8 pt-2.5 pb-6.5 max-md:-mx-4 max-md:rounded-none max-md:border-x-0 max-md:px-4 max-md:pt-1 max-md:pb-6">
             {isEmpty ? (
-              <div className="flex flex-col items-center gap-4 pt-10 pb-6 text-center">
-                <Ring value={0.06} size={64} />
-                <p className="max-w-prose font-semibold">{t("handbook.empty")}</p>
-                <Button onClick={() => setBegins({})}>{t("handbook.new")}</Button>
-              </div>
+              <Empty text={t("handbook.empty")} action={t("handbook.new")} onClick={() => setBegins({})} />
             ) : !asks ? (
               <Contents book={book} articles={ofKind(articles, kind)} nameOf={said.nameOf} />
             ) : found ? (
-              <Results q={last!.q} found={found} articles={shown} kind={kind} categories={book.categories} nameOf={said.nameOf} onEverything={() => put({ kind: null })} onWrite={() => setBegins({ title: q[0]!.toUpperCase() + q.slice(1, 120) })} />
+              <Results q={last!.q} found={found} articles={shown} kind={kind} categories={book.categories} nameOf={said.nameOf} onEverything={() => show({ kind: null })} onWrite={() => setBegins({ title: q[0]!.toUpperCase() + q.slice(1, 120) })} />
             ) : answer.error ? (
               <LoadFailed onRetry={answer.refresh} />
             ) : (
