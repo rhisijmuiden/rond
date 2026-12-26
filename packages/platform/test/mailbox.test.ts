@@ -38,7 +38,8 @@ test("the five questions", async ({ mock }) => {
   const asked = mock.method(globalThis, "fetch").mock;
   const { graph: rond } = t.p.mail;
   const { id } = graph.mailbox.deliver({ at: NOON, answers: "<1a2b@example.com>", files: [{ name: "a.png", contentType: "image/png", bytes: Buffer.from("a picture"), isInline: true }, { type: "item" }] });
-  assert.deepEqual(await rond.inbox(BOX), { total: 1 });
+  graph.mailbox.now = () => NOON;
+  assert.deepEqual(await rond.inbox(BOX), { total: 1, now: new Date(NOON).toISOString() }, "by the clock of Microsoft");
 
   const who = { emailAddress: { name: "Jan Jansen", address: "jan@example.com" } };
   const short = { id, internetMessageId: "<AM0PR00MB1@AM0PR00MB0001.EURPRD00.PROD.OUTLOOK.COM>", receivedDateTime: "2026-12-26T12:00:00Z", sentDateTime: "2026-12-26T12:00:00Z", subject: "Geen geluid", from: who };
@@ -183,7 +184,7 @@ test("sending and reading have one token; after a 401 there is a new one and one
   await mail.inbox(BOX);
   assert.equal(graph.signIns.length, 1);
   graph.validAccess.clear();
-  assert.deepEqual(await mail.inbox(BOX), { total: 0 });
+  assert.equal((await mail.inbox(BOX)).total, 0);
   assert.equal(graph.signIns.length, 2);
   graph.mailbox.play(/./, [401], 2);
   assert.deepEqual([await outcome(mail.inbox(BOX)), graph.signIns.length], [["mailbox_denied", false], 3]);
@@ -309,7 +310,29 @@ test("can the app open other mailboxes too?", async () => {
   assert.deepEqual(await outcome(mail.opens("jan@example.com")), ["mailbox_denied", false], "that does not say that the other one is closed");
 });
 
+test("a list of files without an end: Rond stops, before its memory is full", async () => {
+  const { id } = graph.mailbox.deliver();
+  const url = `${graph.base}/graph/v1.0/users/${BOX}/messages/${id}/attachments?$select=id`;
+  graph.mailbox.play(/attachments/, [200, { value: Array.from({ length: 100 }, (_, n) => ({ id: String(n) })), "@odata.nextLink": url }], 999);
+  assert.equal((await t.p.mail.graph.files(BOX, id)).length, 400);
+});
+
 test("not to another place, whatever the answer says", async ({ mock }) => {
+  // The secret of the app and the mails that go out do not go along with a redirect either.
+  const elsewhere = createServer((req, res) => void (req.resume(), res.writeHead(200).end("{}"))).listen(0, "127.0.0.1");
+  await new Promise((resolve) => elsewhere.once("listening", resolve));
+  let came = 0;
+  elsewhere.on("request", () => came++);
+  const away: [number, string, Record<string, string>] = [307, "", { location: `http://127.0.0.1:${(elsewhere.address() as AddressInfo).port}/` }];
+  graph.loginSays = away;
+  await outcome(t.p.mail.graph.inbox(BOX));
+  graph.loginSays = null;
+  graph.mailSays = away;
+  await t.p.mail.send({ to: "jan@example.com", subject: "x", text: "x" }).catch(() => null);
+  graph.mailSays = null;
+  elsewhere.close();
+  assert.equal(came, 0);
+
   const { graph: mail } = t.p.mail;
   const { id } = graph.mailbox.deliver();
   graph.mailbox.play(/./, [302, "", { location: `${graph.base}/graph/v1.0/users/${BOX}/messages/${id}?$select=id` }]);

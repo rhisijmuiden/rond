@@ -19,6 +19,7 @@ export { useInOrder } from "./inOrder";
 export { useKeepPlace } from "./keepPlace";
 export { MAX_PICTURES, dismiss, isImage, tell, type Pictures } from "./sending";
 export { useSaving } from "./useSaving";
+export { takesRoom } from "./takesRoom";
 export { useSending, type Sending } from "./useSending";
 export { UnreadableImage, redraw } from "./images";
 export { currentLanguage, formatDateTime, formatMoment } from "./i18n";

@@ -52,7 +52,8 @@ test("pictures and the files of the list come along, the rest is named", async (
     ["Offerte.pdf", "file", 0, 0, false],
     ["logo.png", "image/png", 120, 40, true],
   ]);
-  assert.deepEqual(along.left, ["plan.xlsm", "x.html", "geen.png", "half.jpg", "poster.png", "map.pdf", "mail", "film.gif"].map((name) => ({ name, why: "kind" })));
+  const why: Record<string, string> = { "poster.png": "size", "map.pdf": "link" };
+  assert.deepEqual(along.left, ["plan.xlsm", "x.html", "geen.png", "half.jpg", "poster.png", "map.pdf", "mail", "film.gif"].map((name) => ({ name, why: why[name] ?? "kind" })));
   assert.deepEqual(asked.map((one) => one.id), ["0", "1", "2", "5", "6", "7", "12", "13", "14"], "what stays out is not fetched");
   assert.equal(howMany(along), 11);
 });
@@ -101,7 +102,7 @@ test("a file that does not come is tried again, and named the last time", async 
 test("an encrypted mail is locked, one that is only signed is not", async () => {
   for (const name of ["message.rpmsg", "message_v2.rpmsg", "smime.p7m"]) assert.equal((await mailWith({ name }).bring()).locked, true, name);
   const signed = await mailWith({ name: "smime.p7m", type: "multipart/signed" }).bring();
-  assert.deepEqual([signed.locked, signed.left], [false, [{ name: "smime.p7m", why: "kind" }]]);
+  assert.deepEqual([signed.locked, signed.left], [false, []], "nobody misses the signature");
 });
 
 test("the name of a file is only words", () => {
@@ -141,6 +142,7 @@ test("a photo loses its location and keeps the way that it is turned", () => {
   assert.equal(cleanPhoto(Buffer.from("ffd8ffe1", "hex")), null);
   assert.equal(cleanPhoto(png()), null);
   assert.equal(cleanPhoto(Buffer.concat([Buffer.from("ff"), jpeg().subarray(2)])), null);
+  assert.equal(cleanPhoto(Buffer.concat([Buffer.from("ffd8", "hex"), Buffer.from("ffda0002".repeat(6000), "hex")])), null, "parts without an end, that fill the memory");
 });
 
 test("a photo that lies on its side has the size that people see", async () => {

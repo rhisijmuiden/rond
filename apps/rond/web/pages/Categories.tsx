@@ -190,7 +190,7 @@ export function CategoriesPage() {
       ) : (
         <>
           {problem && (
-            <Alert tone="bad" className="mb-4">
+            <Alert ref={intoSight} tone="bad" className="mb-4">
               {problem}
             </Alert>
           )}

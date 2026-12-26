@@ -133,8 +133,8 @@ export function AddDialog({ mail, mailbox, url, onClose, onPlaced }: Props) {
   const done = useLive<TicketList>(asked ? `/api/tickets/done?q=${encodeURIComponent(asked)}` : null).data?.tickets;
   const tickets = searched({ query, suggested: mail.ticket, open: open ?? [], done: done ?? [], sender: mail.sender.person?.id ?? null, chosen: ticketId });
   const save = async () => {
-    await post(`${url}/add`, { ticketId, personId });
-    void onPlaced(ticketId!, "mailbox.added");
+    const { note } = await post<{ note: boolean }>(`${url}/add`, { ticketId, personId });
+    void onPlaced(ticketId!, note ? "mailbox.addedNote" : "mailbox.added");
   };
   return (
     <PlaceDialog title={t("mailbox.addTitle")} action={t("mailbox.add")} mail={mail} ready={ticketId !== null && personId !== null} save={save} onClose={onClose}>
@@ -153,7 +153,7 @@ export function AddDialog({ mail, mailbox, url, onClose, onPlaced }: Props) {
           </p>
         )}
       </fieldset>
-      <WhoField label={t("mailbox.whoSays")} hint={t("mailbox.addHint")} {...field} />
+      <WhoField label={t("mailbox.whoSays")} hint={t(mail.reason === "empty" ? "mailbox.addEmpty" : "mailbox.addHint")} {...field} />
     </PlaceDialog>
   );
 }

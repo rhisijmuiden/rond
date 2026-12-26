@@ -248,14 +248,16 @@ export class MailService {
     }
   }
 
-  /** Sends to the configured alert recipients; never throws (alerts must not break callers). */
+  /** Sends to the configured alert recipients; never throws (alerts must not break callers). Gives whether it went. */
   async alert(subject: string, text: string) {
     try {
       const cfg = this.getConfig();
-      if (!cfg.enabled || cfg.alertRecipients.length === 0) return;
+      if (!cfg.enabled || cfg.alertRecipients.length === 0) return false;
       await this.send({ to: cfg.alertRecipients, subject: `[${this.ctx.config.app.name}] ${subject}`, text: `${text}\n\nHost: ${this.ctx.config.hostname}` }, cfg);
+      return true;
     } catch (err) {
       this.ctx.log.warn({ err }, "failed to send alert mail");
+      return false;
     }
   }
 

@@ -29,10 +29,10 @@ export interface ByMail {
   /** When it came in, by the clock of Microsoft. */
   at: string;
   /** Files that did not come along. An empty name: Rond could not find out which files there were. */
-  leftOut?: { name: string; why: "kind" | "size" | "count" | "failed" }[];
+  leftOut?: { name: string; why: "kind" | "size" | "count" | "link" | "failed" }[];
   /** How many small pictures stayed out, such as the logo of a signature. */
   small?: number;
-  /** The text was too long. */
+  /** Not all of the text is here: it was too long, or a mail of somebody else stood in it. */
   cut?: true;
   /** For staff only. An administrator took it in by hand, so Rond did not check who sent it. null: that account was deleted. */
   takenInBy?: Person | null;
@@ -140,8 +140,8 @@ export interface Mailbox {
   address: string | null;
   /** waiting: Microsoft has not let Rond in since it was turned on. */
   state: "off" | "waiting" | "ok" | "failing";
-  /** Why it is off. */
-  off: "never" | "byHand" | "restored" | "moved" | "tooWide" | null;
+  /** Why it is off. `movedAway`: Rond no longer sends through Microsoft. `movedBack`: it did something else in between. */
+  off: "never" | "byHand" | "restored" | "moved" | "movedAway" | "movedBack" | "tooWide" | null;
   /** A code of `errors`. With "ok" as well: the last time went wrong, but not for long yet. */
   error: string | null;
   /** When Rond looks again. */

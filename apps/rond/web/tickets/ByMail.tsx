@@ -43,7 +43,7 @@ export function MailNotes({ mail: { leftOut = [], small, cut, takenInBy } }: { m
   const listOf = (names: string[]) => new Intl.ListFormat(i18n.language, { type: "conjunction" }).format(names);
   const notes = [
     takenInBy !== undefined && t("ticket.takenInBy", { name: takenInBy?.name ?? t("who.somebody") }),
-    ...(["kind", "size", "count", "failed"] as const).map((why) => {
+    ...(["kind", "size", "count", "link", "failed"] as const).map((why) => {
       const names = leftOut.filter((file) => file.why === why && file.name).map((file) => file.name);
       return names.length > 0 && t(`ticket.leftOut.${why}`, { names: listOf(names) });
     }),

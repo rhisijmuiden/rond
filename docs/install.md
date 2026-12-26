@@ -132,7 +132,8 @@ Good to know before you begin:
 ```powershell
 Connect-ExchangeOnline
 $box = "support@example.com"
-Get-Mailbox $box | Format-List EmailAddresses, ForwardingAddress, ForwardingSmtpAddress
+(Get-Mailbox $box).EmailAddresses
+Get-Mailbox $box | Format-List ForwardingAddress, ForwardingSmtpAddress
 Get-MailboxAutoReplyConfiguration $box | Format-List AutoReplyState
 Get-InboxRule -Mailbox $box | Format-List Name, Description
 Get-InboundConnector | Format-List Name, TreatMessagesAsInternal
@@ -140,7 +141,7 @@ Get-InboundConnector | Format-List Name, TreatMessagesAsInternal
 
 | What it shows | What is right |
 |---|---|
-| `EmailAddresses` | Do people mail to another address in this list? Fill that in on the page **Mailbox**, or mail to it waits for an administrator |
+| The addresses, each with `smtp:` in front | Do people mail to another address in this list? Fill that in on the page **Mailbox**, or mail to it waits for an administrator |
 | `ForwardingAddress`, `ForwardingSmtpAddress` | Empty. Otherwise mail can go somewhere else without ever getting into the Inbox |
 | `AutoReplyState` | `Disabled`. Rond already tells people that their report is in |
 | Rules | None. Rond does not find a mail that a rule moves or deletes |

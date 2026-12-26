@@ -30,7 +30,11 @@ interface Taken {
   /** Null: the ticket says it already. */
   subject: string | null;
   text: string;
+  /** Another mail stood in it, and that stayed out. */
+  cut?: boolean;
   along: Along;
+  /** The reporter got this mail himself. */
+  hasIt?: boolean;
   /** The administrator who did it. */
   byHand?: { id: number; unchecked: boolean };
 }
@@ -147,7 +151,9 @@ export class Reader {
     const personId = outcome.from.id ?? this.platform.sso.addPerson(outcome.from.address, row.sender_name);
     const ticketId = outcome.to === "ticket" ? outcome.ticketId : null;
     try {
-      await this.become(row, { personId, ticketId, note: outcome.to === "ticket" && outcome.as === "note", subject: ticketId === null ? (mail.subject ?? "") : null, text: outcome.text, along });
+      const { text, cut } = outcome;
+      const answer = outcome.to === "ticket" ? outcome : null;
+      await this.become(row, { personId, ticketId, note: answer?.as === "note", hasIt: answer?.hasIt, subject: answer ? null : (mail.subject ?? ""), text, cut, along });
     } catch (err) {
       if ((err as HttpError).statusCode !== 429) throw err;
       this.wait(row, { reason: "tooMany", ticketId: ticketId ?? undefined, text: outcome.whole });
@@ -167,7 +173,7 @@ export class Reader {
   }
 
   /** Makes a ticket of a mail, or a message in one. All of it or nothing, and exactly once. */
-  private async become(row: MailRow, { personId, ticketId, note, subject, text, along, byHand }: Taken) {
+  private async become(row: MailRow, { personId, ticketId, note, hasIt, subject, text, cut, along, byHand }: Taken) {
     const person = this.db.prepare("SELECT language, COALESCE(NULLIF(TRIM(display_name), ''), username) AS name FROM users WHERE id = ?").get(personId) as { language: "en" | "nl"; name: string };
     const { taken, left, small } = chosen(along, text);
     const leftOut = [...left];
@@ -179,17 +185,17 @@ export class Reader {
         else leftOut.push({ name: file.name, why: "failed" });
       }
       const sent = [...taken.map((file) => ({ picture: file.type !== "file" })), ...left.filter((file) => file.name).map(() => ({ picture: false }))];
-      const { title, body, cut } = words({ opens: ticketId === null, subject, text, name: person.name, files: sent }, person.language);
+      const { title, body, cut: tooLong } = words({ opens: ticketId === null, subject, text, name: person.name, files: sent }, person.language);
       const mail: StoredMail = {
         at: row.received_at,
         ...(leftOut.length > 0 && { leftOut }),
         ...(small > 0 && { small }),
-        ...(cut && { cut }),
+        ...((cut || tooLong) && { cut: true as const }),
         ...(byHand?.unchecked && { takenInBy: byHand.id }),
       };
       return this.db.transaction(() => {
         const id = ticketId ?? this.work.create(personId, { categoryId: this.mailbox.choice.categoryId!, title, body, attachmentIds, mail }, !byHand);
-        if (ticketId !== null) this.work.write(findTicket(this.db, ticketId)!, personId, { body, note, waiting: false, attachmentIds, mail }, !byHand);
+        if (ticketId !== null) this.work.write(findTicket(this.db, ticketId)!, personId, { body, note, waiting: false, attachmentIds, mail, hasIt }, !byHand);
         this.mails.end(row, { state: ticketId === null ? "ticket" : "answer", ticketId: id });
         this.mails.endCopies(row, id);
         if (!byHand?.unchecked) this.db.prepare("UPDATE users SET mail_bounced = NULL WHERE id = ?").run(personId); // this address works
@@ -213,7 +219,7 @@ export class Reader {
     });
   }
 
-  /** Makes a ticket of a mail that waits, or adds it to one, for this person or else for the sender. */
+  /** Makes a ticket of a mail that waits, or adds it to one, for this person or else for the sender. Gives where it is now, and whether only staff can read it. */
   async takeIn(id: number, adminId: number, { personId, ticketId = null }: { personId?: number; ticketId?: number | null }) {
     const row = this.mails.onPage(id);
     const exists = (table: "tickets" | "users", rowId: number) => !!this.db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(rowId);
@@ -230,22 +236,25 @@ export class Reader {
     mustBeThere();
     const whole = mail && !along.locked ? (textOf(mail) ?? "") : (row.text ?? "");
     const subject = mail?.subject ?? row.subject ?? "";
-    const found = wordsOf(whole, subject, this.mails.world(row), true).text;
+    const { text: found, cut } = wordsOf(mail, whole, subject, this.mails.world(row), howMany(along), true);
     // Nothing new in it, and nothing else either: then all of it.
     const text = found || (howMany(along) > 0 ? "" : whole);
     const ticket = ticketId === null ? undefined : findTicket(this.db, ticketId)!;
     const senderId = this.mails.whoHas(row.sender)?.id ?? null;
     const reporterId = personId ?? senderId ?? this.platform.sso.addPerson(row.sender!, row.sender_name);
-    return this.become(row, {
+    // All of it can hold words that were only for colleagues.
+    const note = !!ticket && (ticket.reporterId !== reporterId || text !== found);
+    const made = await this.become(row, {
       personId: reporterId,
       ticketId,
-      // All of it can hold words that were only for colleagues.
-      note: !!ticket && (ticket.reporterId !== reporterId || text !== found),
+      note,
       subject: ticket && isAbout(subject, ticket.title) ? null : subject,
       text,
+      cut: cut && !!found,
       along,
       byHand: { id: adminId, unchecked: NOT_CHECKED.includes(row.reason!) || (personId !== undefined && personId !== senderId) },
     });
+    return { ticketId: made, note };
   }
 
   /** Decides once more about a mail that waits, for example after somebody changed the settings. */

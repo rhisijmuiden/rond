@@ -472,7 +472,7 @@ test("Rond sends from another mailbox, or no longer through Microsoft 365: readi
   const moved = await w.look();
   assert.deepEqual([moved.state, moved.off, moved.address, w.box.asked], ["off", "moved", "rond@example.com", []]);
   w.t.p.mail.saveConfig({ mailbox: BOX });
-  assert.equal((await w.page()).off, "moved", "it does not go on by itself");
+  assert.equal((await w.page()).off, "movedBack", "it does not go on by itself");
   w.t.p.mail.saveConfig({ mailbox: "rond@example.com" });
   const page = await w.on();
   assert.ok(page.startAt! > startAt!);
@@ -480,7 +480,7 @@ test("Rond sends from another mailbox, or no longer through Microsoft 365: readi
   assert.deepEqual([w.count("tickets"), (await w.ticket(2)).title], [2, "Of now"]);
 
   w.t.p.mail.saveConfig({ via: "smtp", host: "mail.example.com", fromAddress: "rond@example.com" });
-  assert.deepEqual([(await w.page()).off, (await w.page()).address], ["moved", null]);
+  assert.deepEqual([(await w.page()).off, (await w.page()).address], ["movedAway", null]);
   // Off for a moment is not another mailbox: then it goes on when mail is on again.
   w.t.p.mail.saveConfig({ via: "microsoft" });
   await w.on();
@@ -577,6 +577,52 @@ test("mail to administrators that does not go out breaks nothing", async (contex
   assert.deepEqual([(await w.look()).alerts, w.became()], [false, ["waiting unsure"]]);
 });
 
+test("Microsoft is gone for sending too: Rond tries that mail again, or says afterwards how long it was", async (context) => {
+  const go = clock(context);
+  await w.on();
+  const fails = async (minutes: number) => {
+    w.box.play(LIST, [503], 1);
+    go(minutes);
+    await w.look();
+    return alerts().map((mail) => /cannot|again/.exec(mail.subject)?.[0]);
+  };
+  w.graph.mailSays = [503];
+  await fails(0);
+  assert.deepEqual(await fails(61), []);
+  w.graph.mailSays = null;
+  assert.deepEqual([await fails(15), await fails(15)], [["cannot"], ["cannot"]], "once it went, it is enough");
+  await w.look();
+  assert.match(alerts()[1]!.text, /That did not work for 2 hours\.[^]*Dat lukte 2 uur niet\./);
+
+  // Both come back at the same time: then nobody heard anything yet.
+  w.graph.mails.length = 0;
+  w.graph.mailSays = [503];
+  await fails(1);
+  await fails(180);
+  w.graph.mailSays = null;
+  await w.look();
+  assert.match(alerts()[0]!.text, /Dat lukte 3 uur niet\./);
+  assert.equal(alerts().length, 1);
+  await fails(1);
+  await w.look();
+  assert.equal(alerts().length, 1, "a short one is nobody's business");
+});
+
+test("somebody sets the clock: the first mail after turning it on comes in, and one that failed does not wait for days", async (context) => {
+  const go = clock(context);
+  w.box.now = () => Date.now() - 90_000; // the clock of Rond is ahead
+  await w.on();
+  await w.mail();
+  assert.deepEqual(w.became(), ["ticket #1"]);
+  w.box.now = () => Date.now();
+  w.box.play(MAIL, "ErrorInternalServerError");
+  go(26 * 60);
+  await w.mail({ subject: "Lamp stuk" });
+  go(-26 * 60);
+  await w.look();
+  assert.deepEqual(w.became(), ["ticket #1", "ticket #2"]);
+});
+
 test("the category for mail: it can change, but not go away", async () => {
   await w.on({ categoryId: 3 });
   await refused(w.admin("PUT", "/api/settings/categories/3", { archived: true }), 409, "category_for_mail");
@@ -620,8 +666,12 @@ test("after thirty days nobody can read it any more, but the mail does not come 
   await w.restart(); // it cleans up at the start, and then once an hour
   assert.deepEqual([words(), (await w.page()).check, (await w.page()).other], [2, 1, 1]);
   go(2);
+  w.db.prepare("UPDATE users SET username = 'jan' WHERE id = ?").run(jan.id); // not everybody signs in with an address
   await w.restart();
   assert.deepEqual([words(), (await w.page()).check, (await w.page()).other, w.count("mail_in WHERE sender IS NOT NULL")], [0, 0, 0, 1]);
+  w.db.prepare("DELETE FROM users WHERE id = ?").run(jan.id);
+  await w.restart();
+  assert.equal(w.count("mail_in WHERE sender IS NOT NULL"), 0, "the address of somebody who is gone");
   w.db.exec("UPDATE settings SET value = json_set(value, '$.on', json('true')) WHERE key = 'mailIn'"); // as if it was never off
   await w.look();
   assert.deepEqual([w.count("mail_in"), w.count("tickets")], [3, 1]);

@@ -59,7 +59,7 @@ const PROGRAMS: [name: string, language: "nl" | "en", between: string, quote?: b
   ["Outlook in German", "nl", "-----Ursprüngliche Nachricht-----\nVon: Support <support@example.com> \nGesendet: Montag, 21. Dezember 2026 10:15\nAn: Jan Jansen <jan@example.com>\nBetreff: [#12] Geen geluid\n\n"],
 ];
 const TYPED = {
-  nl: ["Het is de rode.\n\nHet lampje brandt niet.\n\nGroet,\nJan", "Ja", "De tijden zijn:\nVan: 10:00\nTot: 12:00", "Dit zie ik:\n[cid:image001.png@01DC7F2A.5B1C3D40]", "\u{1f44d}", "?", "Zie https://example.com/a?b=c:\n\n- eerst dit\n- dan dat:"],
+  nl: ["Het is de rode.\n\nHet lampje brandt niet.\n\nGroet,\nJan", "Ja", "De tijden zijn:\nVan: 10:00\nTot: 12:00", "Dit zie ik:\n[cid:image001.png@01DC7F2A.5B1C3D40]", "\u{1f44d}", "?", "Zie https://example.com/a?b=c:\n\n- eerst dit\n- dan dat:", "Mijn gegevens:\n\nNaam: Jan Jansen\nDatum: 21-12-2026\nTijd: 10:15\nE-mail: jan@example.com"],
   en: ["It is the red one.\n\nThe light is off.\n\nRegards,\nJan", "Yes", "The times are:\nFrom: 10:00\nTo: 12:00", "\u{1f44d}", "See https://example.com/a?b=c:\n\n- first this\n- then that:"],
 };
 
@@ -97,6 +97,67 @@ test("an answer without words of its own is empty, and one between the lines is 
   assert.equal(cut(lines), "De rode.\nNee.");
 });
 
+test("typed below or between the quoted lines: that comes along, also when there is something on top", () => {
+  const head = "Op 21-12-2026 om 10:15 schreef Support:\n";
+  const between = quoted(sent("nl")).replace("precies?", "precies?\nDe rode.").replace("aan?", "aan?\nNee.");
+  for (const typed of ["Hoi Anna,", "Zie mijn antwoorden hieronder.", "Groet,\nJan", "Hij doet het weer."]) {
+    assert.equal(cut(`${typed}\n\n${head}${between}`), `${typed}\n\nDe rode.\nNee.`);
+    for (const end of ["-- \nJan\nZaal 1", "Verzonden vanaf mijn iPhone"]) assert.equal(cut(`${typed}\n\n${head}${quoted(sent("nl"))}\n\nDe rode.\n\n${end}`), `${typed}\n\nDe rode.`, "but not a signature down there");
+  }
+  // Apple Mail has its own line behind the ">" as well. Then what looks like a header above it is what he wrote.
+  const list = "Dit moet erop:\nDatum: 21 december\nVan: 10:00\nOnderwerp: Open dag";
+  assert.equal(cut(`${list}\n\n${quoted(`${head}\n${sent("nl")}`)}`), list);
+});
+
+test("only a greeting, a signature or 'see below' above a mail: then the answer stands where Rond cannot see it", () => {
+  const mail = sent("nl").replace("precies?", "precies?\nDe rode.");
+  const withoutLine = mail.slice(lineFor("nl", "reply").length + 2);
+  for (const typed of ["Hoi Anna,", "Hi all", "Hoi Anna,\n\nZie onder.\n\nGroet,\nJan", "Met vriendelijke groet,\n\nJan", "--\nJan", "Mijn antwoorden staan in rood", "See my answers below."]) {
+    for (const below of [mail, withoutLine]) {
+      assert.equal(cut(`${typed}\n\n${HEAD.nl}${below}`), "", typed);
+      assert.equal(newWords(`${typed}\n\n${HEAD.nl}${below}`, { ours: OURS, files: 1 }).text, typed, "a photo is an answer");
+    }
+    assert.equal(cut(typed), typed, "nothing below it");
+  }
+  const long = `${"De lamp bij het raam is stuk. ".repeat(4)}Zie ook mijn opmerkingen hieronder.`;
+  for (const typed of ["Hoi, nee.", "Hoi Anna, top!", "Zie hieronder de fout:\nE-13", "De lamp hangt onder het raam.", "Het lampje brandt in rood", long]) assert.equal(cut(`${typed}\n\n${HEAD.nl}${mail}`), typed);
+});
+
+test("typed right above our line, as it asks for: that comes along, and the hidden preview line does not", () => {
+  for (const [program, language, between, quote, above] of PROGRAMS) {
+    if (!between || above === false) continue; // that is on top, or below
+    const line = `${quote ? "> " : ""}${lineFor(language, language === "nl" ? "reply" : "note")}`;
+    for (const preview of ["", "shown", "filler"]) {
+      const mail = (between + (quote ? quoted(sent(language, preview)) : sent(language, preview))).replace(line, () => `De rode.\n${line}`);
+      assert.equal(cut(mail), "De rode.", `${program} ${language} ${preview}`);
+      assert.equal(cut(`Hoi Anna,\n\n${mail}`), "Hoi Anna,\n\nDe rode.", `${program} ${language} ${preview}`);
+    }
+  }
+});
+
+test("another mail between his words and ours: that is the one he answers, and what stays out is said", () => {
+  const head = (from: string) => `Van: ${from}\nVerzonden: maandag 21 december 2026 10:30\nAan: Jan Jansen <jan@example.com>\nOnderwerp: RE: [#12] Geen geluid\n\n`;
+  const outlook = `${head("Piet <piet@example.com>")}Zeg maar niets tegen haar.\n\n${HEAD.nl}${sent("nl")}`;
+  const line = lineFor("nl", "reply");
+  const gmail = `Op ma 21 dec 2026 om 10:30 schreef Piet <piet@example.com>:\n\n${quoted(`Zeg maar niets tegen haar.\n\nOp ma 21 dec 2026 om 10:15 schreef Support <support@example.com>:\n\n${quoted(sent("nl"))}`)}`;
+  for (const talk of [
+    outlook,
+    outlook.replace(line, `Hij doet dat altijd.\n${line}`), // typed where our line asks for it
+    gmail,
+    gmail.replace(/> Op ma.*\n> \n/, ""), // the program of Piet says nothing above our mail
+    `-----Oorspronkelijk bericht-----\nZeg maar niets tegen haar.\n\n${sent("nl")}`,
+  ]) {
+    assert.deepEqual(newWords(`Goed.\n\n${talk}`, { ours: OURS, direct: false }), { text: "Goed.", line: true, says: undefined, cut: true });
+    assert.equal(newWords(talk, { ours: OURS, direct: false }).text, "", "only what somebody else said");
+  }
+  assert.equal(newWords(`${head("Piet <piet@example.com>")}Zeg maar niets.`, { ours: OURS, direct: false }).text, "", "the same without our mail below it");
+  // Not when he answers Rond: then he put that other mail in himself.
+  assert.deepEqual(newWords(`Goed.\n\n${outlook}`, { ours: OURS }).text, `Goed.\n\n${head("Piet <piet@example.com>")}Zeg maar niets tegen haar.`);
+  const pasted = { text: "Dit kreeg ik:", line: false, says: undefined, cut: true };
+  assert.deepEqual(newWords(`Dit kreeg ik:\n\n${head("Winkel <info@example.net>").replace("[#12] ", "")}Uw abonnement is verlopen.`, { ours: OURS }), pasted);
+  assert.equal("cut" in newWords(`Ja.\n\n${HEAD.nl}Welke microfoon?`, { ours: OURS }), false, "our own mail");
+});
+
 test("what looks like a header, a phone or our line but is what somebody wrote, stays", () => {
   const mail = HEAD.nl + sent("nl");
   const kept = [
@@ -125,10 +186,10 @@ test("a mail that opens a ticket keeps what somebody passed on, without the line
 });
 
 test("a strange text does not keep the server busy", () => {
-  const pieces = [" ", "\n", ":", ": ", "a ", "a:\n", "a@b.example ", "<", ">", "* ", "-", "_", "[cid:", "<https:", "1 ", "12-12-2026 ", "\u034f", "Van: a@b.example\n", "Op 12-12-2026 10:15 schreef a@b.example\n", "wrote:\n", "sent from iphone ", "---- a wrote ----\n", "Rond: typ je antwoord boven deze regel. "];
+  const pieces = [" ", "\n", ":", ": ", "a ", "a:\n", "a@b.example ", "<", ">", "* ", "*", "-", "_", "[cid:", "<https:", "1 ", "12-12-2026 ", "\u034f", "Van: a@b.example\n", "Op 12-12-2026 10:15 schreef a@b.example\n", "wrote:\n", "sent from iphone ", "---- a wrote ----\n", "Rond: typ je antwoord boven deze regel. "];
   for (const piece of pieces) {
     const text = piece.repeat(Math.ceil(60_000 / piece.length));
-    for (const mail of [text, `${text}\n${lineFor("nl")}\n${text}`, `${text}\nVan: x\nAan: y\nOnderwerp: z\n`]) {
+    for (const mail of [text, `${text}\n${lineFor("nl")}\n${text}`, `${text}\nVan: x\nAan: y\nOnderwerp: z\n`, `Op 12-12-2026 10:15 schreef x <\n${text}`]) {
       const start = performance.now();
       links(mail);
       newWords(mail, { ours: OURS });
@@ -168,6 +229,7 @@ test("title and text of a new ticket", () => {
   assert.deepEqual(make("TV", "Het beeld is weg."), { title: "Het beeld is weg.", body: "TV\n\nHet beeld is weg.", cut: false }, "too short for a title, but nothing gets lost");
   assert.deepEqual(make("?", "", [true]), { title: "Mail van Anna Smit", body: "(alleen een afbeelding)", cut: false });
   assert.deepEqual(make("Kapotte lamp", ""), { title: "Kapotte lamp", body: "(alleen een onderwerp)", cut: false });
+  assert.deepEqual(make("", ""), { title: "Mail van Anna Smit", body: "(een lege mail)", cut: false }, "an administrator can make a report of it");
   assert.deepEqual(make("Factuur", "", [true, false], "en"), { title: "Factuur", body: "(only a file)", cut: false });
   assert.deepEqual(make("a\u202eb\u0007\nc d", "x\u202ey"), { title: "ab c d", body: "xy", cut: false }, "nothing that turns the reading direction");
 

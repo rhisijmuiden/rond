@@ -32,6 +32,7 @@ export function cleanPhoto(b: Buffer): Cleaned | null {
   const done = () => (scans ? { data: Buffer.concat([Buffer.from([0xff, 0xd8]), ...(turn > 1 ? [turnOnly(turn)] : []), ...out, Buffer.from([0xff, 0xd9])]), turn: turn || 1 } : null);
   while (i + 3 < b.length) {
     if (b[i] !== 0xff) return done(); // rubbish between the parts: what came before it is kept
+    if (out.length > 5000) return null; // no photo has so many parts, and each of them costs memory
     const marker = b[i + 1]!;
     if (marker === 0xff) {
       i++; // filling

@@ -35,7 +35,7 @@ export interface MailToPlace {
   /** Who that line said would read the answer. */
   says?: "reply" | "note";
 }
-export type Place = { to: "new" } | { to: "wait"; why: "whichReport" | "notInReport" | "forwardedNote"; ticketId?: number } | { to: "ticket"; ticketId: number; as: "reply" | "note" };
+export type Place = { to: "new" } | { to: "wait"; why: "whichReport" | "notInReport" | "forwardedNote"; ticketId?: number } | { to: "ticket"; ticketId: number; as: "reply" | "note"; hasIt?: true };
 
 const PREFIX = /^\s*(?:(?:re|aw|antw|antwoord|antwort|sv|vs|r|ref|res|odp|ynt|fw|fwd|doorst|wg|tr|vb|rv|enc|pd|i|w(?=\.))\.?\s?(?:\[\d{1,3}\])?\s?:|\[(?:extern|external|ext|spam|sec=[^\]]{1,30})\]:?|(?:extern|external)\s?:)\s*/i;
 const FORWARD = /^\s*(?:(?:re|aw|antw|antwoord|sv)\.?\s?:\s*|\[[a-z ]{2,12}\]\s*)*(?:fw|fwd|doorst|wg|w(?=\.))\.?\s?:/i;
@@ -89,17 +89,20 @@ export function place(mail: MailToPlace, sender: Sender, known: Known): Place {
   // Both are empty when the account of the reporter was deleted and this colleague has none yet. That is not the same person.
   const reporter = sender.id !== null && ticket.reporterId === sender.id;
   if (!sender.staff && !reporter) return { to: "wait", why: "notInReport", ticketId: ticket.id };
-  const as = whoReads(ticket);
-  return as ? { to: "ticket", ticketId: ticket.id, as } : { to: "wait", why: "forwardedNote", ticketId: ticket.id };
+  const own = [sender.address, ...known.mailbox].map(plainAddress);
+  const others = mail.to.map(plainAddress).filter((one) => one === null || !own.includes(one));
+  /** The reporter got this mail as well. */
+  const hasIt = others.some((one) => one !== null && one === plainAddress(ticket.reporterAddress));
+  const as = whoReads();
+  return as ? { to: "ticket", ticketId: ticket.id, as, ...(hasIt && { hasIt }) } : { to: "wait", why: "forwardedNote", ticketId: ticket.id };
 
   /** What the mail said that he answers is what happens. In doubt a note: that can be told later, a reply cannot be called back. */
-  function whoReads({ reporterAddress }: TicketToAnswer) {
+  function whoReads() {
     if ((sent && sent.answer === "note") || mail.says === "note") return sender.staff ? "note" : undefined;
-    if (reporter) return "reply";
-    const own = [sender.address, ...known.mailbox].map(plainAddress);
-    const others = mail.to.map(plainAddress).filter((one) => one === null || !own.includes(one));
-    if (others.some((one) => one !== null && one === plainAddress(reporterAddress))) return "reply"; // he has it already
-    // Only when the mail that he answers told him so. To others as well, or passed on: then colleagues are talking to each other.
-    return (hit ? sent && sent.answer : mail.says) === "reply" && !others.length && !isForward(mail.subject) ? "reply" : "note";
+    if (reporter || hasIt) return "reply";
+    // Only when the mail right above his words told him so. When that is one of a colleague, or when this goes to others as well or
+    // passes something on, then colleagues are talking to each other.
+    const told = all.length ? all[0] === nearest && sent && sent.answer : mail.says;
+    return told === "reply" && !others.length && !isForward(mail.subject) ? "reply" : "note";
   }
 }

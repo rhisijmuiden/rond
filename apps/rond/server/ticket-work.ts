@@ -59,8 +59,8 @@ export class TicketWork {
     return id;
   }
 
-  /** A reply, a note for staff, or a question that waits for the reporter. `mail` and `limited` as in `create`. */
-  write(t: TicketRow, byId: number, message: { body: string; note: boolean; waiting: boolean; attachmentIds: string[]; mail?: StoredMail }, limited = true) {
+  /** A reply, a note for staff, or a question that waits for the reporter. `mail` and `limited` as in `create`. `hasIt`: the reporter got these words already. */
+  write(t: TicketRow, byId: number, message: { body: string; note: boolean; waiting: boolean; attachmentIds: string[]; mail?: StoredMail; hasIt?: boolean }, limited = true) {
     const kind = message.note ? "note" : "reply";
     const byReporter = t.reporterId === byId;
     const answers = byReporter && !message.note && t.status === "waiting";
@@ -75,7 +75,7 @@ export class TicketWork {
 
     this.setStatus(t.id, status);
     if (byReporter) this.outbox.add(t.id, id, byId, ["answer", [...this.onItOrCandidates(t, byId), ...asked]]);
-    else this.outbox.add(t.id, id, byId, [message.waiting ? "question" : "reply", [t.reporterId]]);
+    else this.outbox.add(t.id, id, byId, [message.waiting ? "question" : "reply", message.hasIt ? [] : [t.reporterId]]);
   }
 
   giveTo(t: TicketRow, personId: number, byId: number) {

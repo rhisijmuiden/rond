@@ -84,9 +84,9 @@ export class Mails {
     return true;
   }
 
-  /** The oldest that is due. */
+  /** The oldest that is due. No attempt is ever more than an hour away, unless somebody set the clock. */
   next() {
-    return this.db.prepare("SELECT * FROM mail_in WHERE state = 'new' AND (next_try_at IS NULL OR next_try_at <= ?) ORDER BY received_at, id LIMIT 1").get(at()) as MailRow | undefined;
+    return this.db.prepare("SELECT * FROM mail_in WHERE state = 'new' AND (next_try_at IS NULL OR next_try_at <= ? OR next_try_at > ?) ORDER BY received_at, id LIMIT 1").get(at(), at(60)) as MailRow | undefined;
   }
   attempt(id: number, tries: number, nextTryAt: string | null) {
     this.db.prepare("UPDATE mail_in SET tries = ?, next_try_at = ? WHERE id = ?").run(tries, nextTryAt, id);
@@ -142,6 +142,10 @@ export class Mails {
     this.db
       .prepare("UPDATE mail_in SET state = 'quiet', reason = NULL, sender = NULL, sender_name = NULL, subject = NULL, text = NULL, detail = NULL WHERE state IN ('waiting', 'quiet') AND received_at < ? AND (state = 'waiting' OR reason IS NOT NULL)")
       .run(at(-DAYS_ON_THE_LIST * 24 * 60));
+    // An address that is nobody's any more: that account was deleted.
+    this.db
+      .prepare("UPDATE mail_in SET sender = NULL WHERE state IN ('ticket', 'answer') AND sender NOT IN (SELECT lower(username) FROM users UNION SELECT lower(email) FROM users WHERE email IS NOT NULL)")
+      .run();
   }
 
   get waiting() {
@@ -203,7 +207,8 @@ export class Mails {
       mailbox: addresses,
       names: [this.platform.mail.getConfig().fromName, ...addresses],
       sent: (id) => db.prepare("SELECT ticket_id AS ticketId, user_id AS userId, answer FROM mail_sent WHERE uid = ?").get(uidOf(id) ?? "") as ReturnType<World["sent"]>,
-      received: (id) => db.prepare("SELECT ticket_id AS ticketId FROM mail_in WHERE message_id = ? AND state IN ('ticket', 'answer') ORDER BY received_at DESC LIMIT 1").get(id) as { ticketId: number } | undefined,
+      // The first with this id: a sender can use the id of somebody else's mail again.
+      received: (id) => db.prepare("SELECT ticket_id AS ticketId FROM mail_in WHERE message_id = ? AND state IN ('ticket', 'answer') ORDER BY received_at, id LIMIT 1").get(id) as { ticketId: number } | undefined,
       ours: (id) => uidOf(id) !== undefined && id.toLowerCase().endsWith(ourDomain),
       ticket: (id) => {
         const found = db.prepare("SELECT t.id, t.title, t.reporter_id AS reporterId, u.email, u.username FROM tickets t LEFT JOIN users u ON u.id = t.reporter_id WHERE t.id = ?").get(id) as

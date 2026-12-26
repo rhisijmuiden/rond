@@ -192,7 +192,7 @@ export class MailboxMock {
     if (play) play.times--;
     const give = (status: number, body?: unknown, more: Record<string, string> = {}) => {
       const text = typeof body === "string" ? body : body === undefined ? "" : JSON.stringify(body);
-      res.writeHead(status, { "content-type": typeof body === "string" ? "text/html" : "application/json", "request-id": randomUUID(), ...more });
+      res.writeHead(status, { "content-type": typeof body === "string" ? "text/html" : "application/json", "request-id": randomUUID(), date: new Date(this.now()).toUTCString(), ...more });
       res.end(play?.how === "cut" ? text.slice(0, -40) : text);
     };
     const refuse = (code: ErrorCode, message: string = ERRORS[code][1]) => give(ERRORS[code][0], { error: { code, message } }, code === "ApplicationThrottled" ? { "retry-after": "9" } : {});

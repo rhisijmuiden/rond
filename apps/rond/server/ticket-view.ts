@@ -46,7 +46,7 @@ export interface MailFile {
 /** A file that did not come along. The name is empty when nobody knows which files there were. */
 export interface LeftOut {
   name: string;
-  why: "kind" | "size" | "count" | "failed";
+  why: "kind" | "link" | "size" | "count" | "failed";
 }
 /** How something came in by mail. */
 interface ByMail {

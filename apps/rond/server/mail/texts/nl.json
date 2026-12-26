@@ -8,15 +8,17 @@
   "file": "Er hoort een bestand bij. Dat vind je in Rond.",
   "files": "Er horen {{count}} bestanden bij. Die vind je in Rond.",
   "rest": "De rest staat in Rond.",
-  "youCanAnswer": "Je kunt gewoon antwoorden op deze mail.",
+  "youCanAnswer": "Je kunt gewoon antwoorden op deze mail, vanaf {{address}}.",
+  "withOthers": "Zet je er iemand bij, dan lezen alleen Rondmakers het.",
+  "takeInRond": "Dat doe je in Rond.",
   "answerOnClosed": "Deze melding is al rond. Is het toch niet opgelost? Zet hem dan weer open.",
   "closedText": "{{actor}} heeft hem afgerond. Toch niet opgelost? Kies dat in Rond, dan gaat hij weer open. Met een antwoord op deze mail gebeurt dat niet. Is er iets anders? Stuur dan een nieuwe mail naar {{mailbox}}.",
   "addMore": "Nog iets vergeten, of een foto erbij? Antwoord gewoon op deze mail.",
   "thisIsIt": "Dit hebben we:",
   "stays": {
-    "files": "Dit kon niet mee: {{files}}. Het staat nog in de mailbox.",
+    "files": "Dit kon niet mee: {{files}}. Stuur het kleiner, of als pdf of foto.",
     "unknown": "Rond kon niet zien of er bestanden bij je mail zaten. Als dat zo is, staan ze nog in de mailbox.",
-    "text": "Het einde van je tekst kon niet mee, omdat hij te lang was. Het staat nog in de mailbox."
+    "text": "Niet je hele tekst kon mee. De rest staat nog in de mailbox."
   },
   "line": {
     "type": "Rond: typ je antwoord boven deze regel.",
@@ -25,6 +27,7 @@
   },
   "byMail": {
     "untitled": "Mail van {{name}}",
+    "nothing": "(een lege mail)",
     "onlySubject": "(alleen een onderwerp)",
     "onlyPicture": "(alleen een afbeelding)",
     "onlyFile": "(alleen een bestand)"
@@ -32,11 +35,11 @@
   "alerts": {
     "down": {
       "subject": "Rond kan de mailbox niet lezen",
-      "text": "Het lukt al een uur niet om {{mailbox}} te lezen. Er gaat niets verloren: de mail blijft daar staan en komt binnen zodra het weer lukt. Op de pagina Mailbox in Rond staat wat er aan de hand is."
+      "text": "Het lukt al een uur niet om {{mailbox}} te lezen. Er gaat niets verloren zolang lezen aan staat: de mail blijft daar staan en komt binnen zodra het weer lukt. Op de pagina Mailbox in Rond staat wat er aan de hand is."
     },
     "up": {
       "subject": "Rond kan de mailbox weer lezen",
-      "text": "Rond kan {{mailbox}} weer lezen. Van wat er intussen binnenkwam, komt nu een melding."
+      "text": "Rond kan {{mailbox}} weer lezen. Dat lukte {{long}} niet. Wat er intussen binnenkwam, wordt nu alsnog een melding."
     },
     "waits": {
       "subject": "Er wacht mail op een beheerder",
@@ -44,7 +47,7 @@
     },
     "tooWide": {
       "subject": "Rond leest de mailbox niet meer",
-      "text": "De app kan ook andere mailboxen openen, niet alleen {{mailbox}}. Dat was niet de bedoeling, dus Rond is gestopt met lezen. Op de pagina Mailbox in Rond staat wat je kunt doen."
+      "text": "De app kan ook andere mailboxen openen, niet alleen {{mailbox}}. Dat was niet de bedoeling, dus Rond is gestopt met lezen. Mail die nu binnenkomt, wordt ook later geen melding: kijk daarvoor zelf in de mailbox. Op de pagina Mailbox in Rond staat wat je kunt doen."
     }
   },
   "received": {

@@ -27,12 +27,14 @@ export function registerMailbox(server: FastifyInstance, platform: Platform, mai
 
   const view = () => {
     const { on, off, restoredAt, startAt, categoryId, own } = mailbox.choice;
+    const { address } = mailbox;
+    const moved = !address ? "movedAway" : address === mailbox.choice.mailbox ? "movedBack" : "moved";
     const { error, nextAt, lastOkAt, failingSince, inbox, othersClosed } = mailbox.progress;
     const { enabled, alertRecipients } = platform.mail.getConfig();
     return {
-      address: mailbox.address,
+      address,
       state: mailbox.state,
-      off: on ? null : (off ?? (restoredAt ? "restored" : "never")),
+      off: on ? null : off === "moved" ? moved : (off ?? (restoredAt ? "restored" : "never")),
       // How it went before it was turned off says nothing any more.
       ...(on ? { error, nextAt, failingSince } : { error: null, nextAt: null, failingSince: null }),
       lastOkAt,
@@ -83,12 +85,13 @@ export function registerMailbox(server: FastifyInstance, platform: Platform, mai
 
   server.post<IdParam>("/api/settings/mailbox/mails/:id/ticket", async (req) => {
     const { personId } = z.object({ personId: rowId.optional() }).parse(req.body ?? {});
-    return { ticketId: await reader.takeIn(Number(req.params.id), req.user!.id, { personId }) };
+    const { ticketId } = await reader.takeIn(Number(req.params.id), req.user!.id, { personId });
+    return { ticketId };
   });
 
   server.post<IdParam>("/api/settings/mailbox/mails/:id/add", async (req) => {
     const { ticketId, personId } = z.object({ ticketId: rowId, personId: rowId.optional() }).parse(req.body);
-    return { ticketId: await reader.takeIn(Number(req.params.id), req.user!.id, { personId, ticketId }) };
+    return reader.takeIn(Number(req.params.id), req.user!.id, { personId, ticketId });
   });
 
   server.post<IdParam>("/api/settings/mailbox/mails/:id/again", async (req) => {

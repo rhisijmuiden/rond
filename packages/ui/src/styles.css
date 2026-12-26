@@ -102,7 +102,7 @@
     font-weight: 700;
   }
   /* Room for what stays in sight (takesRoom.ts) while the focus is in the page. Not while it is in the menu: that stands still. */
-  html:has(main :focus) { scroll-padding: var(--standstill, 0px) 0px calc(var(--save-bar, 0px) + var(--outcomes, 0px)); }
+  html:has(main :focus) { scroll-padding: calc(var(--standstill, 0px) + var(--chosen, 0px)) 0px calc(var(--save-bar, 0px) + var(--outcomes, 0px)); }
   button, [role="switch"], select, summary { cursor: pointer; }
   button:disabled, button[aria-busy="true"], select:disabled { cursor: not-allowed; }
   :focus-visible {

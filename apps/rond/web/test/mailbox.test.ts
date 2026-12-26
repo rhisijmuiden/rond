@@ -31,6 +31,7 @@ const { ApiError, session, setLive } = await import("@rond/ui");
 const { AddDialog, ReportDialog } = await import("../mailbox/dialogs");
 const { Why } = await import("../mailbox/Why");
 const { MailboxPage } = await import("../pages/Mailbox");
+const { Coming } = await import("../report/Coming");
 const { MailboxNews } = await import("../report/MailboxNews");
 const { ReportForm } = await import("../report/ReportForm");
 const { MailBadge } = await import("../tickets/badges");
@@ -49,6 +50,7 @@ const OFF: Mailbox = {
   ...{ othersClosed: null, categoryId: null, own: [], domains: ["example.com"], check: 0, other: 0, allUnsure: false, alerts: true },
 };
 const LONG_AGO = "2026-01-05T12:00:00Z";
+const hoursAgo = (hours: number) => new Date(Date.now() - hours * 60 * 60_000).toISOString();
 const ON: Mailbox = { ...OFF, state: "ok", off: null, lastOkAt: LONG_AGO, nextAt: LONG_AGO, startAt: LONG_AGO, othersClosed: true, categoryId: 1 };
 const FAILING: Mailbox = { ...ON, state: "failing", failingSince: LONG_AGO };
 const MAIL: MailInPile = { id: 1, reason: "unsure", sender: { address: "joost@example.com", name: "Joost", person: null }, subject: "Geen geluid", receivedAt: LONG_AGO, text: "Hoi", ticket: null, detail: null };
@@ -73,20 +75,21 @@ test("when it cannot be done yet, the page only says what comes first and where"
   for (const [mailbox, error, place] of [
     [{ ...OFF, address: null }, "mailbox_needs_microsoft", "/settings/mail"],
     [{ ...OFF, domains: [] }, "mailbox_needs_domain", "/settings/sign-in"],
-    [{ ...OFF, off: "moved", address: null }, "mailbox_needs_microsoft", "/settings/mail"],
+    [{ ...OFF, off: "movedAway", address: null }, "mailbox_needs_microsoft", "/settings/mail"],
   ] as [Mailbox, string, string][]) {
     const now = page(mailbox);
     assert.ok(now.includes(t(`errors.${error}`)), error);
     assert.deepEqual(linksIn(now), [place]);
     assert.doesNotMatch(now, /<h2/);
-    assert.equal(now.includes(t("mailbox.offs.movedAway.title")), mailbox.off === "moved");
+    for (const text of [t("mailbox.offs.movedAway.title"), t("mailbox.missed")]) assert.equal(now.includes(text), mailbox.off === "movedAway", text);
   }
 });
 
 test("when it went off, the page says why. The commands are only in the way for who has done them and needs them no more", () => {
-  for (const [off, commands] of [["byHand", "folded"], ["restored", "folded"], ["moved", "there"], ["tooWide", "there"]] as const) {
+  for (const [off, commands] of [["byHand", "folded"], ["restored", "folded"], ["movedBack", "folded"], ["moved", "there"], ["tooWide", "there"]] as const) {
     const now = page({ ...OFF, off });
     assert.ok(now.includes(t(`mailbox.offs.${off}.title`)), off);
+    assert.equal(now.includes(t("mailbox.missed")), off !== "restored", `${off}: only after a restore it goes on where it was`);
     assert.equal(now.includes("bg-warn-soft"), off !== "byHand", `${off}: only what nobody did is a warning`);
     assert.equal(commandsIn(now), commands, off);
   }
@@ -95,13 +98,17 @@ test("when it went off, the page says why. The commands are only in the way for 
 });
 
 test("as long as Microsoft does not let Rond in, that is no alarm: it says how long it takes, when Rond looks again and that asking does not help", () => {
-  const waiting: Mailbox = { ...ON, state: "waiting", error: "mailbox_denied", lastOkAt: null, othersClosed: null };
+  const waiting: Mailbox = { ...ON, state: "waiting", error: "mailbox_denied", lastOkAt: null, othersClosed: null, startAt: hoursAgo(1.9) };
   const now = page(waiting);
   for (const text of [t("mailbox.waiting"), t("mailbox.waitingText"), t("mailbox.next", { time: "5 jan, 13:00" }).slice(0, -8), t("mailbox.lookLater")]) assert.ok(now.includes(text), text);
   assert.doesNotMatch(now, /role="alert"/);
   assert.equal(commandsIn(now), "folded");
   const secret = page({ ...waiting, error: "mail_app_secret" });
   assert.ok(secret.includes(t("errors.mail_app_secret")) && !secret.includes(t("mailbox.waitingText")), "waiting does not help against another mistake");
+  // Microsoft never needs more than two hours: then it does not come by itself.
+  const long = page({ ...waiting, startAt: hoursAgo(2.1) });
+  assert.ok(long.includes(t("mailbox.waitingLong")) && !long.includes(t("mailbox.waitingText")));
+  assert.deepEqual([now.includes("bg-warn-soft"), long.includes("bg-warn-soft"), commandsIn(long)], [false, true, "there"]);
 });
 
 test("when it fails, there is one alarm with what is wrong, where somebody solves it, and that nothing gets lost", () => {
@@ -116,6 +123,7 @@ test("when it fails, there is one alarm with what is wrong, where somebody solve
     const sendingOff = page({ ...ON, state, address: null });
     for (const text of [t("mailbox.introOff"), t("mailbox.failing"), t("errors.mailbox_needs_microsoft")]) assert.ok(sendingOff.includes(text), `sending is off, and Rond did not notice yet: ${state}: ${text}`);
   }
+  assert.ok(!page({ ...ON, address: null, alerts: false }).includes(t("mailbox.noAlerts")), "who gets a warning can be filled in: it is the sending that is off");
   const denied = page({ ...FAILING, error: "mailbox_denied" }, [MAIL]);
   assert.ok(denied.indexOf(t("mailbox.permission")) < denied.indexOf(t("mailbox.pile.title")), "the commands that it is about come before the mails that wait");
 });
@@ -173,6 +181,11 @@ test("somebody who is new is only offered for an address of ours, and not when R
   }
 });
 
+test("before a mail without new words goes to a ticket, the dialog says that it becomes a note, whoever wrote it", () => {
+  const says = (reason: MailInPile["reason"]) => html(AddDialog, { mail: { ...MAIL, reason }, mailbox: ON, url: "", onClose() {}, onPlaced: async () => {} });
+  for (const reason of ["empty", "whichReport"] as const) assert.deepEqual([t("mailbox.addEmpty"), t("mailbox.addHint")].map((hint) => says(reason).includes(hint)), [reason === "empty", reason !== "empty"], reason);
+});
+
 test("who has an address of ours is a colleague, and nobody else", () => {
   assert.equal(isColleague("Joost@Example.com", ["example.org", "example.com"]), true);
   for (const address of ["joost@example.net", "joost@sub.example.com", "joost@example.com@example.net", "joost@example.net@example.com", null]) assert.equal(isColleague(address, ["example.com"]), false, String(address));
@@ -219,7 +232,7 @@ test("a message says what did not come along and why, and staff sees who took it
   assert.equal(notes({ leftOut: [], small: 0 }), "");
   const all = notes({
     takenInBy: { id: 1, name: "Alex" },
-    leftOut: [{ name: "a.avi", why: "kind" }, { name: "b.avi", why: "kind" }, { name: "c.wav", why: "size" }, { name: "d.pdf", why: "count" }, { name: "e.pdf", why: "failed" }, { name: "", why: "failed" }],
+    leftOut: [{ name: "a.avi", why: "kind" }, { name: "b.avi", why: "kind" }, { name: "c.wav", why: "size" }, { name: "d.pdf", why: "count" }, { name: "Plan", why: "link" }, { name: "e.pdf", why: "failed" }, { name: "", why: "failed" }],
     small: 2,
     cut: true,
   });
@@ -228,6 +241,7 @@ test("a message says what did not come along and why, and staff sees who took it
     t("ticket.leftOut.kind", { names: "a.avi en b.avi" }),
     t("ticket.leftOut.size", { names: "c.wav" }),
     t("ticket.leftOut.count", { names: "d.pdf" }),
+    t("ticket.leftOut.link", { names: "Plan" }),
     t("ticket.leftOut.failed", { names: "e.pdf" }),
     t("ticket.leftOut.unknown"),
     t("ticket.leftOut.small", { count: 2 }),
@@ -241,10 +255,15 @@ test("the start page of an administrator is quiet, until mail does not come in o
     setLive("/api/settings/mailbox", mailbox);
     return wordsIn(html(MailboxNews, {}));
   };
-  for (const quiet of [OFF, ON, { ...OFF, off: "byHand" }, { ...ON, state: "waiting" }, { ...ON, error: "mailbox_unreachable" }, { ...ON, other: 9 }] as Mailbox[]) assert.equal(news(quiet), "");
-  for (const off of ["restored", "moved", "tooWide"] as const) assert.ok(news({ ...OFF, off }).startsWith(t(`mailbox.offs.${off}.title`)), off);
+  for (const quiet of [OFF, ON, { ...OFF, off: "byHand" }, { ...ON, state: "waiting", startAt: hoursAgo(1.9) }, { ...ON, error: "mailbox_unreachable" }, { ...ON, other: 9 }] as Mailbox[]) assert.equal(news(quiet), "");
+  for (const off of ["restored", "moved", "movedAway", "movedBack", "tooWide"] as const) assert.ok(news({ ...OFF, off }).startsWith(t(`mailbox.offs.${off}.title`)), off);
+  assert.ok(news({ ...ON, state: "waiting", startAt: hoursAgo(2.1) }).startsWith(t("mailbox.news.waiting")), "nobody else tells that it takes too long");
   assert.match(news({ ...FAILING, check: 1 }), /^Rond kan de mailbox niet lezen, sinds 5 jan.* Er wacht 1 mail op een beheerder\. Bekijk de pagina Mailbox$/);
   assert.match(news({ ...ON, check: 3 }), /^Er wachten 3 mails op een beheerder\./);
+});
+
+test("what is new does not say that people can mail: that is so once somebody turned it on", () => {
+  assert.match(wordsIn(html(Coming, {})), /Mailbox Melden per mail, als een beheerder dat aanzet\./);
 });
 
 test("the report page has the address to mail to, but only while Rond reads it", () => {

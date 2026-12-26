@@ -44,7 +44,7 @@ interface Progress {
   /** What the token could open when Rond last tried another mailbox. Null: it still has to. */
   opens: string | null;
   othersClosed: boolean | null;
-  /** Somebody got a mail that it does not work. */
+  /** Somebody got a mail that it does not work. Not when that mail could not go out either: Microsoft can be gone for both. */
   alerted: boolean;
   /** Something new waits, and nobody got a mail about that yet. */
   news: boolean;
@@ -116,11 +116,13 @@ export class Mailbox {
   async turnOn(by: string | null, { categoryId = this.choice.categoryId, own }: { categoryId?: number | null; own?: string[] }) {
     const address = this.ready();
     this.mustBeOpenCategory(categoryId);
-    const startAt = at();
+    let startAt = at();
     const other = by === address ? null : by;
     let found: Partial<Progress> = { error: "mailbox_denied", failingSince: startAt, inARow: 1, nextAt: at(AGAIN_REFUSED[0]) };
     try {
-      const { total } = await this.graph.inbox(address);
+      const { total, now } = await this.graph.inbox(address);
+      // The clock of Rond is ahead: then the first mail after this would come too early. The other one is in whole seconds.
+      if (Date.parse(now) + 1000 < Date.now()) startAt = now;
       const { tooWide, ...others } = await this.others(other);
       if (tooWide) throw new HttpError(400, "mailbox_too_wide", tooWide);
       found = { inbox: total, ...others, lastOkAt: at(), nextAt: at() };
@@ -198,21 +200,21 @@ export class Mailbox {
   /** After every look: when is the next one, and does somebody have to know? */
   async ended(failure?: { code: string; retryAfterS?: number }) {
     const { failingSince, error, inARow, alerted, lastOkAt, news, newsAt } = this.progress;
+    // Not while Microsoft still has to let Rond in: whoever turned it on knows that.
+    const isLong = (since: string | null) => lastOkAt !== null && since !== null && Date.now() - Date.parse(since) >= ALERT_AFTER;
     if (failure) {
       const refused = failure.code === "mailbox_denied";
       const nth = refused === (error === "mailbox_denied") ? inARow + 1 : 1;
       const waits = refused ? AGAIN_REFUSED : AGAIN;
       const wait = Math.min(Math.max(waits[Math.min(nth, waits.length) - 1]!, (failure.retryAfterS ?? 0) / 60), MOST_WAIT);
       const since = failingSince ?? at();
-      // Not while Microsoft still has to let Rond in: whoever turned it on knows that.
-      const tell = !alerted && lastOkAt !== null && Date.now() - Date.parse(since) >= ALERT_AFTER;
-      this.note({ error: failure.code, failingSince: since, inARow: nth, nextAt: at(wait), alerted: alerted || tell });
-      if (tell) await this.alert("down");
+      this.note({ error: failure.code, failingSince: since, inARow: nth, nextAt: at(wait) });
+      if (!alerted && isLong(since) && (await this.alert("down"))) this.note({ alerted: true });
       return;
     }
     const tellNews = news && !(newsAt && Date.now() - Date.parse(newsAt) < DAY);
     this.note({ lastOkAt: at(), failingSince: null, error: null, inARow: 0, nextAt: at(1), alerted: false, ...(tellNews ? { news: false, newsAt: at() } : {}) });
-    if (alerted) await this.alert("up");
+    if (isLong(failingSince)) await this.alert("up", Date.now() - Date.parse(failingSince!));
     if (tellNews) await this.alert("waits");
   }
   /** Whether it is time for the next look. Nothing is ever more than an hour away, unless somebody set the clock. */
@@ -221,12 +223,13 @@ export class Mailbox {
     return !(next > 0 && next <= MOST_WAIT * MINUTE);
   }
 
-  /** In both languages, like those about backups. Without a word of who mailed: it is not certain who gets this. */
-  private async alert(kind: keyof typeof en.alerts) {
+  /** In both languages, like those about backups. Without a word of who mailed: it is not certain who gets this. Gives whether it went. */
+  private alert(kind: keyof typeof en.alerts, ms = 0) {
     const { mailbox } = this.choice;
     const [english, dutch] = [en, nl].map((texts) => texts.alerts[kind]) as [(typeof en.alerts)["down"], (typeof en.alerts)["down"]];
     const url = this.platform.publicUrl();
-    const text = [english.text, dutch.text].map((part) => part.replace("{{mailbox}}", mailbox ?? "")).join("\n\n");
-    await this.platform.mail.alert(`${english.subject} / ${dutch.subject}`, url ? `${text}\n\n${url}/settings/mailbox` : text);
+    const long = (language: "en" | "nl") => new Intl.NumberFormat(language, { style: "unit", unit: "hour", unitDisplay: "long" }).format(Math.round(ms / ALERT_AFTER));
+    const text = [english.text.replace("{{long}}", long("en")), dutch.text.replace("{{long}}", long("nl"))].map((part) => part.replace("{{mailbox}}", mailbox ?? "")).join("\n\n");
+    return this.platform.mail.alert(`${english.subject} / ${dutch.subject}`, url ? `${text}\n\n${url}/settings/mailbox` : text);
   }
 }

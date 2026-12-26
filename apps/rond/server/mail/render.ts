@@ -87,6 +87,7 @@ export function renderMail(db: Db, kind: MailKind, ids: { userId: number; ticket
   const values: Record<string, string> = {
     number: String(ticket.id),
     mailbox: mailbox.address,
+    address: to,
     actor: person(actorId)?.name ?? texts.someone,
     person: person(event?.personId ?? authorId)?.name ?? texts.someone,
     category: categoryNames(db).get(event?.categoryId ?? ticket.categoryId)![language],
@@ -110,9 +111,11 @@ export function renderMail(db: Db, kind: MailKind, ids: { userId: number; ticket
   const answer = readBy === "reply" && (!reads || reader.id === ticket.reporterId) ? null : readBy;
 
   const heading = fill(texts[kind].heading);
-  const text = fill(kind === "closed" && reads ? texts.closedText : texts[kind].text);
+  // "Can you take it?" is a question, and nobody takes it by answering.
+  const askToTake = reads ? ` ${texts.takeInRond}` : "";
+  const text = fill(kind === "closed" && reads ? texts.closedText : texts[kind].text) + (["new", "moved", "returned"].includes(kind) ? askToTake : "");
   const paragraphs = [text];
-  if (answered && free) paragraphs.unshift(texts.returned.text);
+  if (answered && free) paragraphs.unshift(texts.returned.text + askToTake);
   if (kind === "answer" && done && reads) paragraphs.unshift(texts.answerOnClosed);
   if (kind === "received" || kind === "takenIn") {
     const left = byMail?.leftOut?.map((file) => file.name) ?? [];
@@ -135,6 +138,8 @@ export function renderMail(db: Db, kind: MailKind, ids: { userId: number; ticket
   ].filter(Boolean);
   // Some programs put the line for the inbox in the text of an answer. The words of a note may not go to the reporter like that.
   const shown = message?.internal && reads ? text : (quote ?? text);
+  // The mail that says that it is done tells by itself what an answer does.
+  const answering = reads ? [kind !== "closed" && texts.youCanAnswer, answer === "reply" && texts.withOthers] : [texts.footer];
   const parts: MailParts = {
     language,
     line: reads ? lineFor(language, answer ?? undefined) : undefined,
@@ -144,7 +149,7 @@ export function renderMail(db: Db, kind: MailKind, ids: { userId: number; ticket
     quote,
     more: more.join(" ") || undefined,
     button: publicUrl ? { label: texts.open, url: `${publicUrl}/tickets/${ticket.id}` } : undefined,
-    footer: fill(`${wrote ? texts.wrote : texts[reason].why} ${reads ? texts.youCanAnswer : texts.footer}`),
+    footer: fill([wrote ? texts.wrote : texts[reason].why, ...answering].filter(Boolean).join(" ")),
   };
   // The moment it happened, also when the mail goes out later.
   const date = new Date(message?.created_at ?? ticket.createdAt);

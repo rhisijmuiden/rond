@@ -94,9 +94,13 @@ test("who may answer, and who reads it", () => {
     ["she passes it on to the mailbox", put(`FW: ${S}`, anna, { references: REPLY }), "note 12"],
     ["she answers all, the reporter too: he has it already", put(`RE: ${TITLE}`, anna, { answers: FIRST, to: ["support@example.com", "jan@example.com"] }), "reply 12"],
     ["she answers a note, with the reporter in Cc by mistake", put(`RE: ${S}`, anna, { answers: NOTE, to: ["support@example.com", "jan@example.com"] }), "note 12"],
+    ["she answers a colleague who had our mail: what they say to each other stays with them", put(`RE: ${S}`, anna, { answers: STRANGE, references: `${REPLY} ${STRANGE}`, line: true, says: "reply" }), "note 12"],
+    ["the same, and only the mail of that colleague is named", put(`RE: ${S}`, anna, { answers: STRANGE, line: true, says: "reply" }), "note 12"],
     ["the nearest mail decides", put(`RE: ${S}`, anna, { answers: FIRST, references: `${REPLY} ${FIRST}`, line: true, says: "reply" }), "note 12"],
   ])
     assert.equal(got, want, what);
+  const all = { subject: `RE: ${S}`, headers: [], to: ["support@example.com", "jan@example.com"], line: false };
+  assert.deepEqual(place(all, anna, known), { to: "ticket", ticketId: 12, as: "reply", hasIt: true });
 });
 
 test("subjects, numbers, ids and addresses", () => {

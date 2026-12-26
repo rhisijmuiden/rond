@@ -1,4 +1,4 @@
-import { Alert, At, Button, Card, Chip, ConfirmDialog, LoadFailed, Loading, Mono, More, cx, dismiss, post, refreshLive, setLive, tell, useErrorText, useLive } from "@rond/ui";
+import { Alert, At, Button, Card, Chip, ConfirmDialog, LoadFailed, Loading, Mono, More, cx, dismiss, post, refreshLive, setLive, takesRoom, tell, useLive } from "@rond/ui";
 import { Check, MessageSquarePlus, Plus, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -9,6 +9,7 @@ import { URL } from "./Status";
 
 const MAILS = `${URL}/mails`;
 const TITLE = "mails-title";
+const room = takesRoom("--chosen");
 
 /** What somebody wrote. Whoever wants to fool us can write that too, so nothing in it is a link. */
 function Words({ children }: { children: string }) {
@@ -110,9 +111,7 @@ function Mail({ mail, ticked, onTick, onReport, onAdd, onAgain, onDone }: MailPr
 /** The mails that became no ticket and no message: what waits for somebody, and folded below that what Rond does nothing with. */
 export function Piles({ mailbox }: { mailbox: Mailbox }) {
   const { t } = useTranslation();
-  const errorText = useErrorText();
   const { data, error, refresh } = useLive<Mails>(MAILS);
-  const [problem, setProblem] = useState<string | null>(null);
   const [ticked, setTicked] = useState<number[]>([]);
   const [asking, setAsking] = useState(false);
   const [open, setOpen] = useState<{ mail: MailInPile; what: "report" | "add" } | null>(null);
@@ -140,10 +139,10 @@ export function Piles({ mailbox }: { mailbox: Mailbox }) {
     goOn(ids);
   };
   /** At the bottom of the window: the mail itself can be off the list. */
-  const say = ({ id, subject }: MailInPile, text: string, ticketId?: number) => {
+  const say = ({ id, subject }: MailInPile, text: string, more?: { to: string; link: string } | { error: unknown }) => {
     const form = `mail.${id}`;
     dismiss((outcome) => outcome.form === form); // that was about the time before
-    tell({ form, title: subject || t("mailbox.pile.noSubject"), text, ...(ticketId && { to: `/tickets/${ticketId}`, link: "tickets.view" }) });
+    tell({ form, title: subject || t("mailbox.pile.noSubject"), text, ...more });
   };
   const again = async (mail: MailInPile) => {
     const mails = await post<Mails>(`${MAILS}/${mail.id}/again`).catch(failed);
@@ -152,19 +151,16 @@ export function Piles({ mailbox }: { mailbox: Mailbox }) {
     say(mail, stays ? "mailbox.still" : "mailbox.through");
     if (!stays) goOn([mail.id]);
   };
-  const attempt = async (work: Promise<void>) => {
-    setProblem(null);
-    await work.catch((e: unknown) => setProblem(errorText(e)));
-  };
+  const attempt = (mail: MailInPile, work: Promise<void>) => work.catch((error: unknown) => say(mail, "sending.notDone", { error }));
   const actions = (mail: MailInPile) => ({
     mail,
     onReport: () => setOpen({ mail, what: "report" }),
     onAdd: () => setOpen({ mail, what: "add" }),
-    onAgain: () => attempt(again(mail)),
+    onAgain: () => attempt(mail, again(mail)),
   });
   /** It is in a ticket now. */
   const placed = async (mail: MailInPile, ticketId: number, text: string) => {
-    say(mail, text, ticketId);
+    say(mail, text, { to: `/tickets/${ticketId}`, link: "tickets.view" });
     await refreshLive("/api/");
     goOn([mail.id]);
   };
@@ -172,10 +168,9 @@ export function Piles({ mailbox }: { mailbox: Mailbox }) {
 
   return (
     <div className="space-y-3">
-      {problem && <Alert tone="bad">{problem}</Alert>}
       {check.length > 0 && (
         <Card>
-          <header className="space-y-3 border-b border-line px-5 pt-5 pb-3 md:px-[22px]">
+          <header className={cx("space-y-3 px-5 pt-5 md:px-[22px]", check.length > 1 ? "pb-1" : "border-b border-line pb-3")}>
             <div>
               <h2 id={TITLE} tabIndex={-1} className="text-lg leading-snug tracking-tight outline-none">
                 {t("mailbox.pile.title")}
@@ -185,20 +180,23 @@ export function Piles({ mailbox }: { mailbox: Mailbox }) {
               </p>
             </div>
             {mailbox.allUnsure && <Alert tone="warn">{t("mailbox.pile.allUnsure")}</Alert>}
-            {check.length > 1 && (
-              <div className="flex min-h-10 flex-wrap items-center gap-x-4 gap-y-2">
-                <label className="flex min-h-6 items-center gap-3 text-small font-semibold">
-                  <input type="checkbox" checked={chosen.length === check.length} onChange={(e) => setTicked(e.target.checked ? check.map((mail) => mail.id) : [])} className="size-[18px] accent-brand" />
-                  {t("mailbox.pile.all")}
-                </label>
+          </header>
+          {check.length > 1 && (
+            // Stays in sight for who chooses one further down.
+            <div ref={chosen.length > 0 ? room : undefined} className={cx("flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-surface px-5 py-2 md:px-[22px]", chosen.length > 0 && "sticky top-(--standstill,0px) z-2")}>
+              <label className="flex min-h-6 items-center gap-3 text-small font-semibold">
+                <input type="checkbox" checked={chosen.length === check.length} onChange={(e) => setTicked(e.target.checked ? check.map((mail) => mail.id) : [])} className="size-[18px] accent-brand" />
+                {t("mailbox.pile.all")}
+              </label>
+              <div role="status">
                 {chosen.length > 0 && (
                   <Button size="sm" variant="secondary" icon={<Check className="size-4" aria-hidden />} onClick={() => setAsking(true)}>
                     {`${t("mailbox.done")} (${chosen.length})`}
                   </Button>
                 )}
               </div>
-            )}
-          </header>
+            </div>
+          )}
           <ul className="*:px-5 md:*:px-[22px]">
             {check.map((mail) => (
               <Mail
@@ -206,7 +204,7 @@ export function Piles({ mailbox }: { mailbox: Mailbox }) {
                 {...actions(mail)}
                 ticked={chosen.includes(mail.id)}
                 onTick={check.length > 1 ? (on) => setTicked(on ? [...chosen, mail.id] : chosen.filter((id) => id !== mail.id)) : undefined}
-                onDone={() => attempt(done([mail.id]))}
+                onDone={() => attempt(mail, done([mail.id]).then(() => say(mail, "mailbox.gone")))}
               />
             ))}
           </ul>

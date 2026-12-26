@@ -8,15 +8,17 @@
   "file": "There is a file with it. You can find it in Rond.",
   "files": "There are {{count}} files with it. You can find them in Rond.",
   "rest": "The rest is in Rond.",
-  "youCanAnswer": "You can just answer this mail.",
+  "youCanAnswer": "You can just answer this mail, from {{address}}.",
+  "withOthers": "If you add someone else, only fixers will read it.",
+  "takeInRond": "You do that in Rond.",
   "answerOnClosed": "This report is done already. Not solved after all? Then open it again.",
   "closedText": "{{actor}} finished it. Not solved after all? Pick that in Rond and it opens again. An answer to this mail does not do that. Is it about something else? Then send a new mail to {{mailbox}}.",
   "addMore": "Forgot something, or want to add a photo? Just answer this mail.",
   "thisIsIt": "This is what we have:",
   "stays": {
-    "files": "This did not come along: {{files}}. It is still in the mailbox.",
+    "files": "This did not come along: {{files}}. Send it smaller, or as a PDF or a photo.",
     "unknown": "Rond could not see whether there were files with your mail. If so, they are still in the mailbox.",
-    "text": "The end of your text did not come along, because it was too long. It is still in the mailbox."
+    "text": "Not all of your text came along. The rest is still in the mailbox."
   },
   "line": {
     "type": "Rond: type your reply above this line.",
@@ -25,6 +27,7 @@
   },
   "byMail": {
     "untitled": "Mail from {{name}}",
+    "nothing": "(an empty mail)",
     "onlySubject": "(only a subject)",
     "onlyPicture": "(only a picture)",
     "onlyFile": "(only a file)"
@@ -32,11 +35,11 @@
   "alerts": {
     "down": {
       "subject": "Rond cannot read the mailbox",
-      "text": "For an hour now, Rond has not been able to read {{mailbox}}. Nothing gets lost: the mail stays there and comes in as soon as it works again. The page Mailbox in Rond says what is wrong."
+      "text": "For an hour now, Rond has not been able to read {{mailbox}}. Nothing gets lost as long as reading is on: the mail stays there and comes in as soon as it works again. The page Mailbox in Rond says what is wrong."
     },
     "up": {
       "subject": "Rond can read the mailbox again",
-      "text": "Rond can read {{mailbox}} again. What came in meanwhile gets its report now."
+      "text": "Rond can read {{mailbox}} again. That did not work for {{long}}. What came in meanwhile becomes a report now after all."
     },
     "waits": {
       "subject": "Mail is waiting for an administrator",
@@ -44,7 +47,7 @@
     },
     "tooWide": {
       "subject": "Rond has stopped reading the mailbox",
-      "text": "The app can open other mailboxes too, not only {{mailbox}}. Nobody agreed to that, so Rond has turned reading off. The page Mailbox in Rond says what to do."
+      "text": "The app can open other mailboxes too, not only {{mailbox}}. Nobody agreed to that, so Rond has turned reading off. Mail that comes in now does not become a report later either: look in the mailbox yourself for that. The page Mailbox in Rond says what to do."
     }
   },
   "received": {

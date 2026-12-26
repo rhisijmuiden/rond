@@ -67,13 +67,13 @@ test("the confirmation: one, as an answer to the mail, that says what did not co
     "-- Rond: typ je antwoord boven deze regel. --",
     "We hebben je mail",
     "Het is nu melding 1. Iemand van het team kijkt ernaar. Je hoort van ons zodra er nieuws is.",
-    "Dit kon niet mee: setup.exe, mail.msg. Het staat nog in de mailbox.",
+    "Dit kon niet mee: setup.exe, mail.msg. Stuur het kleiner, of als pdf of foto.",
     "Nog iets vergeten, of een foto erbij? Antwoord gewoon op deze mail.",
     "Dit hebben we:",
     "> Microfoon 2 doet niets.",
     "Er hoort een bestand bij. Dat vind je in Rond.",
     "Openen in Rond: https://rond.example.com/tickets/1",
-    "--\nJe krijgt deze mail omdat je support@example.com hebt gemaild. Je kunt gewoon antwoorden op deze mail.\n",
+    "--\nJe krijgt deze mail omdat je support@example.com hebt gemaild. Je kunt gewoon antwoorden op deze mail, vanaf jan@example.com.\n",
   ]);
   // The mail to the fixers answers nothing. And there is no confirmation for an answer, for what waits, or for anybody outside.
   assert.deepEqual([/^In-Reply-To:/m.test(lastTo(fixer).raw), /^Auto-Submitted: auto-generated\r$/m.test(lastTo(fixer).raw)], [false, true]);
@@ -204,7 +204,7 @@ test("the text: only the words, a safe link becomes the real one, and what is to
   await w.mail({ subject: "Lang", text: long });
   const { body, mail } = await w.ticket(2);
   assert.deepEqual([body.length, mail!.cut], [20_000, true]);
-  assert.match(lastTo(jan).text, /Het einde van je tekst kon niet mee[^]*\r\nDe rest staat in Rond\./);
+  assert.match(lastTo(jan).text, /Niet je hele tekst kon mee\.[^]*\r\nDe rest staat in Rond\./);
   assert.ok(lastTo(fixer).text.length < 6000, "nobody needs all of it in a mail");
   // The page shows the beginning, without signs that turn the reading direction. By hand all of it comes along.
   await w.mail({ to: ["studio@example.com"], subject: "Lang", text: `\u202E${long}` });
@@ -242,9 +242,11 @@ test("nothing in it, or encrypted: it waits; only a photo or only a subject is a
   assert.deepEqual([photo.title, photo.body, photo.attachments.length], ["Mail van jan", "(alleen een afbeelding)", 1]);
   assert.deepEqual([subject.title, subject.body], ["Kantine: lamp kapot", "(alleen een onderwerp)"]);
   // As an answer too. But a mail program can put a logo in an answer without a word: that waits.
-  for (const file of [{ name: "a.png", bytes: png() }, { name: "a.png", bytes: png(120, 40) }, { name: "message.rpmsg" }]) w.box.answer(lastTo(jan).raw, { words: "", files: [{ contentType: "image/png", ...file }] });
+  const { raw } = lastTo(jan);
+  for (const file of [{ name: "a.png", bytes: png() }, { name: "a.png", bytes: png(120, 40) }, { name: "message.rpmsg" }]) w.box.answer(raw, { words: "", files: [{ contentType: "image/png", ...file }] });
+  w.box.answer(raw, { words: "Hoi,", files: [{ name: "a.png", contentType: "image/png", bytes: png() }] });
   await w.look();
-  assert.deepEqual([w.became().slice(-3), (await w.ticket(2)).messages.map((m) => [m.body, m.attachments.length])], [["answer #2", "waiting empty #2", "waiting empty #2"], [["(alleen een afbeelding)", 1]]]);
+  assert.deepEqual([w.became().slice(-4), (await w.ticket(2)).messages.map((m) => [m.body, m.attachments.length])], [["answer #2", "waiting empty #2", "waiting empty #2", "answer #2"], [["(alleen een afbeelding)", 1], ["Hoi,", 1]]]);
   // A mail with a signature that a program can check is an ordinary mail.
   await w.mail({ itemClass: "IPM.Note.SMIME.MultipartSigned", text: "Ondertekend.", files: [{ name: "smime.p7s", contentType: "application/pkcs7-signature", bytes: Buffer.from("a") }] });
   assert.equal((await w.ticket(3)).body, "Ondertekend.");
@@ -261,8 +263,8 @@ test("files come along: pictures to look at, others to download, and what stays 
   const { attachments, files: others, mail } = await w.ticket();
   assert.deepEqual(attachments.map(({ name, type, width }) => [name, type, width]), [["scherm.png", "image/png", 640]]);
   assert.deepEqual(others.map(({ name, size }) => [name, size]), [["Bon 12.pdf", pdf.length]]);
-  assert.deepEqual([mail!.leftOut, mail!.small], [[{ name: "macro.docm", why: "kind" }, { name: "Kosten $&", why: "kind" }], 1]);
-  assert.match(lastTo(jan).text, /Dit kon niet mee: macro\.docm, Kosten \$&\. Het staat nog in de mailbox\./);
+  assert.deepEqual([mail!.leftOut, mail!.small], [[{ name: "macro.docm", why: "kind" }, { name: "Kosten $&", why: "link" }], 1]);
+  assert.match(lastTo(jan).text, /Dit kon niet mee: macro\.docm, Kosten \$&\. Stuur het kleiner, of als pdf of foto\./);
   assert.match(lastTo(fixer).text, /There is a picture with it\. You can see it in Rond\. There is a file with it\. You can find it in Rond\./);
 
   const url = `/api/attachments/${others[0]!.id}`;
@@ -302,6 +304,9 @@ test("a full disk: the ticket is there, without the file", async ({ mock }) => {
 
 test("the reporter answers: a reply with only the new words, a photo along with it, and a closed ticket stays closed", async () => {
   await w.mail();
+  w.box.answer(lastTo(jan).raw, { words: "Ook in studio 3." });
+  await w.look();
+  assert.match(lastTo(fixer).text, /Nobody has it now\. Can you take it\? You do that in Rond\./);
   await act(fixer, 1, "take");
   await act(fixer, 1, "messages", { body: "Which cable?", waiting: true });
   await w.sent();
@@ -328,7 +333,7 @@ test("the reporter answers: a reply with only the new words, a photo along with 
   await w.look();
   assert.deepEqual([(await w.ticket()).status, (await w.said()).at(-1)], ["done", ["reply", "jan", "Bedankt!"]]);
   assert.match(lastTo(fixer).text, /This report is done already\. Not solved after all\? Then open it again\./);
-  assert.deepEqual(w.became(), ["ticket #1", ...Array(5).fill("answer #1")]);
+  assert.deepEqual(w.became(), ["ticket #1", ...Array(6).fill("answer #1")]);
 });
 
 test("a colleague answers: what the mail said decides whether the reporter reads it, and in doubt it is a note", async () => {
@@ -378,7 +383,8 @@ test("colleagues who mail each other, with the mailbox in Cc: one report, and wh
   const first = await w.mail({ to: ["fixer@example.com"], cc: [BOX] });
   const all = { answers: first.fields.internetMessageId, subject: "RE: Geen geluid", to: ["jan@example.com"], cc: [BOX] };
   await w.mail({ ...all, from: "fixer@example.com", text: "Is the switch on?" });
-  assert.deepEqual([w.became(), await w.said()], [["ticket #1", "answer #1"], [["reply", "fixer", "Is the switch on?"]]], "jan has it already");
+  assert.deepEqual([w.became(), await w.said()], [["ticket #1", "answer #1"], [["reply", "fixer", "Is the switch on?"]]]);
+  assert.equal(mails().filter((mail) => mail.to === "jan").length, 1, "he has it already, so Rond does not mail it once more");
   w.person("bert");
   await w.mail({ ...all, from: "bert@example.com", text: "Bij mij doet hij het." });
   assert.equal(w.became().at(-1), "waiting notInReport #1");
@@ -389,6 +395,42 @@ test("colleagues who mail each other, with the mailbox in Cc: one report, and wh
   const { title, body } = await w.ticket(2);
   assert.deepEqual([title, /^Kan iemand hier wat mee\?[^]*luisteraar@example\.net[^]*Het geluid is te zacht\.$/.test(body)], ["Klacht", true]);
   assert.ok(w.graph.mails.every(({ raw }) => received(raw).to.endsWith("@example.com")));
+});
+
+test("colleagues talk about a report below a mail of Rond: whoever reported it reads nothing of that", async () => {
+  const anna = w.person("anna", ["fixer"]);
+  await w.mail();
+  const { messageId, text } = received(lastTo(fixer).raw);
+  const head = (from: string, to: string) => `\r\n\r\nVan: ${from} <${from}@example.com>\r\nVerzonden: zaterdag 26 december 2026 9:30\r\nAan: ${to} <${to}@example.com>\r\nOnderwerp: RE: [#1] Geen geluid\r\n\r\n`;
+  const talk = `${head("fixer", "anna")}He always does that.${head("support", "fixer")}${text}`;
+  const theirs = { answers: "<between@example.com>", references: `${messageId} <between@example.com>`, subject: "RE: [#1] Geen geluid" };
+  const before = mails().length;
+  await w.mail({ ...theirs, from: "anna@example.com", text: `I know.${talk}` });
+  // Not even when jan himself has it in his answer: his colleagues said it to him, not to Rond.
+  await w.mail({ ...theirs, text: `Het werkt weer.${talk}` });
+  await w.mail({ ...theirs, text: talk });
+  assert.deepEqual([w.became().slice(1), await w.said()], [["answer #1", "answer #1", "waiting empty #1"], [["note", "anna", "I know."], ["reply", "jan", "Het werkt weer."]]]);
+  assert.deepEqual((await w.ticket()).messages.map((m) => m.mail!.cut), [true, true], "the ticket says that there is more in the mail");
+  assert.equal(mails().slice(before).some((mail) => mail.to === "jan"), false);
+  const last = async () => {
+    const { kind, body, mail } = (await w.ticket(1, anna)).messages.at(-1)!;
+    return [kind, body.split("\n")[0], body.includes("He always does that."), mail!.cut];
+  };
+  // By hand it is the same, but when he wrote nothing himself all of it comes along.
+  w.person("kees");
+  await w.mail({ ...theirs, from: "kees@example.com", text: `Bij mij ook.${talk}` });
+  for (const expected of [["note", "Bij mij ook.", false, true], ["note", "Van: fixer <fixer@example.com>", true, undefined]]) {
+    await ok(w.admin("POST", `/api/settings/mailbox/mails/${(await w.piles()).check[0]!.id}/add`, { ticketId: 1 }));
+    assert.deepEqual(await last(), expected);
+  }
+  // Who answers Rond itself, put that talk in it for us. The same when nobody knows what he answers.
+  for (const answers of [received(lastTo(jan).raw).messageId, undefined]) {
+    await w.mail({ answers, subject: "RE: [#1] Geen geluid", text: `Dit kreeg ik:${talk}` });
+    assert.deepEqual(await last(), ["reply", "Dit kreeg ik:", true, undefined]);
+  }
+  // What was quoted is in Rond already: then there is nothing more to see.
+  await w.mail({ answers: w.box.items[0]!.fields.internetMessageId, from: "anna@example.com", subject: "RE: Geen geluid", to: [BOX, "jan@example.com"], text: "Kom er aan.\r\n\r\nOp za 26 dec 2026 om 9:00 schreef Jan <jan@example.com>:\r\n\r\n> Er is geen geluid." });
+  assert.deepEqual(await last(), ["reply", "Kom er aan.", false, undefined]);
 });
 
 test("somebody who has nothing to do with a ticket cannot get in with an answer, with or without an account", async () => {
@@ -437,6 +479,15 @@ test("which ticket an answer is for: by the mail that it answers, or by the numb
   await w.mail({ answers, subject: "RE: [#1] Geen geluid" });
   assert.equal(w.became().at(-1), "waiting whichReport", "that ticket is gone");
   assert.ok(second);
+});
+
+test("somebody uses the id of a mail of another: answers to that one still find the first report", async () => {
+  const { internetMessageId } = (await w.mail()).fields;
+  w.person("kees");
+  await w.mail({ from: "kees@example.com", subject: "Iets anders", messageId: internetMessageId, ...later(60) });
+  assert.deepEqual(w.became(), ["ticket #1", "ticket #2"]);
+  await w.mail({ answers: internetMessageId, subject: "RE: Geen geluid", text: "Nog steeds.", ...later(120) });
+  assert.deepEqual([w.became().at(-1), await w.said()], ["answer #1", [["reply", "jan", "Nog steeds."]]]);
 });
 
 test("an answer to a mail that did not work yet waits until that one is through", async ({ mock }) => {
@@ -639,7 +690,7 @@ test("by hand: added to a ticket, as a reply of who reported it or else as a not
   const add = async (reason: string, body: object) => ok(w.admin("POST", `/api/settings/mailbox/mails/${(await w.piles()).check.find(waiting(reason))!.id}/add`, body));
   const { id } = (await w.piles()).check[0]!;
   await refused(w.admin("POST", `/api/settings/mailbox/mails/${id}/add`, { ticketId: 99 }), 404, "ticket_unknown");
-  await add("unsure", { ticketId: 1 });
+  assert.deepEqual(await add("unsure", { ticketId: 1 }), { ticketId: 1, note: false });
   w.box.answer(mails()[0]!.raw, { from: "kees@example.com", name: "Kees", words: "Bij mij ook." }); // nobody knows kees yet
   await w.look();
   await add("notInReport", { ticketId: 1 });
@@ -647,7 +698,7 @@ test("by hand: added to a ticket, as a reply of who reported it or else as a not
   const quoted = received(mails()[0]!.raw).text.split("\r\n");
   await w.mail({ answers: received(mails()[0]!.raw).messageId, subject: "RE: [#1] Geen geluid", text: [quoted[0], ...quoted.slice(1, 4), "Ja, die.", ...quoted.slice(4)].join("\r\n") });
   assert.equal(w.became().at(-1), "waiting empty #1");
-  await add("empty", { ticketId: 1 });
+  assert.deepEqual(await add("empty", { ticketId: 1 }), { ticketId: 1, note: true });
   const said = await w.said();
   // The ticket does not say "Nog iets" anywhere else. It does say what kees answers to.
   assert.deepEqual(said.slice(0, 2), [["reply", "jan", "Nog iets\n\nHet is ook in studio 3."], ["note", "Kees", "Bij mij ook."]]);

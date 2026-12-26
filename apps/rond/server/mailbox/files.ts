@@ -16,8 +16,10 @@ const MOST_PIXELS = 50_000_000;
 const EXTRA = 64 * 1024;
 
 const FILE = "#microsoft.graph.fileAttachment";
+/** Something in OneDrive or SharePoint, that the sender shared instead of sending it along. */
+const LINK = "#microsoft.graph.referenceAttachment";
 /** Digital signatures, and what Outlook puts in the place of a picture that it did not load. Nobody misses them. */
-const RUBBISH = /^(smime\.p7s|signature\.asc|~WRD\d+\.jpg)$/i;
+const RUBBISH = /^(smime\.p7[ms]|signature\.asc|~WRD\d+\.jpg)$/i;
 /** A program never gets the words of a mail that is encrypted (Purview, S/MIME). One that is only signed is readable. */
 const isLocked = ({ name, contentType }: ListedFile) => /^message(_v\d)?\.rpmsg$/i.test(name ?? "") || (/^smime\.p7m$/i.test(name ?? "") && !/^multipart\/signed\b/i.test(contentType ?? ""));
 /** What stands in for a file while Defender looks at it ("Dynamic Delivery"). */
@@ -63,7 +65,8 @@ const isSmall = ({ width, height }: { width: number; height: number }) => Math.m
 /** A picture that Rond shows, a logo that nobody has to see (null), or why it stays out. */
 function picture(name: string, data: Buffer): Along["taken"][number] | LeftOut["why"] | null {
   const seen = look(data);
-  if (!seen?.width || !seen.height || seen.width * seen.height > MOST_PIXELS) return "kind";
+  if (!seen?.width || !seen.height) return "kind";
+  if (seen.width * seen.height > MOST_PIXELS) return "size";
   const small = isSmall(seen);
   if (seen.type === "image/gif") return small ? null : "kind";
   if (seen.type !== "image/jpeg") return { ...seen, name, data, small };
@@ -102,7 +105,8 @@ export async function bring(graph: Pick<GraphMail, "files" | "file">, mailbox: s
     if (CHECKING.test(one.name ?? "")) {
       orLater(new Error("Defender is still looking at a file"));
       leave("failed");
-    } else if (one["@odata.type"] !== FILE || (!isFile && !isPicture)) leave("kind"); // a link to OneDrive, a mail, an appointment
+    } else if (one["@odata.type"] === LINK) leave("link");
+    else if (one["@odata.type"] !== FILE || (!isFile && !isPicture)) leave("kind"); // also a mail or an appointment
     else if (along.taken.filter((file) => !file.small).length >= MOST_FILES) leave("count");
     else if ((one.size ?? 0) - EXTRA > most) leave("size");
     else {

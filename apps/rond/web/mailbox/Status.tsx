@@ -18,16 +18,20 @@ export function showSwitched(mailbox: Mailbox) {
   requestAnimationFrame(() => document.getElementById(STATUS)?.focus());
 }
 
+/** Microsoft needs two hours at most. After that it does not come by itself any more. */
+export const waitsTooLong = ({ state, startAt }: Mailbox) => state === "waiting" && Date.now() - Date.parse(startAt!) > 2 * 60 * 60_000;
+
 /** Reading is off. Says why when that is not how it began, and what has to come first when it cannot be turned on. */
 export function Off({ mailbox: { off, address, domains } }: { mailbox: Mailbox }) {
   const { t } = useTranslation();
-  const why = off === "moved" && !address ? "movedAway" : off !== "never" && off;
+  const why = off !== "never" && off;
   const first = !address ? "mailbox_needs_microsoft" : domains.length === 0 ? "mailbox_needs_domain" : off === "tooWide" && "mailbox_too_wide";
   if (!why && !first) return null;
   return (
     <Alert tone={why === "byHand" && !first ? "info" : "warn"}>
       {why && <p className="font-semibold">{t(`mailbox.offs.${why}.title`)}</p>}
-      {first ? <Why error={first} /> : <p>{t(`mailbox.offs.${why}.text`, { address })}</p>}
+      {first ? <Why error={first} /> : why !== "byHand" && <p>{t(`mailbox.offs.${why}.text`, { address })}</p>}
+      {why && why !== "restored" && <p>{t("mailbox.missed")}</p>}
     </Alert>
   );
 }
@@ -53,6 +57,7 @@ export function Status({ mailbox }: { mailbox: Mailbox }) {
   const time = (iso: string) => formatMoment(iso, i18n.language);
   const next = nextAt && t("mailbox.next", { time: time(nextAt) });
   const refused = error === "mailbox_denied";
+  const tooLong = waitsTooLong(mailbox);
 
   const look = async () => {
     setBusy(true);
@@ -83,8 +88,8 @@ export function Status({ mailbox }: { mailbox: Mailbox }) {
               </p>
             </Alert>
           ) : state === "waiting" && (!error || refused) ? (
-            <Alert>
-              {t("mailbox.waitingText")} {next}
+            <Alert tone={tooLong ? "warn" : "info"}>
+              {t(tooLong ? "mailbox.waitingLong" : "mailbox.waitingText")} {next}
             </Alert>
           ) : (
             error && (
@@ -129,7 +134,7 @@ export function Status({ mailbox }: { mailbox: Mailbox }) {
           </dl>
           {state === "ok" && !lastMail && <p className="[overflow-wrap:anywhere]">{t("mailbox.tryIt", { address })}</p>}
           {state === "ok" && mailbox.othersClosed === null && <Alert tone="warn">{t("mailbox.othersUnknown")}</Alert>}
-          {!mailbox.alerts && (
+          {address && !mailbox.alerts && (
             <Alert tone="warn">
               {t("mailbox.noAlerts")}{" "}
               <Link to="/settings/mail" className="font-semibold underline underline-offset-3">

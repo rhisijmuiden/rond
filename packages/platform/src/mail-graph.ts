@@ -77,6 +77,7 @@ async function askToken({ tenantId, clientId, clientSecret }: Readonly<SsoConfig
   const res = await fetch(`${authority()}/${tenantId}/oauth2/v2.0/token`, {
     method: "POST",
     body: new URLSearchParams({ grant_type: "client_credentials", client_id: clientId, client_secret: clientSecret, scope: "https://graph.microsoft.com/.default" }),
+    redirect: "error", // the secret goes nowhere else
     signal: AbortSignal.timeout(15_000),
   }).catch((err: Error) => Promise.reject(failed(reason(err))));
   const answer = (await res.json().catch(() => null)) as { access_token?: string; expires_in?: number; error?: string; error_description?: string } | null;
@@ -126,6 +127,7 @@ interface Answer {
   /** For the log. Without the words of Microsoft, because those can have an address in them. */
   said: string;
   retryAfterS?: number;
+  date: string | null;
 }
 
 /** All of it, or null when it is larger than allowed. Nobody says beforehand how large it is, so count. */
@@ -204,7 +206,7 @@ export class GraphMail {
     for (let first = true; ; first = false) {
       const access = this.signIn();
       const headers = { ...init.headers, authorization: `Bearer ${await access.token}`, "client-request-id": randomUUID(), "user-agent": "Rond" };
-      const res = await fetch(url, { ...init, headers });
+      const res = await fetch(url, { ...init, headers, redirect: "error" });
       if (!renewAfter.includes(res.status)) return res;
       this.forget(access);
       if (!first) return res;
@@ -260,7 +262,7 @@ export class GraphMail {
   private async ask(url: string, { text = false, atMost = 5 * MB, minutes = 1 }): Promise<Answer> {
     const prefer = `IdType="ImmutableId"${text ? ', outlook.body-content-type="text"' : ""}`;
     try {
-      const res = await this.call(url, { headers: { prefer }, redirect: "error", signal: AbortSignal.timeout(minutes * 60_000) }, [401]);
+      const res = await this.call(url, { headers: { prefer }, signal: AbortSignal.timeout(minutes * 60_000) }, [401]);
       const { status } = res;
       const good = status === 200;
       const body = await whole(res, good ? atMost : 65_536);
@@ -268,7 +270,7 @@ export class GraphMail {
       const wrong = good ? (body ? "not what was asked for" : "larger than allowed") : /^\w+$/.test(code) && code;
       const id = res.headers.get("request-id");
       const said = [`HTTP ${status}`, wrong, id && `request-id ${id}`].filter(Boolean).join(", ");
-      return { status, body, code, said, retryAfterS: retryAfter(res) };
+      return { status, body, code, said, retryAfterS: retryAfter(res), date: res.headers.get("date") };
     } catch (err) {
       throw err instanceof HttpError ? noToken(err) : new MailboxTrouble(502, "mailbox_unreachable", { cause: new Error(reason(err as Error)), counts: true });
     }
@@ -289,12 +291,12 @@ export class GraphMail {
     }
   }
 
-  /** Is it a mailbox, and may Rond read it? */
+  /** Is it a mailbox, and may Rond read it? `now` is by the clock of Microsoft, which also puts the moment on every mail. */
   async inbox(mailbox: string) {
     const got = await this.question(`${box(mailbox)}/mailFolders/inbox?$select=id,totalItemCount`);
     const total = parsed(got.body)?.totalItemCount;
     if (got.status !== 200 || typeof total !== "number") throw trouble(got);
-    return { total };
+    return { total, now: new Date(Date.parse(got.date ?? "") || Date.now()).toISOString() };
   }
 
   /** Page by page, newest first, from this moment on. */
@@ -322,7 +324,10 @@ export class GraphMail {
   async files(mailbox: string, id: string) {
     const all: ListedFile[] = [];
     // Without $select the files themselves are in the list.
-    for await (const page of this.pages<ListedFile>(`${box(mailbox)}/messages/${encodeURIComponent(id)}/attachments?$select=id,name,contentType,size,isInline`, "/attachments", fault)) all.push(...page);
+    for await (const page of this.pages<ListedFile>(`${box(mailbox)}/messages/${encodeURIComponent(id)}/attachments?$select=id,name,contentType,size,isInline`, "/attachments", fault)) {
+      all.push(...page);
+      if (all.length > 300) break; // nobody sends so many, and a list without an end fills the memory
+    }
     return all;
   }
 

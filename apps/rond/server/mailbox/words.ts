@@ -40,7 +40,7 @@ const FIELD = /^[\s>]*\*{0,2}(?:from|sent|date|to|cc|bcc|subject|reply-to|import
 const LABEL = /^[\s>]*\*{0,2}[^\s:<>@][^:<>@]{0,24}\s?:\*{0,2}(?=\s|$)/;
 const WHEN = /\b\d{1,2}[:.h]\d{2}\b|\b(?:19|20)\d{2}\b|\b\d{1,2}[-/.]\s?\d{1,2}[-/.]\s?\d{2,4}\b/;
 const ADDRESS = /[^\s<>@"']@[^\s<>@"']/;
-const ONLY_ADDRESS = /^[\s>*]*<?[^\s<>@"']+@[^\s<>@"']+>?\s?:[\s*]*$/;
+const ONLY_ADDRESS = /^[\s>*]*<?[^\s<>@"'*][^\s<>@"']*@[^\s<>@"']+>?\s?:[\s*]*$/;
 const WROTE = /(?:wrote|schreef|geschreven|verzond|schrieb|geschrieben|écrit|escribió|escreveu|scritto|skrev|napisał)/i;
 const STARTS = /^[\s>*]*(?:op|on|am|le|el|em|il|den|dnia|w dniu|\d{1,4}[-/.]\d{1,2}|\d{1,2}\s)(?![\p{L}])/iu;
 // What a phone or an app adds by itself: a whole line, only at the end, and only with the name of a device or an app in it.
@@ -58,6 +58,12 @@ const DEVICE = new RegExp(
 );
 // What Microsoft puts on top of a mail from somebody who does not write often ("first contact safety tip"): in a first mail, and above our line in a quote.
 const TIP = /^[\s>*|[]*(?:you don.?t often get e-?mail from|some people who received this message don.?t often get e-?mail from)\b/i;
+
+// What says nothing by itself, above a quoted mail: "Hoi Anna,", a signature, or "zie mijn antwoorden hieronder". Then the answer stands between the quoted lines.
+const GREETING = /^(?:hoi|hallo|hi|hey|hello|beste|dag|goede(?:morgen|middag|navond|avond|dag)|dear|good (?:morning|afternoon|evening))(?:(?:\s+[^\s,.!?:]+){0,4}\s?,|(?:\s+[^\s,.!?:]+)?[.!]?)$/i;
+const CLOSING = /^(?:--$|(?:met )?(?:vriendelijke|hartelijke) groet|groet(?:en|jes)?(?!\p{L})|mvg(?!\p{L})|(?:(?:kind|best|warm) )?regards(?!\p{L}))/iu;
+const ANSWERS = /(?<!\p{L})(?:zie|antwoord(?:en)?|geantwoord|reacties?|gereageerd|opmerkingen|see|answer(?:s|ed)?|repl(?:y|ies|ied)|comments?)(?!\p{L})/iu;
+const BELOW = /(?<!\p{L})(?:hieronder|onderstaande?|zie onder[.:!]*$|tussen de (?:regels|tekst|vragen)|below|inline|between the lines|in (?:het )?(?:rood|blauw|groen|red|blue|green))(?!\p{L})/iu;
 
 const QUOTED = /^\s*>/;
 const blank = (line: string) => !/[^\s>*|]/.test(line);
@@ -86,24 +92,35 @@ function withoutLast(list: string[]) {
 /** "[cid:image001.png@01DC...]", "[image]" and "<https://...>" do not count as words. An emoji does, and so does a single "?". */
 const hasWords = (text: string) =>
   /[\p{L}\p{N}\p{Extended_Pictographic}?!]/u.test(text.replace(/\[(?:cid|image|afbeelding|https?|data)\b[^\]\n]{0,300}\]/gi, " ").replace(/<https?:[^\s<>]*>/gi, " "));
+function isNoAnswer(text: string) {
+  const list = text.split("\n").filter((line) => !blank(line));
+  if (GREETING.test(list[0]!)) list.shift();
+  const end = list.findIndex((line) => CLOSING.test(line));
+  const said = end < 0 ? list : list.slice(0, end);
+  const last = said.at(-1) ?? "";
+  return !last || (said.join(" ").length < 120 && ANSWERS.test(last) && BELOW.test(last));
+}
 
-/** Where the "From: / Sent: / To: / Subject:" that ends the list begins, or -1. In a language we do not know it has to name our mail, or hold an address or a date. */
+/** Whether a mail program put the header of a quoted mail in these lines. */
+const hasHeader = (list: string[]) => list.filter((line) => FIELD.test(line)).length > 2 || (WROTE.test(list.join(" ")) && WHEN.test(list.join(" ")));
+
+/** Where the "From: / Sent: / To: / Subject:" that ends the list begins, or -1. In a language we do not know it has to name our mail, or say when it was sent: "Name: / Phone: / E-mail:" is what somebody wrote. */
 function fieldsAtEnd(list: string[], mine: Mine) {
   let start = -1;
   let known = 0;
   let labels = 0;
   let ours = false;
-  let proof = false;
+  let dated = false;
   for (let i = list.length - 1; i >= 0 && list.length - i <= 14 && !blank(list[i]) && !RULE.test(list[i]) && !ANY_BANNER.test(list[i]); i--) {
     ours ||= mine(list[i]);
-    proof ||= ADDRESS.test(list[i]) || WHEN.test(list[i]);
+    dated ||= /\b(?:19|20)\d{2}\b/.test(list[i]) && /\b\d{1,2}[:.h]\d{2}\b/.test(list[i]);
     if (FIELD.test(list[i])) known++;
     if (LABEL.test(list[i])) {
       labels++;
       start = i;
     }
   }
-  return known >= 3 || (labels >= 2 && ours) || (labels >= 3 && proof) ? start : -1;
+  return known >= 3 || (labels >= 2 && ours) || (labels >= 3 && dated) ? start : -1;
 }
 
 /** Where the "On 21 Dec 2026, at 10:15, Support <support@example.com> wrote:" that ends the list begins, or -1. It can be cut into several lines. */
@@ -122,23 +139,25 @@ function wroteAtEnd(list: string[], mine: Mine) {
 }
 
 /**
- * Takes away what the mail program put between the answer and the quoted mail. The hidden preview line of our own mail
- * can stand between that header and our line; then the header has to name our mail.
+ * Takes away what the mail program put between the answer and the quoted mail. Something can stand between that header and
+ * our line; then the header has to name our mail. Gives those lines: the hidden preview line of our mail, or what he typed there.
  */
 function withoutHeader(list: string[], mine: Mine) {
   trim(list);
   let start = -1;
+  let between: string[] = [];
   for (let end = list.length; start < 0 && end > 0 && end > list.length - 8; end--) {
     const part = list.slice(0, end);
     if (blank(part.at(-1)!)) continue;
     start = fieldsAtEnd(part, mine);
     if (start < 0) start = wroteAtEnd(part, mine);
     if (end < list.length && !part.slice(start).some(mine)) start = -1;
+    if (start >= 0) between = list.slice(end);
   }
   if (start >= 0) list.length = start;
   trim(list);
   while (list.length && (RULE.test(list.at(-1)!) || BANNER.test(list.at(-1)!) || (ANY_BANNER.test(list.at(-1)!) && (start >= 0 || WROTE.test(list.at(-1)!))))) withoutLast(list);
-  return list;
+  return between;
 }
 
 function withoutDevice(list: string[]) {
@@ -150,7 +169,7 @@ function withoutDevice(list: string[]) {
   return list;
 }
 
-/** Only when our line is not there: where a quoted mail begins, in Dutch and English. -1 = no idea. */
+/** Where the first quoted mail begins, in Dutch and English. -1 = no idea. */
 function quoteStart(list: string[], mine: Mine) {
   for (let i = 0; i < list.length; i++) {
     if (blank(list[i])) continue;
@@ -161,8 +180,9 @@ function quoteStart(list: string[], mine: Mine) {
     if (WROTE.test(list[i])) {
       // Gmail breaks inside the address: "Op 12 december 2016 19:05 schreef Support <" and "support@example.com>:"
       const end = /:[\s*]*$/.test(list[i]) ? i : ONLY_ADDRESS.test(list[i + 1] ?? "") ? i + 1 : -1;
-      const start = end < 0 ? -1 : wroteAtEnd(list.slice(0, end + 1), mine);
-      if (start >= 0) return start;
+      const from = Math.max(0, end - 3); // it looks at no more than four lines
+      const start = end < 0 ? -1 : wroteAtEnd(list.slice(from, end + 1), mine);
+      if (start >= 0) return from + start;
     }
   }
   return -1;
@@ -174,34 +194,56 @@ const sign = (part: string) => new RegExp(`(?<![\\p{L}\\p{N}])${part.replace(/[.
 /**
  * The new words in the plain text of a mail. `opens`: it opens a ticket, or it is a forward; without our line only the line of a
  * phone goes then. `ours`: what only the header of our own mail holds, so the address and the name that Rond sends from, and
- * "[#12]". The text is empty when there is only a picture, or when somebody has to look. `line`: our line was in it, so it answers
- * a mail of Rond. `says`: who that line said would read the answer.
+ * "[#12]". `direct` false: it answers a mail that is not of Rond, so what is quoted can be talk between colleagues. `files`: how
+ * many somebody sent along; with those a greeting is enough. The text is empty when there is only a picture, or when somebody has
+ * to look. `line`: our line was in it, so it answers a mail of Rond. `says`: who that line said would read the answer. `cut`:
+ * another mail stands in it, and that stayed out.
  */
-export function newWords(text: string, { opens = false, ours = [] }: { opens?: boolean; ours?: string[] } = {}): { text: string; line: boolean; says?: "reply" | "note" } {
+export function newWords(
+  text: string,
+  { opens = false, ours = [], direct = true, files = 0 }: { opens?: boolean; ours?: string[]; direct?: boolean; files?: number } = {},
+): { text: string; line: boolean; says?: "reply" | "note"; cut?: true } {
   const list = toLines(text);
   const signs = ours.filter(Boolean).map(sign);
   const mine: Mine = (line) => signs.some((one) => one.test(line));
   const at = list.findIndex((line) => OURS.test(line));
   const line = at >= 0;
-  const says = line ? saidBy(list[at], list[at + 1]) : undefined;
-  const answer = (words: string) => ({ text: hasWords(words) ? words : "", line, says });
+  let says = line ? saidBy(list[at], list[at + 1]) : undefined;
+  const answer = (words: string, cut = false) => ({ text: hasWords(words) ? words : "", line, says, ...(cut && { cut }) });
 
   if (line) {
     // With a ">" in front of our line, the lines with one right above it are of our mail too: the hidden preview line, or a header.
-    const top = QUOTED.test(list[at]) ? list.findLastIndex((line, i) => i < at && !QUOTED.test(line)) + 1 : at;
-    const above = toText(withoutDevice(withoutHeader(list.slice(0, top), mine)));
-    if (hasWords(above)) return answer(above);
+    const quoted = QUOTED.test(list[at]);
+    const top = quoted ? list.findLastIndex((line, i) => i < at && !QUOTED.test(line)) + 1 : at;
+    const before = list.slice(0, top);
+    // Apple Mail puts its "On ... wrote:" behind the ">" as well. Then he wrote all that stands above it.
+    const between = hasHeader(list.slice(top, at)) ? [] : withoutHeader(before, mine);
+    // Another mail between his words and ours is the one that he answers. Then our line said nothing to him.
+    const other = quoteStart(before, mine);
+    const deeper = /^\s*>\s*>/.test(list[at]);
+    if (says === "reply" && (other >= 0 || deeper)) says = undefined;
+    const talk = !direct && other >= 0;
+    let above = toText(withoutDevice(talk ? before.slice(0, other) : before));
     // Nothing left, and what went was not certainly a header ("Times: / From: 10:00 / To: 12:00"): then it is what he wrote.
     const gone = list.slice(0, at);
-    const header = gone.some(mine) || gone.filter((line) => FIELD.test(line)).length > 2 || (WROTE.test(gone.join(" ")) && WHEN.test(gone.join(" ")));
-    if (!header && hasWords(toText(withoutDevice([...gone])))) return answer(toText(gone));
+    if (!hasWords(above) && !talk && !gone.some(mine) && !hasHeader(gone) && hasWords(toText(withoutDevice([...gone])))) above = toText(gone);
+    // Our line asks for it: typed right above it, so below the header. Our preview line can stand there too: the heading of our mail, and more.
+    const first = list.slice(at + 1).filter((line) => !blank(line)).slice(0, 3);
+    const isOurs = (line: string) => (quoted && QUOTED.test(line)) || first.some((one) => line.trim().startsWith(`${one.trim()}.`));
+    const typed = talk ? "" : toText(withoutDevice(between.filter((line) => !isOurs(line))));
     // Typed below or between: only certain when the quoted lines have a ">" in front.
-    return answer(QUOTED.test(list[at]) ? toText(withoutDevice(list.slice(at).filter((line) => !QUOTED.test(line)))) : "");
+    const under = quoted ? list.slice(at).filter((line) => !QUOTED.test(line)) : [];
+    const signature = under.indexOf("--");
+    const below = toText(withoutDevice(signature < 0 ? under : under.slice(0, signature)));
+    const words = [above, typed, below].filter(hasWords);
+    return answer(!files && words.at(-1) === above && isNoAnswer(above) ? "" : words.join("\n\n"), talk || deeper);
   }
   if (opens) return answer(toText(withoutDevice([...list]))); // a phone writes under its first mail as well
   const start = quoteStart(list, mine);
   const above = start < 0 ? "" : toText(withoutDevice(list.slice(0, start)));
-  return answer(hasWords(above) ? above : toText(withoutDevice(list)));
+  if (!hasWords(above)) return answer(start < 0 || direct ? toText(withoutDevice(list)) : "");
+  // The header of our own mail names us. Any other mail he put in himself, or it is the one that he answers.
+  return answer(!files && isNoAnswer(above) ? "" : above, !list.slice(start, start + 9).some(mine));
 }
 
 /** Never half an emoji. */
@@ -233,6 +275,6 @@ export function words(mail: { opens: boolean; subject: string | null; text: stri
   }
   // No title, too long for one, or too short to be one: then the subject stands above the text, so that nothing of it is lost.
   if (title !== subject && /[\p{L}\p{N}]/u.test(subject)) body = `${subject}\n\n${body}`.trim();
-  if (!body) body = !mail.files.length ? say.onlySubject : mail.files.every((file) => file.picture) ? say.onlyPicture : say.onlyFile;
+  if (!body) body = !mail.files.length ? (subject ? say.onlySubject : say.nothing) : mail.files.every((file) => file.picture) ? say.onlyPicture : say.onlyFile;
   return { title, body: atMost(body, MOST_TEXT), cut: body.length > MOST_TEXT };
 }

@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Category, Mailbox } from "../contract";
 import { useNameOf } from "../tickets/parts";
-import { URL, showSwitched } from "./Status";
+import { URL, showSwitched, waitsTooLong } from "./Status";
 import { Why } from "./Why";
 
 /** What somebody has to know before Rond reads a mailbox. */
@@ -22,8 +22,9 @@ export function About({ mailbox: { address, domains, off } }: { mailbox: Mailbox
 }
 
 /** The commands that let Rond in. Folded when somebody has done that before: they are only needed again when it does not work. */
-export function Permission({ mailbox: { address, state, off, error } }: { mailbox: Mailbox }) {
+export function Permission({ mailbox }: { mailbox: Mailbox }) {
   const { t } = useTranslation();
+  const { address, state, off, error } = mailbox;
   if (!address || state === "ok" || (state === "failing" && error !== "mailbox_denied")) return null;
   const steps = (
     <MicrosoftApp>
@@ -34,7 +35,7 @@ export function Permission({ mailbox: { address, state, off, error } }: { mailbo
       )}
     </MicrosoftApp>
   );
-  const known = state === "waiting" || off === "byHand" || off === "restored";
+  const known = (state === "waiting" && !waitsTooLong(mailbox)) || off === "byHand" || off === "restored" || off === "movedBack";
   return (
     <SettingsCard title={t("mailbox.permission")} description={t("mailbox.permissionIntro", { address })}>
       {known ? <More title={t("mailbox.permissionAgain")}>{steps}</More> : steps}
@@ -52,16 +53,24 @@ export function Choices({ on }: { on: boolean }) {
   const [tried, setTried] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const select = useRef<HTMLSelectElement>(null);
+  const addresses = useRef<HTMLInputElement>(null);
   const { draft, change } = form;
   if (!draft || !categories) return form.placeholder;
   const category = categories.find((c) => c.id === draft.categoryId);
-  const turnOn = async () => {
+  const whole = draft.own.every((address) => /^[^@]+@[^@]+\.[^@]+$/.test(address));
+  /** The server only says that something is not right, and not where. */
+  const isRight = () => {
     setTried(true);
-    if (!category) return select.current?.focus();
+    if (!category) select.current?.focus();
+    else if (!whole) addresses.current?.focus();
+    return !!category && whole;
+  };
+  const turnOn = async () => {
+    if (!isRight()) return;
     setBusy(true);
     setError(null);
     try {
-      showSwitched(await post<Mailbox>(`${URL}/on`, { categoryId: category.id, own: draft.own }));
+      showSwitched(await post<Mailbox>(`${URL}/on`, { categoryId: draft.categoryId, own: draft.own }));
     } catch (e) {
       setError(e);
     }
@@ -85,8 +94,8 @@ export function Choices({ on }: { on: boolean }) {
               </Select>
             )}
           </Field>
-          <Field label={t("mailbox.own")} hint={`${t("mailbox.ownHint")} ${t("mail.alertRecipientsHint")}`} optional>
-            {(f) => <ListInput {...f} inputMode="email" values={draft.own} onValues={(own) => change({ own })} placeholder="help@example.com" />}
+          <Field label={t("mailbox.own")} hint={`${t("mailbox.ownHint")} ${t("mail.alertRecipientsHint")}`} error={tried && !whole && t("mailbox.wholeAddresses")} optional>
+            {(f) => <ListInput {...f} ref={addresses} inputMode="email" values={draft.own} onValues={(own) => change({ own })} placeholder="help@example.com" />}
           </Field>
           {!!error && (
             <Alert tone="bad">
@@ -101,7 +110,7 @@ export function Choices({ on }: { on: boolean }) {
         </div>
       </SettingsCard>
       {/* Only when there is something to save: this page is mostly read, and the mails that wait stand on it. */}
-      {on && (form.dirty || form.result) && <SaveBar form={form} />}
+      {on && (form.dirty || form.result) && <SaveBar form={{ ...form, save: async () => void (isRight() && (await form.save())) }} />}
     </>
   );
 }

@@ -117,9 +117,13 @@ test("while Rond reads the mailbox, every mail says that you can answer it, and 
     // Exchange makes the text of an answer out of the HTML. So it has to be in there too, above the first word of the mail.
     const parts = [">Rond", "</head>", "</div>", `>${line}<`, "<h1", "</h1>"].map((part) => html.lastIndexOf(part));
     assert.deepEqual(parts.slice(1), parts.slice(1).toSorted((a, b) => a - b), kind);
-    assert.ok(text.endsWith(` ${texts[language].youCanAnswer}\n`) && !text.includes(texts[language].footer), kind);
+    // From which address, because that is how Rond knows who it is. And what happens when a colleague adds somebody.
+    const { youCanAnswer, withOthers, takeInRond, closedText, footer } = texts[language];
+    const said = [youCanAnswer.replace("{{address}}", `${EVERY[kind].to}@example.com`), withOthers, footer].map((one) => text.includes(` ${one}`));
+    assert.deepEqual(said, [kind !== "closed", answer === "reply", false], kind);
+    assert.equal(text.includes(`? ${takeInRond}\n`), ["new", "moved", "returned"].includes(kind), "nobody takes it by answering");
     assert.equal(replyTo, BOX);
-    if (kind === "closed") assert.ok(text.includes(texts[language].closedText.replace("{{actor}}", "fixer").replace("{{mailbox}}", BOX)), "an answer does not open it again");
+    if (kind === "closed") assert.ok(text.includes(closedText.replace("{{actor}}", "fixer").replace("{{mailbox}}", BOX)), "an answer does not open it again");
   });
 });
 
