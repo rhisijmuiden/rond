@@ -176,7 +176,7 @@ function trouble({ status, code, said, retryAfterS }: Answer, counts = false) {
   return new MailboxTrouble(what === "missing" ? 400 : 502, `mailbox_${what}`, { cause: new Error(said), retryAfterS, counts: counts && what === "unreachable" });
 }
 
-/** What it means for one mail or file. When it is about that one alone it is an ordinary error, and the next one can still work. */
+/** What it means for one mail or file. When it is about that one alone it is an ordinary error, and the next one can still work. A 200 is one that is too large. */
 function fault(got: Answer) {
   const { status, code = "", said } = got;
   const itself = [200, 400, 405, 500].includes(status) || code === "ErrorItemNotFound";
@@ -282,7 +282,8 @@ export class GraphMail implements ReadsMail {
       const body = await whole(res, good ? atMost : 65_536);
       const code = good ? undefined : parsed(body)?.error?.code;
       const wrong = good ? (body ? "not what was asked for" : "larger than allowed") : /^\w+$/.test(code) && code;
-      const said = [`HTTP ${status}`, wrong, `request-id ${res.headers.get("request-id")}`].filter(Boolean).join(", ");
+      const id = res.headers.get("request-id");
+      const said = [`HTTP ${status}`, wrong, id && `request-id ${id}`].filter(Boolean).join(", ");
       return { status, body, code, said, retryAfterS: retryAfter(res) };
     } catch (err) {
       throw err instanceof HttpError ? noToken(err) : new MailboxTrouble(502, "mailbox_unreachable", { cause: new Error(reason(err as Error)), counts: true });
@@ -349,8 +350,8 @@ export class GraphMail implements ReadsMail {
   /** What somebody allowed in Entra. For that Exchange cannot say which mailboxes. */
   async opensAll() {
     try {
-      const { roles = [] } = claims(await this.signIn().token);
-      return roles.filter((role) => /^(Mail|Mail-Advanced|MailboxItem)\./.test(role) && role !== "Mail.Send");
+      const { roles } = claims(await this.signIn().token);
+      return (Array.isArray(roles) ? roles : []).filter((role) => /^(Mail|Mail-Advanced|MailboxItem)\./.test(role) && role !== "Mail.Send");
     } catch (err) {
       throw noToken(err as HttpError);
     }

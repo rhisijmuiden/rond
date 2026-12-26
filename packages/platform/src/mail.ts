@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import type { Mail } from "nodemailer";
 import type SMTPPool from "nodemailer/lib/smtp-pool/index.js";
@@ -56,7 +57,7 @@ export interface MailMessage {
   date?: Date;
   /** Instead of the address in the settings. */
   replyTo?: string;
-  /** Message-IDs, with < and >: the mail that this one answers, and those before it. Then a mail program puts them together. */
+  /** The Message-ID of the mail that this one answers, and of those before it. Then a mail program puts them together. */
   inReplyTo?: string;
   references?: string;
 }
@@ -231,8 +232,9 @@ export class MailService {
       get outdated() {
         return isOutdated();
       },
-      send: ({ id, ...msg }: MailMessage) =>
-        t.sendMail({ from, replyTo: cfg.replyTo || undefined, signal: AbortSignal.timeout(timeoutMs), messageId: id && `<${id}@${from.address.split("@").pop()}>`, ...msg }).catch(this.forgetRefused),
+      // Every id has the same form. So when a mail comes back, whoever reads the mailbox sees that it was one of ours.
+      send: ({ id = randomUUID().replaceAll("-", ""), replyTo = cfg.replyTo || undefined, ...msg }: MailMessage) =>
+        t.sendMail({ from, replyTo, signal: AbortSignal.timeout(timeoutMs), messageId: `<${id}@${from.address.split("@").pop()}>`, ...msg }).catch(this.forgetRefused),
       close: () => t.close(),
     };
   }

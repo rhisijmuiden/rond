@@ -34,7 +34,8 @@ const pages = async (since = "2026-12-26T08:00:00.000Z", pageSize = 50) => {
 const outcome = (question: Promise<unknown>) =>
   question.catch((err) => (err instanceof MailboxTrouble ? [err.code, err.counts, ...(err.retryAfterS ? [err.retryAfterS] : [])] : "this one"));
 
-test("the five questions", async () => {
+test("the five questions", async ({ mock }) => {
+  const addresses = mock.method(globalThis, "fetch").mock.calls;
   const files = [{ name: "a.png", contentType: "image/png", bytes: Buffer.from("a picture"), isInline: true }, { name: null, type: "item" as const }];
   const { id } = graph.mailbox.deliver({ at: NOON, answers: "<1a2b@example.com>", files });
   const { inbox, read, files: list, file } = Object.fromEntries(["inbox", "read", "files", "file"].map((name) => [name, (t.p.mail.graph as any)[name].bind(t.p.mail.graph, BOX)]));
@@ -62,7 +63,32 @@ test("the five questions", async () => {
     `/users/support@example.com/messages/${id}/attachments?$select=id,name,contentType,size,isInline`,
     `/users/support@example.com/messages/${id}/attachments/${picture.id}/$value`,
   ]);
+  for (const { arguments: [url] } of addresses.slice(1)) assert.ok(String(url).startsWith(`${graph.base}/graph/v1.0/users/support%40example.com/`), String(url));
   assert.equal(graph.signIns.length, 1);
+});
+
+test("what comes back on a mail of Rond says which mail that was", async () => {
+  t.p.mail.saveConfig({ enabled: true, via: "microsoft", mailbox: BOX });
+  await t.p.mail.send({ to: "jan@example.com", subject: "[#12] Eén vraag over geluid in studio 2 en in de kantine", text: "Welke?", html: "<p>Welke microfoon?<br>Café &amp; bar</p>" });
+  const { raw } = graph.mails[0]!;
+  const id = /^Message-ID: (<[0-9a-f]{32}@example\.com>)\r$/m.exec(raw)![1]!;
+  const { mailbox } = graph;
+  const came = [mailbox.answer(raw), mailbox.answer(raw, { headers: null }), mailbox.bounce(raw, { parentsIn: "headers" }), mailbox.holiday(raw, { parentsIn: "properties" })];
+  const seen = [];
+  for (const item of came) {
+    const mail = (await t.p.mail.graph.read(BOX, item.id))!;
+    const line = mail.internetMessageHeaders?.find(({ name }) => name === "In-Reply-To")?.value;
+    const [kind, parent] = mail.singleValueExtendedProperties!;
+    seen.push([mail.subject, mail.from!.emailAddress!.address, kind!.value, line, parent?.value]);
+    if (item === came[0]) assert.match(mail.body!.content!, /^Het is de rode kabel\.\r\n[^]*\r\nOnderwerp: \[#12\] Eén vraag[^]*\r\nWelke microfoon\?\r\nCafé & bar$/);
+  }
+  const subject = "[#12] Eén vraag over geluid in studio 2 en in de kantine";
+  assert.deepEqual(seen, [
+    [`RE: ${subject}`, "jan@example.com", "IPM.Note", id, id],
+    [`RE: ${subject}`, "jan@example.com", "IPM.Note", undefined, id],
+    [`Onbestelbaar: ${subject}`, "MicrosoftExchange329e71ec88ae4615bbc36ab6ce41109e@example.onmicrosoft.com", "REPORT.IPM.Note.NDR", id, undefined],
+    [`Automatisch antwoord: ${subject}`, "jan@example.com", "IPM.Note.Rules.OofTemplate.Microsoft", undefined, id],
+  ]);
 });
 
 test("the list comes page by page, newest first, from that second on", async () => {
@@ -141,4 +167,143 @@ test("what Microsoft says about the mailbox stops the round, and what it says ab
   }
   assert.match(said.join(), /HTTP 403, ErrorAccessDenied, request-id \w{8}-/, "for the log");
   for (const secret of [BOX, encodeURIComponent(BOX), "Geen geluid", "Er is geen", "requested user", APP.clientSecret, ...graph.validAccess]) assert.ok(!said.join().includes(secret), secret);
+});
+
+test("sending and reading have one token; after a 401 there is a new one and one more try", async () => {
+  const { graph: mail } = t.p.mail;
+  t.p.mail.saveConfig({ enabled: true, via: "microsoft", mailbox: BOX });
+  await t.p.mail.send({ to: "jan@example.com", subject: "Hello", text: "Hi" });
+  await mail.inbox(BOX);
+  assert.equal(graph.signIns.length, 1);
+  graph.validAccess.clear();
+  assert.deepEqual(await mail.inbox(BOX), { total: 0 });
+  assert.equal(graph.signIns.length, 2);
+  graph.mailbox.play(/./, [401], 2);
+  assert.deepEqual([await outcome(mail.inbox(BOX)), graph.signIns.length], [["mailbox_denied", false], 3]);
+  await mail.inbox(BOX);
+  assert.equal(graph.signIns.length, 4, "the last one was no good either");
+  graph.mailbox.play(/./, "ErrorAccessDenied");
+  assert.deepEqual([await outcome(mail.inbox(BOX)), graph.signIns.length], [["mailbox_denied", false], 4], "what somebody opens in Exchange is not in a token");
+});
+
+test("without a token: Microsoft refuses the app, or it is only not there", async ({ mock }) => {
+  mock.timers.enable({ apis: ["Date"], now: NOON });
+  const { graph: mail } = t.p.mail;
+  const says = (error: string, number: number) => ({ error, error_description: `AADSTS${number}: Says Microsoft. Trace ID: 1` });
+  const refused: [Answer, string, string, number?][] = [
+    [[401, says("invalid_client", 7000215)], "mail_app_secret", "mail_app_secret"],
+    [[400, says("unauthorized_client", 700016)], "mail_app_unknown", "mail_app_unknown"],
+    [[401, says("unauthorized_client", 7000112)], "mail_app_failed", "unauthorized_client: AADSTS7000112: Says Microsoft."],
+    [[503, "<h1>Busy</h1>", { "retry-after": new Date(NOON + 90_000).toUTCString() }], "mailbox_unreachable", "mailbox_unreachable", 90],
+    [[429, says("temporarily_unavailable", 90033), { "retry-after": "0" }], "mailbox_unreachable", "mailbox_unreachable"],
+    [[200, { access_token: "half a\ntoken" }], "mailbox_unreachable", "mailbox_unreachable"],
+  ];
+  const trouble = (question: Promise<unknown>) => question.catch((err: MailboxTrouble) => [err instanceof MailboxTrouble, err.statusCode, err.code, err.message, err.retryAfterS, err.counts]);
+  for (const [answer, code, message, wait] of refused) {
+    graph.loginSays = answer;
+    assert.deepEqual(await trouble(mail.read(BOX, "x")), [true, 502, code, message, wait, false]);
+    assert.deepEqual(await trouble(mail.opensAll()), [true, 502, code, message, wait, false]);
+  }
+  t.p.sso.saveConfig({ ...APP, clientSecret: "" });
+  assert.deepEqual(await trouble(mail.inbox(BOX)), [true, 400, "mail_needs_app", "mail_needs_app", undefined, false]);
+  t.p.sso.saveConfig({ ...APP, clientSecret: "another secret" });
+  await graph.close();
+  assert.deepEqual(await trouble(mail.inbox(BOX)), [true, 502, "mailbox_unreachable", "mailbox_unreachable", undefined, false]);
+});
+
+test("no more than allowed: a page of a list, a mail and a file, whatever Microsoft says about the size", async () => {
+  const MB = 1024 * 1024;
+  const { graph: mail, graph: { file } } = t.p.mail;
+  const { id } = graph.mailbox.deliver({ subject: "x".repeat(5 * MB), files: [{ bytes: Buffer.alloc(30 * MB), size: 5 }, { bytes: Buffer.alloc(100) }] });
+  const [large, small] = await mail.files(BOX, id);
+  assert.equal(await file.call(mail, BOX, id, large!.id, 10 * MB), null);
+  await mail.inbox(BOX); // two at the same time, when the download did not stop
+  assert.equal(await file.call(mail, BOX, id, small!.id, 99), null);
+  assert.equal((await file.call(mail, BOX, id, small!.id, 100))?.length, 100);
+  assert.deepEqual(await outcome(pages()), ["mailbox_unreachable", false]);
+  assert.equal(((await mail.read(BOX, id)) as ListedMail).subject!.length, 5 * MB);
+  assert.equal(await outcome(mail.read(BOX, graph.mailbox.deliver({ text: "x".repeat(20 * MB) }).id)), "this one");
+  graph.mailbox.play(/value$/, [429, "x".repeat(1000)]);
+  assert.deepEqual(await outcome(mail.file(BOX, id, small!.id, 100)), ["mailbox_unreachable", false], "too busy is not too large");
+});
+
+test("a file that breaks off or cannot be opened", async () => {
+  const { graph: mail } = t.p.mail;
+  const { id } = graph.mailbox.deliver({ files: [{ bytes: Buffer.alloc(200_000), cut: 100_000 }, { type: "link" }, { fails: ["ErrorInternalServerError"], bytes: Buffer.from("a file") }] });
+  const [broken, link, later] = await mail.files(BOX, id);
+  const get = (file: typeof broken) => outcome(mail.file(BOX, id, file!.id, 1_000_000));
+  assert.deepEqual([await get(broken), await get(link), await get(later), await get(later)], [busy, "this one", "this one", Buffer.from("a file")]);
+});
+
+test("a minute for a question and ten for a file, also while the answer comes in", async ({ mock }) => {
+  const { graph: mail } = t.p.mail;
+  await mail.inbox(BOX); // with a token already
+  const limits: number[] = [];
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  mock.method(AbortSignal, "timeout", (ms: number) => (limits.push(ms), timeout(ms / 1000)));
+  graph.mailbox.play(/./, [], Infinity);
+  assert.deepEqual([await outcome(mail.read(BOX, "x")), await outcome(mail.file(BOX, "x", "y", 5)), limits], [busy, busy, [60_000, 600_000]]);
+  const slow = createServer((_req, res) => void res.writeHead(200).write('{ "id":')).listen(0, "127.0.0.1");
+  await new Promise((resolve) => slow.once("listening", resolve));
+  process.env.ROND_GRAPH_URL = `http://127.0.0.1:${(slow.address() as AddressInfo).port}`;
+  assert.deepEqual(await outcome(mail.read(BOX, "x")), busy);
+  slow.closeAllConnections();
+  slow.close();
+});
+
+test("one question at a time, whoever asks", async () => {
+  const { graph: mail } = t.p.mail;
+  const { id } = graph.mailbox.deliver({ files: [{ bytes: Buffer.alloc(5_000_000) }] });
+  const [file] = await mail.files(BOX, id);
+  graph.mailbox.play(/inbox\?/, "line");
+  const all = await Promise.all([mail.file(BOX, id, file!.id, 5_000_000), outcome(mail.inbox(BOX)), pages(), mail.read(BOX, id), mail.opens("jan@example.com")]);
+  assert.deepEqual([all[0]!.length, all[1], all[2].length, all[4]], [5_000_000, busy, 1, false], "one that fails does not stop the next");
+});
+
+test("without the properties when Microsoft does not give them, until the next start", async () => {
+  const { graph: mail } = t.p.mail;
+  const { id } = graph.mailbox.deliver();
+  const read = async () => {
+    const { singleValueExtendedProperties, internetMessageHeaders } = (await mail.read(BOX, id))!;
+    return [!!singleValueExtendedProperties, !!internetMessageHeaders];
+  };
+  graph.mailbox.play(/./, "BadRequest", 2);
+  assert.equal(await outcome(mail.read(BOX, id)), "this one");
+  assert.deepEqual(await read(), [true, true], "that was about the mail");
+  graph.mailbox.play(/expand/, "BadRequest");
+  assert.deepEqual([await read(), await read()], [[false, true], [false, true]]);
+  assert.deepEqual(graph.mailbox.asked.map((question) => question.includes("$expand")), [true, false, true, true, false, false]);
+});
+
+test("can the app open other mailboxes too?", async () => {
+  const { graph: mail } = t.p.mail;
+  const wide = async () => [await mail.opens("jan@example.com"), await mail.opensAll()];
+  graph.claims = { roles: ["Mail.Send", "User.Read.All", "MailboxSettings.Read"] };
+  assert.deepEqual(await wide(), [false, []]);
+  graph.mailbox.open = "all";
+  graph.mailbox.now = () => Date.now() + 31 * 60_000; // Exchange has forgotten what the app could do
+  assert.deepEqual(await wide(), [true, []]);
+  assert.equal(await mail.opens("nobody@example.com"), null);
+  assert.equal(graph.mailbox.asked.at(-1), "/users/nobody@example.com/mailFolders/inbox?$select=id", "no more than there is to know");
+
+  const read = ["Mail.Read", "Mail.ReadBasic.All", "Mail.ReadWrite", "Mail-Advanced.ReadWrite.All", "MailboxItem.Read.All"];
+  graph.claims = { roles: ["Mail.Send", ...read] };
+  assert.deepEqual(await mail.opensAll(), [], "the token is still the old one");
+  graph.validAccess.clear();
+  assert.deepEqual(await wide(), [true, read]);
+  graph.claims = null;
+  graph.validAccess.clear();
+  assert.deepEqual(await wide(), [true, []]);
+
+  graph.mailbox.play(/./, [503]);
+  assert.deepEqual(await outcome(mail.opens("jan@example.com")), ["mailbox_unreachable", false]);
+  graph.mailbox.play(/./, [401], 2);
+  assert.deepEqual(await outcome(mail.opens("jan@example.com")), ["mailbox_denied", false], "that does not say that the other one is closed");
+});
+
+test("not to another place, whatever the answer says", async () => {
+  const { id } = graph.mailbox.deliver();
+  graph.mailbox.play(/./, [302, "", { location: `${graph.base}/graph/v1.0/users/${BOX}/messages/${id}?$select=id` }]);
+  assert.deepEqual(await outcome(t.p.mail.graph.read(BOX, id)), busy);
+  assert.equal(graph.mailbox.asked.length, 1);
 });
