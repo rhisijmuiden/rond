@@ -222,6 +222,7 @@ test("an article that was begun at a missed title keeps the number, also with an
   assert.equal((await ok<Article>(publish(kim, d))).id, id);
   assert.equal((await handbook(kim)).articles[0]!.title, "The mixer in studio 1");
   await refused(publish(sam, second), 409, "article_changed"); // two people on one title
+  await refused(publish(sam, await saved(sam, second, { title: "" })), 400, "article_title_required"); // what is missing comes first
 });
 
 test("a missed title can be removed by everybody, but not when an article has a link to it", async () => {
