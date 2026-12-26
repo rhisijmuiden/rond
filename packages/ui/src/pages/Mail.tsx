@@ -28,15 +28,20 @@ const PORT = { starttls: 587, tls: 465, none: 25 };
 
 export function MailPage() {
   const { t } = useTranslation();
+  /** Whether the app reads the mailbox as well. An app without that has no such address. */
+  const [reads, setReads] = useState(false);
+  const loadReads = () => get<{ state: string }>("/api/settings/mailbox").then(({ state }) => setReads(state !== "off"), () => undefined);
   const form = useSettingsForm<MailConfig>("/api/settings/mail", {
     // Who turns off the check on the certificate does that for the server on the screen, not for the next one of a colleague.
     along: { auth: ["host", "port", "security", "minTlsVersion", "verifyCertificate"], verifyCertificate: ["host", "port", "security"] },
+    onSaved: loadReads,
   });
   const { saved, draft: cfg, change, dirty, busy, run } = form;
   const [testTo, setTestTo] = useState("");
   const [noAddress, setNoAddress] = useState(false);
   useEffect(() => {
     get<{ publicUrl: string }>("/api/settings/sso").then((sso) => setNoAddress(!sso.publicUrl), () => undefined);
+    void loadReads();
   }, []);
   const header = <PageHeader title={t("mail.title")} description={t("mail.intro")} />;
   if (!cfg)
@@ -49,6 +54,14 @@ export function MailPage() {
 
   const { auth, dkim } = cfg;
   const microsoft = cfg.via === "microsoft";
+  const readingStops = reads && (
+    <Alert tone="warn">
+      {t("mail.readingStops")}{" "}
+      <Link to="/settings/mailbox" className="font-semibold underline underline-offset-3">
+        {t("mail.toMailbox")}
+      </Link>
+    </Alert>
+  );
   const changeAuth = (patch: Partial<MailConfig["auth"]>) => change({ auth: { ...auth, ...patch } });
   const changeDkim = (patch: Partial<MailConfig["dkim"]>) => change({ dkim: { ...dkim, ...patch } });
   const call = (name: string, url: string, body: object, success: string) =>
@@ -72,7 +85,12 @@ export function MailPage() {
               ))}
             </div>
             <Switch checked={cfg.enabled} onChange={(enabled) => change({ enabled })} label={t("mail.enabled")} />
-            {saved!.enabled && !cfg.enabled && <Alert tone="warn">{t("mail.turningOff")}</Alert>}
+            {saved!.enabled && !cfg.enabled && (
+              <Alert tone="warn">
+                {t("mail.turningOff")} {reads && microsoft && t("mail.readingPauses")}
+              </Alert>
+            )}
+            {!microsoft && readingStops}
             {cfg.enabled && noAddress && (
               <Alert tone="warn">
                 {t("mail.noAddress")}{" "}
@@ -94,12 +112,13 @@ export function MailPage() {
                 <Field label={t("mail.fromName")} hint={t("mail.mailboxNameHint")}>
                   {(f) => <Input {...f} value={cfg.fromName} onChange={(e) => change({ fromName: e.target.value })} />}
                 </Field>
-                <Field label={t("mail.replyTo")} optional className="md:col-span-2">
+                {cfg.mailbox.trim() !== saved!.mailbox && readingStops && <div className="md:col-span-2">{readingStops}</div>}
+                <Field label={t("mail.replyTo")} hint={reads && t("mail.repliesRead")} optional className="md:col-span-2">
                   {(f) => <Input {...f} type="email" value={cfg.replyTo} onChange={(e) => change({ replyTo: e.target.value })} placeholder={cfg.mailbox} />}
                 </Field>
               </div>
             </SettingsCard>
-            <MailPermission mailbox={cfg.mailbox.trim()} saveWhen={dirty ? (saved!.enabled ? "later" : "now") : null} />
+            <MailPermission mailbox={cfg.mailbox.trim()} reads={reads} saveWhen={dirty ? (saved!.enabled ? "later" : "now") : null} />
           </>
         ) : (
           <>
