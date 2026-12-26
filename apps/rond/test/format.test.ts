@@ -36,7 +36,7 @@ test("an address that runs something, or goes somewhere else than it seems, is r
   const bad = [
     "javascript:alert(1)", "JaVaScRiPt:alert(1)", " javascript:alert(1)", "\u0001javascript:alert(1)", "java\tscript:alert(1)", "java\nscript:alert(1)", "javascript:https://example.com",
     "data:text/html,<script>alert(1)</script>", "vbscript:x", "blob:https://example.com/x", "file:///etc/passwd", "view-source:https://example.com", "about:blank", "ftp://example.com",
-    "//example.com/x", "/\\example.com/x", "/\t/example.com", "\\\\server\\share", "example.com", "x", "", "#top", "https://", `https://example.com/${"a".repeat(LIMITS.href)}`, 5, null, {}, ["https://example.com"], true,
+    "//example.com/x", "/\\example.com/x", "/\t/example.com", "\\\\server\\share", "example.com", "x", "", "#top", "https://", `https://example.com/${"a".repeat(LIMITS.href)}`, `https://example.com/${"é".repeat(1500)}`, 5, null, {}, ["https://example.com"], true,
     // With a password or a name in it.
     "https://kim:geheim@example.com", "https://kim@example.com/",
   ];
@@ -177,7 +177,9 @@ test("the name of a step: bold words that are a sentence or a line, otherwise th
     return [name, rest && toText({ type: "paragraph", content: rest })];
   };
   assert.deepEqual(parts(text("Wait", bold), br, "20 seconds"), ["Wait", "20 seconds"]);
-  assert.deepEqual(parts(text("Open it.", bold), " Then wait."), ["Open it", " Then wait."]);
+  assert.deepEqual(parts(text("Open it.", bold), " Then wait."), ["Open it", "Then wait."]);
+  assert.deepEqual(parts(text("Wait", bold), " ", br, "20 seconds"), ["Wait", "20 seconds"]);
+  assert.deepEqual(parts(text("Go to the ", bold), text("schedule.", bold, link("https://example.com")), " Then wait."), ["Go to the schedule", null]); // a link does not get lost
   assert.deepEqual(parts(text("Never", bold), " press twice."), ["Never press twice", null]);
 });
 
@@ -194,19 +196,39 @@ test("every picture with its place", () => {
   assert.deepEqual(imagesOf(doc(p("x"), ol(li(p("y"), image())))), [{ id: ID, where: ["content", "1", "content", "0", "content", "1"] }]);
 });
 
-test("the difference: the words within a block, and whole blocks that came or went", () => {
+const howto = (doc: Doc) => ({ kind: "howto" as const, doc });
+const told = (before: Doc, after: Doc) =>
+  compare(howto(before), howto(after)).map((change) => (change.kind === "changed" ? change.pieces.map((piece) => `${piece.kind}: ${piece.text}`) : `${change.kind}: ${toText(change.block)}`));
+
+test("the difference: the words within a part, and whole parts that came or went", () => {
   const before = doc(p("Turn the desk off and wait ten counts."), p("Stays."), p("Goes."));
   const after = doc(p("Turn the ", text("mixing desk", bold), " off and wait twenty counts."), p("Stays."), ul(li(p("New"))));
-  const kinds = compare(before, after).map((change) => (change.kind === "changed" ? change.pieces.map((piece) => `${piece.kind}: ${piece.text}`) : `${change.kind}: ${toText(change.block)}`));
-  assert.deepEqual(kinds, [["same: Turn the ", "new: mixing ", "same: desk off and wait ", "gone: ten", "new: twenty", "same:  counts."], "same: Stays.", "gone: Goes.", "new: New"]);
-  assert.ok(compare(before, structuredClone(before)).every((change) => change.kind === "same"));
+  assert.deepEqual(told(before, after), [["same: Turn the ", "new: mixing ", "same: desk off and wait ", "gone: ten", "new: twenty", "same:  counts."], "same: Stays.", "gone: Goes.", "new: New"]);
+  assert.ok(compare(howto(before), howto(structuredClone(before))).every((change) => change.kind === "same"));
+});
+
+test("a word in one step says nothing about the others, and a step keeps its number", () => {
+  const steps = (third: string) => doc(ol(li(p("One")), li(p("Two"))), p("Between"), ol(li(p(third)), li(p("Four"))));
+  const numbers = (kind: "howto" | "explanation") => compare({ kind, doc: steps("Three") }, { kind, doc: steps("Five") }).map((change) => `${change.step} ${change.kind}`);
+  assert.deepEqual(numbers("howto"), ["1 same", "2 same", "0 same", "3 changed", "4 same"]);
+  assert.deepEqual(numbers("explanation"), ["1 same", "2 same", "0 same", "1 changed", "2 same"]);
+});
+
+test("another picture or another address is never hidden behind words that changed too", () => {
+  const step = (words: string, href: string, alt = {}) => doc(ol(li(p(text(words, link(href))), image(alt))));
+  const before = step("Status", "https://example.com/a");
+  assert.deepEqual(told(before, step("Stream", "https://example.com/a")), [["gone: Status", "new: Stream"]]);
+  assert.deepEqual(told(before, step("Stream", "https://example.com/b")), ["gone: Status", "new: Stream"]);
+  assert.deepEqual(told(before, step("Stream", "https://example.com/a", { id: ID.replace("0", "f") })), ["gone: Status", "new: Stream"]);
+  // Only the address: the words are the same, and it still tells.
+  assert.deepEqual(told(before, step("Status", "https://example.com/b")), ["gone: Status", "new: Status"]);
 });
 
 test("the difference between two very long articles does not take long, and keeps every word", () => {
   const long = (word: string) => doc(...Array.from({ length: 1000 }, (_, i) => p(`${i} ${`${word} `.repeat(12)}`)), p(`${word} `.repeat(20_000)));
   const [before, after] = [long("one"), long("three")];
   const at = performance.now();
-  const changes = compare(before, after);
+  const changes = compare(howto(before), howto(after));
   assert.ok(performance.now() - at < 2000);
   const side = (kind: "gone" | "new") => changes.flatMap((change) => (change.kind === "changed" ? change.pieces.flatMap((piece) => (piece.kind === "same" || piece.kind === kind ? piece.text : [])).join("") : []));
   assert.equal(side("gone").join("\n"), toText(before));

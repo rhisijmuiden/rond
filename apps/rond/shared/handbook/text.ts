@@ -12,7 +12,7 @@ export function toText(node: AnyNode): string {
   return inside.map(toText).filter(Boolean).join(node.type === "tableRow" ? " | " : "\n");
 }
 
-const hrefsOf = (node: AnyNode): string[] => (node.type === "text" ? (node.marks ?? []).flatMap((mark) => (mark.type === "link" ? [mark.attrs.href] : [])) : childrenOf(node).flatMap(hrefsOf));
+export const hrefsOf = (node: AnyNode): string[] => (node.type === "text" ? (node.marks ?? []).flatMap((mark) => (mark.type === "link" ? [mark.attrs.href] : [])) : childrenOf(node).flatMap(hrefsOf));
 /**
  * What somebody can search for: the words, and the addresses behind them. Without what stands behind ? or #: that is
  * often a row of letters by chance, and a short word would be found in it.
@@ -31,15 +31,18 @@ export const headingsOf = (doc: Doc) => doc.content.flatMap((block, i) => (block
 /**
  * What a step is called. Bold words at the beginning are its name when they are a sentence or a line of their own: they
  * stand on a line of their own then, and the text goes on with `rest`. Otherwise it is the first sentence, and the text
- * stays whole. Without the full stop. Empty when the step begins with a picture.
+ * stays whole, as it does when there is a link in those words. Without the full stop. Empty when the step begins with a picture.
  */
 export function nameOf({ content: [first] }: Item): { name: string; rest: Inline[] | null } {
   const inline = (first?.type === "paragraph" && first.content) || [];
   const end = inline.findIndex((piece) => piece.type !== "text" || !piece.marks?.some((mark) => mark.type === "bold"));
   const [bold, after] = end < 0 ? [inline, []] : [inline.slice(0, end), inline.slice(end)];
   const name = inlineText(bold).trim();
-  if (name && (/[.?!]$/.test(name) || /^\s*(\n|$)/.test(inlineText(after)))) {
-    return { name: name.replace(/\.$/, ""), rest: after[0]?.type === "hardBreak" ? after.slice(1) : after };
+  if (name && (/[.?!]$/.test(name) || /^\s*(\n|$)/.test(inlineText(after))) && !bold.flatMap(hrefsOf).length) {
+    const rest = [...after];
+    while (rest[0] && !inlineText(rest.slice(0, 1)).trim()) rest.shift();
+    if (rest[0]?.type === "text") rest[0] = { ...rest[0], text: rest[0].text.trimStart() };
+    return { name: name.replace(/\.$/, ""), rest };
   }
   return { name: (/^.*?[.?!](?=\s|$)|^.*/.exec(inlineText(inline).trim())?.[0] ?? "").replace(/\.$/, ""), rest: null };
 }

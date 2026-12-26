@@ -1,11 +1,15 @@
-import { type Block, type Doc } from "./format.ts";
-import { toText } from "./text.ts";
+import type { Written } from "./contract.ts";
+import type { Block } from "./format.ts";
+import { hrefsOf, imagesOf, toText } from "./text.ts";
 
-export type Piece = { kind: "same" | "gone" | "new"; text: string };
-export type Change = { kind: "same" | "gone" | "new"; block: Block } | { kind: "changed"; before: Block; after: Block; pieces: Piece[] };
+type Kind = "same" | "gone" | "new";
+export type Piece = { kind: Kind; text: string };
+type Text = Pick<Written, "kind" | "doc">;
+/** `step`: its number in a numbered list, 0 when it is something else. */
+export type Change = { step: number; block: Block } & ({ kind: Kind } | { kind: "changed"; pieces: Piece[] });
 
 /** The longest row that two lists have in common, as pairs of places. `limit` keeps a very long list from taking forever. */
-function common<T>(a: readonly T[], b: readonly T[], limit = 4_000_000): [number, number][] {
+function common(a: readonly string[], b: readonly string[], limit = 4_000_000): [number, number][] {
   let start = 0;
   while (start < a.length && start < b.length && a[start] === b[start]) start++;
   let end = 0;
@@ -17,10 +21,10 @@ function common<T>(a: readonly T[], b: readonly T[], limit = 4_000_000): [number
     const table = new Uint32Array((n + 1) * width);
     for (let i = n - 1; i >= 0; i--)
       for (let j = m - 1; j >= 0; j--)
-        table[i * width + j] = a[start + i] === b[start + j] ? table[(i + 1) * width + j + 1] + 1 : Math.max(table[(i + 1) * width + j], table[i * width + j + 1]);
+        table[i * width + j] = a[start + i] === b[start + j] ? table[(i + 1) * width + j + 1]! + 1 : Math.max(table[(i + 1) * width + j]!, table[i * width + j + 1]!);
     for (let i = 0, j = 0; i < n && j < m; ) {
       if (a[start + i] === b[start + j]) pairs.push([start + i++, start + j++]);
-      else if (table[(i + 1) * width + j] >= table[i * width + j + 1]) i++;
+      else if (table[(i + 1) * width + j]! >= table[i * width + j + 1]!) i++;
       else j++;
     }
   }
@@ -28,40 +32,65 @@ function common<T>(a: readonly T[], b: readonly T[], limit = 4_000_000): [number
   return pairs;
 }
 
-function merge<T, R>(a: readonly T[], b: readonly T[], same: (i: number, j: number) => R, between: (a: readonly T[], b: readonly T[]) => R[]): R[] {
-  const out: R[] = [];
+/** Walks along both lists. `between` gets the places in `a` and in `b` of what is different before the next thing that is the same. */
+function walk(a: readonly string[], b: readonly string[], same: (i: number, j: number) => void, between: (a: [from: number, to: number], b: [from: number, to: number]) => void) {
   let [i, j] = [0, 0];
-  for (const [x, y] of [...common(a, b), [a.length, b.length] as [number, number]]) {
-    if (x > i || y > j) out.push(...between(a.slice(i, x), b.slice(j, y)));
-    if (x < a.length) out.push(same(x, y));
+  for (const [x, y] of [...common(a, b), [a.length, b.length] as const]) {
+    if (x > i || y > j) between([i, x], [j, y]);
+    if (x < a.length) same(x, y);
     [i, j] = [x + 1, y + 1];
   }
-  return out;
 }
 
-function words(before: string, after: string): Piece[] {
+/** The difference between two texts, word by word. */
+export function words(before: string, after: string): Piece[] {
   const split = (text: string) => text.match(/\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu) ?? [];
   const [a, b] = [split(before), split(after)];
-  const pieces = merge<string, Piece>(a, b, (i) => ({ kind: "same", text: a[i] }), (x, y) => [
-    ...(x.length ? [{ kind: "gone" as const, text: x.join("") }] : []),
-    ...(y.length ? [{ kind: "new" as const, text: y.join("") }] : []),
-  ]);
-  return pieces.reduce<Piece[]>((all, p) => (all.at(-1)?.kind === p.kind ? [...all.slice(0, -1), { ...p, text: all.at(-1)!.text + p.text }] : [...all, p]), []);
+  const pieces: Piece[] = [];
+  const add = (kind: Kind, text: string) => {
+    const last = pieces.at(-1);
+    if (last?.kind === kind) last.text += text;
+    else if (text) pieces.push({ kind, text });
+  };
+  walk(a, b, (i) => add("same", a[i]!), (gone, added) => {
+    add("gone", a.slice(...gone).join(""));
+    add("new", b.slice(...added).join(""));
+  });
+  return pieces;
 }
 
-/** What is different between two versions: whole blocks, and within a block that stayed the same kind the words. */
-export function compare(before: Doc, after: Doc): Change[] {
-  // The check always writes the same block the same way, so the JSON tells whether it is the same one.
-  const [a, b] = [before, after].map((doc) => doc.content.map((block) => JSON.stringify(block)));
-  const read = (json: string) => JSON.parse(json) as Block;
-  return merge<string, Change>(a, b, (i) => ({ kind: "same", block: before.content[i] }), (gone, added) => {
-    const out: Change[] = [];
-    const paired = Math.min(gone.length, added.length);
-    for (let i = 0; i < Math.max(gone.length, added.length); i++) {
-      const [old, now] = [gone[i] && read(gone[i]), added[i] && read(added[i])];
-      if (i < paired && old && now && old.type === now.type && toText(old) !== toText(now)) out.push({ kind: "changed", before: old, after: now, pieces: words(toText(old), toText(now)) });
-      else out.push(...(old ? [{ kind: "gone" as const, block: old }] : []), ...(now ? [{ kind: "new" as const, block: now }] : []));
-    }
-    return out;
+/** The parts of an article. An item of a list is one by itself: a word in step 4 says nothing about the other steps. */
+function partsOf({ kind, doc }: Text) {
+  let step = 0;
+  return doc.content.flatMap((block): { block: Block; step: number }[] => {
+    if (kind === "explanation") step = 0; // there every list begins at 1
+    if (block.type === "orderedList") return block.content.map((item) => ({ block: { ...block, content: [item] }, step: ++step }));
+    if (block.type === "bulletList") return block.content.map((item) => ({ block: { ...block, content: [item] }, step: 0 }));
+    if (block.type === "taskList") return block.content.map((item) => ({ block: { ...block, content: [item] }, step: 0 }));
+    return [{ block, step: 0 }];
   });
+}
+
+/** What the words of a part do not tell: its pictures, and the addresses of its links. */
+const behind = (block: Block) => JSON.stringify([imagesOf(block).map(({ id }) => id), hrefsOf(block)]);
+
+/** What is different between two versions: whole parts, and the words within a part that is still the same kind of thing. */
+export function compare(before: Text, after: Text): Change[] {
+  const [a, b] = [partsOf(before), partsOf(after)];
+  // The check always writes the same block the same way, so the JSON tells whether it is the same one.
+  const json = (parts: typeof a) => parts.map(({ block }) => JSON.stringify(block));
+  const changes: Change[] = [];
+  walk(json(a), json(b), (_, j) => void changes.push({ kind: "same", ...b[j]! }), (gone, added) => {
+    const [olds, nows] = [a.slice(...gone), b.slice(...added)];
+    for (let i = 0; i < Math.max(olds.length, nows.length); i++) {
+      const [old, now] = [olds[i], nows[i]];
+      const pieces = old && now && old.block.type === now.block.type && behind(old.block) === behind(now.block) ? words(toText(old.block), toText(now.block)) : [];
+      if (now && pieces.some(({ kind }) => kind !== "same")) changes.push({ kind: "changed", ...now, pieces });
+      else {
+        if (old) changes.push({ kind: "gone", ...old });
+        if (now) changes.push({ kind: "new", ...now });
+      }
+    }
+  });
+  return changes;
 }
