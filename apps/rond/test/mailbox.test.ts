@@ -230,7 +230,8 @@ test("nothing in it, or encrypted: it waits; only a photo or only a subject is a
   await w.mail({ subject: "RE:", text: "\r\n" });
   await w.mail({ text: "Jan has sent you a protected message.", files: [{ name: "message.rpmsg" }] });
   assert.deepEqual(w.became(), ["waiting empty", "waiting empty"]);
-  assert.equal((await w.piles()).check[0]!.text, null, "that sentence is not of Jan");
+  const [locked] = (await w.piles()).check;
+  assert.equal(locked!.text, null, "that sentence is not of Jan");
   await w.mail({ subject: "", text: "", files: [{ name: "IMG_1.jpg", contentType: "image/jpeg", bytes: jpeg() }] });
   await w.mail({ subject: "Kantine: lamp kapot", text: "" });
   const [photo, subject] = [await w.ticket(1), await w.ticket(2)];
@@ -245,6 +246,8 @@ test("nothing in it, or encrypted: it waits; only a photo or only a subject is a
   assert.equal((await w.ticket(3)).body, "Ondertekend.");
   await w.mail({ text: "", files: [{ name: "setup.exe", bytes: Buffer.from("a") }] });
   assert.equal((await w.ticket(4)).body, "(alleen een bestand)", "also when it stays in the mailbox");
+  await ok(w.admin("POST", `/api/settings/mailbox/mails/${locked!.id}/ticket`));
+  assert.equal((await w.ticket(5)).body, "(alleen een bestand)");
 });
 
 test("files come along: pictures to look at, others to download, and what stays out has its name in the ticket and the mail", async () => {
@@ -456,7 +459,9 @@ test("a mail did not arrive: a mark at that person until there is another addres
   moved("jan@other.example.com");
   assert.equal(await mark(), false, "that says nothing about another address");
   moved("jan@example.com");
-  assert.equal(await mark(), true);
+  await w.mail({ headers: unsure });
+  await ok(w.admin("POST", `/api/settings/mailbox/mails/${(await w.piles()).check[0]!.id}/ticket`));
+  assert.equal(await mark(), true, "nobody knows whether that one was really from him");
   await w.mail({ subject: "Ik ben er weer" });
   assert.equal(await mark(), false);
 
@@ -467,7 +472,7 @@ test("a mail did not arrive: a mark at that person until there is another addres
   w.box.bounce(raw, { headers: outside, from: "postmaster@example.net" });
   w.box.bounce(raw, { itemClass: "REPORT.IPM.Note.DELAYED" });
   await w.look();
-  assert.deepEqual(w.became().slice(3), ["waiting bounce", "quiet automatic", "quiet outside", "quiet automatic"]);
+  assert.deepEqual(w.became().slice(4), ["waiting bounce", "quiet automatic", "quiet outside", "quiet automatic"]);
   assert.equal(await mark(), false);
   w.t.p.sso.saveConfig({ allowedDomains: ["example.com", "example.onmicrosoft.com"] });
   await refused(w.admin("POST", `/api/settings/mailbox/mails/${(await w.piles()).check[0]!.id}/ticket`), 400, "person_needed");
@@ -617,7 +622,12 @@ test("by hand: added to a ticket, as a reply of who reported it or else as a not
   const said = await w.said();
   assert.deepEqual(said.slice(0, 2), [["reply", "jan", "Het is ook in studio 3."], ["note", "Kees", "Bij mij ook."]]);
   assert.deepEqual([said[2]![0], /Ja, die\./.test(said[2]![2]!)], ["note", true]);
-  assert.deepEqual((await w.ticket()).messages.filter((m) => m.mail).map((m) => m.mail!.takenInBy?.name), ["alex", undefined, undefined]);
+  // Only a photo: then the quote below it is nothing that anybody has to see.
+  w.box.answer(mails()[0]!.raw, { headers: unsure, words: "", files: [{ name: "a.png", contentType: "image/png", bytes: png() }] });
+  await w.look();
+  await add("unsure", { ticketId: 1 });
+  assert.deepEqual((await w.said()).at(-1), ["reply", "jan", "(alleen een afbeelding)"]);
+  assert.deepEqual((await w.ticket()).messages.filter((m) => m.mail).map((m) => m.mail!.takenInBy?.name), ["alex", undefined, undefined, "alex"]);
 });
 
 test("by hand: the mail was deleted, two administrators press at once, or nothing needs to happen", async () => {
