@@ -4,7 +4,7 @@ import { clean } from "../input.js";
 import { peopleById, type Person } from "../people.js";
 import { plainAddress } from "./place.js";
 import type { Mailbox } from "./state.js";
-import { isStranger, type CheckReason, type World } from "./take.js";
+import { isExchange, isStranger, type CheckReason, type World } from "./take.js";
 import { MOST_TEXT } from "./words.js";
 
 const DAYS_ON_THE_LIST = 30;
@@ -188,9 +188,9 @@ export class Mails {
     return { check: pile(IN_CHECK, PILE.check), other: pile(IN_OTHER, PILE.other) };
   }
 
-  /** The account with this address. `id` null: nobody has it, and Rond may make one. Null: Rond cannot tell whose it is. */
+  /** The account with this address. `id` null: nobody has it, and Rond may make one. Null: Rond cannot tell whose it is, or nobody ever has it. */
   whoHas(address: string | null) {
-    return address === null ? null : this.platform.sso.whoHas(address);
+    return address === null || isExchange(address) ? null : this.platform.sso.whoHas(address);
   }
 
   /** What `decide` asks about this mail. */

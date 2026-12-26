@@ -96,13 +96,14 @@ export function decide(mail: GraphMessage, world: World, files: number): Outcome
   return { to: "ticket", from: from as Sender & { id: number }, ticketId: at.ticketId, as: at.as, text: words.text, whole: text };
 }
 
+/** Our own Exchange, that writes its bounces from MicrosoftExchange329e...@example.onmicrosoft.com. */
+export const isExchange = (address: string) => /^microsoftexchange/i.test(address);
 /**
- * Whether a mail is finished as soon as it is in the list: somebody outside sent it, and not our own Exchange, that writes its
- * bounces from MicrosoftExchange329e...@example.onmicrosoft.com. Without an @ it can be how Exchange calls a colleague inside
- * (/O=EXCHANGELABS/OU=...).
+ * Whether a mail is finished as soon as it is in the list: somebody outside sent it. Without an @ it can be how Exchange calls a
+ * colleague inside (/O=EXCHANGELABS/OU=...).
  */
 export function isStranger(address: string | null, domains: string[]) {
-  if (!address?.includes("@") || /^microsoftexchange/i.test(address)) return false;
+  if (!address?.includes("@") || isExchange(address)) return false;
   const domain = address.slice(address.lastIndexOf("@") + 1);
   return !(/^[!-~]+$/.test(domain) && domains.includes(domain.toLowerCase())); // ASCII only, tested before toLowerCase()
 }

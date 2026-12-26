@@ -128,7 +128,7 @@ test("somebody else in the name of a colleague never gets in, and a colleague th
   await w.mail({ headers: (post) => outside(post, forged) });
   await w.mail({ headers: unsure, text: "Is dit echt van mij?" });
   await w.mail({ headers: null });
-  assert.deepEqual([w.count("tickets"), mails()], [0, []]);
+  assert.deepEqual([w.count("tickets"), mails(), w.box.asked.filter((url) => url.includes("/attachments"))], [0, [], []]);
   assert.deepEqual(w.became(), ["quiet outside", "waiting unsure", "waiting unsure"]);
   const { check } = await w.piles();
   const { sender, subject, text, ticket, detail } = check[1]!;
@@ -229,9 +229,9 @@ test("nothing in it, or encrypted: it waits; only a photo or only a subject is a
   assert.deepEqual([photo.title, photo.body, photo.attachments.length], ["Mail van jan", "(alleen een afbeelding)", 1]);
   assert.deepEqual([subject.title, subject.body], ["Kantine: lamp kapot", "(alleen een onderwerp)"]);
   // As an answer too. But a mail program can put a logo in an answer without a word: that waits.
-  for (const bytes of [png(), png(120, 40)]) w.box.answer(lastTo(jan).raw, { words: "", files: [{ name: "a.png", contentType: "image/png", bytes }] });
+  for (const file of [{ name: "a.png", bytes: png() }, { name: "a.png", bytes: png(120, 40) }, { name: "message.rpmsg" }]) w.box.answer(lastTo(jan).raw, { words: "", files: [{ contentType: "image/png", ...file }] });
   await w.look();
-  assert.deepEqual([w.became().slice(-2), (await w.ticket(2)).messages.map((m) => [m.body, m.attachments.length])], [["answer #2", "waiting empty #2"], [["(alleen een afbeelding)", 1]]]);
+  assert.deepEqual([w.became().slice(-3), (await w.ticket(2)).messages.map((m) => [m.body, m.attachments.length])], [["answer #2", "waiting empty #2", "waiting empty #2"], [["(alleen een afbeelding)", 1]]]);
   // A mail with a signature that a program can check is an ordinary mail.
   await w.mail({ itemClass: "IPM.Note.SMIME.MultipartSigned", text: "Ondertekend.", files: [{ name: "smime.p7s", contentType: "application/pkcs7-signature", bytes: Buffer.from("a") }] });
   assert.equal((await w.ticket(3)).body, "Ondertekend.");
@@ -432,6 +432,7 @@ test("an answer to a mail that did not work yet waits until that one is through"
 });
 
 test("a mail did not arrive: a mark at that person until there is another address, or a mail from them", async () => {
+  w.db.prepare("UPDATE users SET email = NULL WHERE id = ?").run(jan.id); // of some people Microsoft only gives the user name
   await w.mail();
   const mark = async () => (await ok<{ users: { id: number; mailRefused: boolean }[] }>(w.admin("GET", "/api/users"))).users.find((user) => user.id === jan.id)!.mailRefused;
   const { raw } = lastTo(jan);
@@ -458,6 +459,9 @@ test("a mail did not arrive: a mark at that person until there is another addres
   await w.look();
   assert.deepEqual(w.became().slice(3), ["waiting bounce", "quiet automatic", "quiet outside", "quiet automatic"]);
   assert.equal(await mark(), false);
+  w.t.p.sso.saveConfig({ allowedDomains: ["example.com", "example.onmicrosoft.com"] });
+  await refused(w.admin("POST", `/api/settings/mailbox/mails/${(await w.piles()).check[0]!.id}/ticket`), 400, "person_needed");
+  assert.equal(w.count("users WHERE username LIKE 'microsoft%'"), 0, "a program gets no account");
 });
 
 test("too many within an hour: the rest waits, and an administrator can take it in all the same", async () => {

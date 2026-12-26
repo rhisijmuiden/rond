@@ -271,6 +271,12 @@ test("a mail that shows itself when there are more than fifty after it is found 
   await w.look();
   assert.equal(w.count("tickets"), 0);
   go(24 * 60);
+  // Microsoft can give smaller pages than Rond asks for, and all in the first ones is known.
+  const { graph } = w.t.p.mail;
+  const list = graph.list.bind(graph);
+  context.mock.method(graph, "list", async function* (...how: Parameters<typeof list>) {
+    for await (const page of list(...how)) for (let n = 0; n < page.length; n += 20) yield page.slice(n, n + 20);
+  }, { times: 1 });
   await w.look();
   assert.equal(w.count("tickets"), 1);
 });
