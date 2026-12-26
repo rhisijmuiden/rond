@@ -179,7 +179,8 @@ function trouble({ status, code, said, retryAfterS }: Answer, counts = false) {
 /** What it means for one mail or file. When it is about that one alone it is an ordinary error, and the next one can still work. A 200 is one that is too large. */
 function fault(got: Answer) {
   const { status, code = "", said } = got;
-  const itself = [200, 400, 405, 500].includes(status) || code === "ErrorItemNotFound";
+  // Also a refusal that we do not know. The list did come, and a mail that stops everything would do so for ever.
+  const itself = [200, 400, 405, 500].includes(status) || ([403, 404].includes(status) && /^Error(?!AccessDenied$)/.test(code));
   return itself && !NO_MAILBOX.test(code) ? new Error(said) : trouble(got, status !== 429);
 }
 

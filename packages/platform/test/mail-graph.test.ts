@@ -134,11 +134,16 @@ test("too slow or not there: the next mail will run into the same", async () => 
   t.p.sso.saveConfig({ ...APP, clientSecret: "another secret" });
   assert.deepEqual(await slow(), ["EABORT", "server"], "while it waits for a token");
 
-  await graph.close();
+  Object.assign(graph, { mailSays: null, loginSays: null });
   t.p.sso.saveConfig(APP);
-  const [message, meaning] = (await failure())!;
-  assert.match(message!, /ECONNREFUSED/);
-  assert.equal(meaning, "server");
+  assert.equal(await failure(), null);
+  await graph.close();
+  for (const clientSecret of [APP.clientSecret, "a third secret"]) {
+    t.p.sso.saveConfig({ ...APP, clientSecret }); // with a token already, and without one
+    const [message, meaning] = (await failure())!;
+    assert.match(message!, /ECONNREFUSED/);
+    assert.equal(meaning, "server");
+  }
 });
 
 test("the page gets what its commands need, and what the app may do right now", async () => {

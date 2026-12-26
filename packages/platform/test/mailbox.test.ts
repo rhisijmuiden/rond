@@ -35,7 +35,7 @@ const outcome = (question: Promise<unknown>) =>
   question.catch((err) => (err instanceof MailboxTrouble ? [err.code, err.counts, ...(err.retryAfterS ? [err.retryAfterS] : [])] : "this one"));
 
 test("the five questions", async ({ mock }) => {
-  const addresses = mock.method(globalThis, "fetch").mock.calls;
+  const asked = mock.method(globalThis, "fetch").mock;
   const files = [{ name: "a.png", contentType: "image/png", bytes: Buffer.from("a picture"), isInline: true }, { name: null, type: "item" as const }];
   const { id } = graph.mailbox.deliver({ at: NOON, answers: "<1a2b@example.com>", files });
   const { inbox, read, files: list, file } = Object.fromEntries(["inbox", "read", "files", "file"].map((name) => [name, (t.p.mail.graph as any)[name].bind(t.p.mail.graph, BOX)]));
@@ -63,8 +63,9 @@ test("the five questions", async ({ mock }) => {
     `/users/support@example.com/messages/${id}/attachments?$select=id,name,contentType,size,isInline`,
     `/users/support@example.com/messages/${id}/attachments/${picture.id}/$value`,
   ]);
-  for (const { arguments: [url] } of addresses.slice(1)) assert.ok(String(url).startsWith(`${graph.base}/graph/v1.0/users/support%40example.com/`), String(url));
-  assert.equal(graph.signIns.length, 1);
+  const [login, ...questions] = asked.calls.map(({ arguments: [url] }) => String(url));
+  assert.deepEqual([login!.endsWith("/token"), questions.length], [true, 5]);
+  for (const url of questions) assert.ok(url.startsWith(`${graph.base}/graph/v1.0/users/support%40example.com/`), url);
 });
 
 test("what comes back on a mail of Rond says which mail that was", async () => {
@@ -101,6 +102,7 @@ test("the list comes page by page, newest first, from that second on", async () 
 
 test("a next page is in the same place, or Rond does not go there with its token", async ({ mock }) => {
   const { id } = graph.mailbox.deliver();
+  await pages(); // with a token already
   const asked = mock.method(globalThis, "fetch").mock;
   const here = `${graph.base}/graph/v1.0`;
   const places = [
@@ -112,7 +114,7 @@ test("a next page is in the same place, or Rond does not go there with its token
       const before = asked.callCount();
       graph.mailbox.play(/./, [200, { value: [], "@odata.nextLink": place }]);
       assert.deepEqual(await outcome(question()), ["mailbox_unreachable", true], String(place));
-      assert.equal(asked.callCount() - before, asked.calls.filter(({ arguments: [url] }) => String(url).includes("/token")).length && before === 0 ? 2 : 1);
+      assert.equal(asked.callCount() - before, 1);
     }
   graph.mailbox.play(/./, [200, { value: [], "@odata.nextLink": `${here}/users/${BOX}/messages?$select=id` }], Infinity);
   assert.deepEqual(await outcome(pages()), ["mailbox_unreachable", true], "not for ever either");
@@ -132,6 +134,8 @@ const ANSWERS: [Parameters<GraphMock["mailbox"]["play"]>[1], inbox: unknown, mai
   [[400, api("ErrorMailboxNotSupportedForRESTAPI")], ["mailbox_missing", false], ["mailbox_missing", false]],
   [[404], ["mailbox_missing", false], ["mailbox_missing", false]],
   ["ErrorItemNotFound", ["mailbox_missing", false], null, "this one"],
+  [[403, api("ErrorSomethingElse")], ["mailbox_denied", false], "this one"],
+  [[404, api("ErrorSomethingElse")], ["mailbox_missing", false], "this one"],
   ["ApplicationThrottled", ["mailbox_unreachable", false, 9], ["mailbox_unreachable", false, 9]],
   [[429, "x".repeat(70_000)], ["mailbox_unreachable", false], ["mailbox_unreachable", false]],
   ["BadRequest", ["mailbox_unreachable", false], "this one"],
@@ -141,6 +145,7 @@ const ANSWERS: [Parameters<GraphMock["mailbox"]["play"]>[1], inbox: unknown, mai
   [[502], ["mailbox_unreachable", false], busy],
   [[503, "<h1>Busy</h1>", { "retry-after": "120" }], ["mailbox_unreachable", false, 120], ["mailbox_unreachable", true, 120]],
   [[504], ["mailbox_unreachable", false], busy],
+  [[503, api("ErrorMailboxMoveInProgress")], ["mailbox_unreachable", false], busy],
   ["line", busy, busy],
 ];
 /** These have status 200. A file can be anything, so there they are right. */
@@ -165,6 +170,9 @@ test("what Microsoft says about the mailbox stops the round, and what it says ab
     assert.deepEqual(await get(how, () => mail.inbox(BOX)), ["mailbox_unreachable", false], inspect(how));
     for (const question of [pages, () => mail.read(BOX, id), () => mail.files(BOX, id)]) assert.deepEqual(await get(how, question), busy, inspect(how));
   }
+  const status = (how: (typeof ANSWERS)[number][0]) => (mailbox.play(/./, how), mail.inbox(BOX).catch((err: MailboxTrouble) => err.statusCode));
+  mailbox.plays = [];
+  assert.deepEqual([await status("ErrorInvalidUser"), await status("ErrorAccessDenied")], [400, 502]);
   assert.match(said.join(), /HTTP 403, ErrorAccessDenied, request-id \w{8}-/, "for the log");
   for (const secret of [BOX, encodeURIComponent(BOX), "Geen geluid", "Er is geen", "requested user", APP.clientSecret, ...graph.validAccess]) assert.ok(!said.join().includes(secret), secret);
 });
