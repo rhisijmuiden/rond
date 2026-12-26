@@ -6,26 +6,28 @@ import { useNavigate } from "react-router-dom";
 import type { Category, Ticket } from "../contract";
 import { changeTicket, ticketUrl } from "./actions";
 import { ColleagueOptions, useColleagues } from "./dialogs";
-import { useNameOf } from "./parts";
+import { useNameOf, useNamesIn } from "./parts";
 
 /**
  * A choice that is only made with the button next to it. With the arrow keys someone passes every option on the way,
  * and each of those would be a change with a message to somebody.
  */
-function Choice({ label, hint, value, action, onSave, children }: { label: string; hint?: ReactNode; value: string; /** What the button says when this is picked. */ action: (value: string) => string; onSave: (value: string) => Promise<void>; children: ReactNode }) {
-  const [picked, setPicked] = useState<string | null>(null);
+function Choice({ label, hint, value, values, action, onSave, children }: { label: string; hint?: ReactNode; value: string; /** What can be picked. */ values: string[]; /** What the button says when this is picked. */ action: (value: string) => string; onSave: (value: string) => Promise<void>; children: ReactNode }) {
+  const [chosen, setChosen] = useState<string | null>(null);
+  // Meanwhile a colleague can have made the same choice, or taken this one off the list.
+  const picked = chosen !== null && chosen !== value && values.includes(chosen) ? chosen : null;
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
     await onSave(picked!);
     setBusy(false);
-    setPicked(null);
+    setChosen(null);
   };
   return (
     <Field label={label} hint={hint}>
       {(f) => (
         <div className="flex gap-2">
-          <Select {...f} className="min-w-0 flex-1" value={picked ?? value} onChange={(e) => setPicked(e.target.value === value ? null : e.target.value)}>
+          <Select {...f} className="min-w-0 flex-1" value={picked ?? value} onChange={(e) => setChosen(e.target.value)}>
             {children}
           </Select>
           {picked !== null && (
@@ -41,8 +43,11 @@ function Choice({ label, hint, value, action, onSave, children }: { label: strin
 
 function DeleteTicket({ ticket }: { ticket: Ticket }) {
   const { t } = useTranslation();
+  const { user } = useSession();
+  const names = useNamesIn(ticket);
   const navigate = useNavigate();
   const [asking, setAsking] = useState(false);
+  const { reporter } = ticket;
   return (
     <>
       <Button variant="ghost" size="sm" className="-ml-3.5 text-bad!" icon={<Trash2 className="size-4" aria-hidden />} onClick={() => setAsking(true)}>
@@ -55,11 +60,14 @@ function DeleteTicket({ ticket }: { ticket: Ticket }) {
           onClose={() => setAsking(false)}
           onConfirm={async () => {
             await del(ticketUrl(ticket.id));
-            navigate("/tickets", { replace: true });
+            // Whoever walked on meanwhile stays there.
+            if (window.location.pathname === `/tickets/${ticket.id}`) navigate("/tickets", { replace: true });
             void refreshLive("/api/");
           }}
         >
           {t("ticket.deleteText")}
+          {reporter && reporter.id !== user!.id && ` ${t("ticket.deleteUntold", { name: names.get(reporter.id) })}`}
+          {ticket.can.close && ` ${t("ticket.closeInstead")}`}
         </ConfirmDialog>
       )}
     </>
@@ -77,7 +85,7 @@ export function Manage({ ticket }: { ticket: Ticket }) {
   const waitingHint = useId();
   /** Only then the reply box can ask something: not when the reporter is gone, and not on your own report. */
   const mayAsk = !!reporter && reporter.id !== user!.id;
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<{ text: string; /** How the ticket was then. */ at: string } | null>(null);
   /** Shown right away, also when the line is slow. */
   const [next, setNext] = useState<Partial<Pick<Ticket, "status" | "urgent">>>({});
   const { status, urgent } = { ...ticket, ...next };
@@ -89,9 +97,9 @@ export function Manage({ ticket }: { ticket: Ticket }) {
   const save = async (call: Promise<Ticket>) => {
     setProblem(null);
     try {
-      await changeTicket(call);
+      await changeTicket(ticket, call);
     } catch (e) {
-      setProblem(errorText(e));
+      setProblem({ text: errorText(e), at: ticket.updatedAt });
     }
   };
   const change = (values: object) => save(patch<Ticket>(ticketUrl(ticket.id), values));
@@ -104,14 +112,14 @@ export function Manage({ ticket }: { ticket: Ticket }) {
     <Card className="space-y-5 p-5">
       <h2 className="text-lg leading-snug tracking-tight">{t("ticket.manage")}</h2>
       {can.assign && (
-        <Choice label={t("ticket.assign")} hint={people.length === 1 && t("team.alone")} action={(id) => t(id ? "ticket.assignSave" : "ticket.assignNobody")} value={String(assignee?.id ?? "")} onSave={(id) => save(put<Ticket>(`${ticketUrl(ticket.id)}/assignee`, { userId: id ? Number(id) : null }))}>
+        <Choice label={t("ticket.assign")} hint={people.length === 1 && t("team.alone")} action={(id) => t(id ? "ticket.assignSave" : "ticket.assignNobody")} value={String(assignee?.id ?? "")} values={["", ...people.map((p) => String(p.id))]} onSave={(id) => save(put<Ticket>(`${ticketUrl(ticket.id)}/assignee`, { userId: id ? Number(id) : null }))}>
           <option value="">{t("who.nobody")}</option>
           {assignee && !people.some((p) => p.id === assignee.id) && <option value={assignee.id}>{assignee.name}</option>}
           <ColleagueOptions people={people} ticket={ticket} />
         </Choice>
       )}
       {can.category && (
-        <Choice label={t("ticket.category")} action={() => t("ticket.categorySave")} value={String(category.id)} onSave={(id) => change({ categoryId: Number(id) })}>
+        <Choice label={t("ticket.category")} action={() => t("ticket.categorySave")} value={String(category.id)} values={categories.map((c) => String(c.id))} onSave={(id) => change({ categoryId: Number(id) })}>
           {!categories.some((c) => c.id === category.id) && <option value={category.id}>{nameOf(category.name)}</option>}
           {categories.map((c) => (
             <option key={c.id} value={c.id}>
@@ -138,7 +146,8 @@ export function Manage({ ticket }: { ticket: Ticket }) {
         </fieldset>
       )}
       {can.urgent && <Switch checked={urgent} onChange={(on) => void flip({ urgent: on })} label={t("status.urgent")} description={t("ticket.urgentHint")} />}
-      {problem && <Alert tone="bad">{problem}</Alert>}
+      {/* When the ticket has changed since, it did arrive and only the answer got lost. */}
+      {problem?.at === ticket.updatedAt && <Alert tone="bad">{problem.text}</Alert>}
       {can.delete && (
         <div className="border-t border-line pt-3">
           <DeleteTicket ticket={ticket} />

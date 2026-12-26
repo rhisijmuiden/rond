@@ -1,10 +1,11 @@
 import type { FastifyRequest } from "fastify";
 import { HttpError } from "./context.js";
+import type { Db } from "./db.js";
 
 /**
  * Roles are a set, not a rank (see docs/api-contract.md). No role = customer.
  * - fixer: works on tickets
- * - lead:  sets priorities, assigns work, approves ideas
+ * - lead:  sets priorities, assigns work
  * - admin: everything, including the system pages
  */
 export const ROLES = ["fixer", "lead", "admin"] as const;
@@ -28,6 +29,15 @@ export const hasRole = (user: { roles: readonly Role[] } | null | undefined, rol
 
 /** Everyone with at least one role. */
 export const isStaff = (user: { roles: readonly Role[] } | null | undefined) => !!user && user.roles.length > 0;
+
+/**
+ * Refuses a change that leaves nobody who can manage the system. Microsoft accounts only count while people can sign in
+ * with them, and not before the first time: a typing error in that address would lock everyone out.
+ */
+export function keepAnAdmin(db: Db, microsoftIsOn: boolean, without = 0) {
+  const left = db.prepare("SELECT roles FROM users WHERE id != ? AND (auth_provider = 'local' OR (? AND external_id IS NOT NULL))").all(without, Number(microsoftIsOn)) as { roles: string }[];
+  if (!left.some((u) => parseRoles(u.roles).includes("admin"))) throw new HttpError(400, "last_admin");
+}
 
 /** Throws 403 unless the signed-in user has `role`. */
 export function requireRole(req: FastifyRequest, role: Role) {

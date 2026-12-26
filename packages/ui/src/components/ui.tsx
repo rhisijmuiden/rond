@@ -1,5 +1,5 @@
-import { AlertTriangle, Check, CheckCircle2, ChevronDown, CircleAlert, Copy, Info, Loader2 } from "lucide-react";
-import { useEffect, useId, useState, type ButtonHTMLAttributes, type ComponentProps, type ReactNode } from "react";
+import { AlertTriangle, Check, CheckCircle2, ChevronDown, CircleAlert, Copy, Info, Loader2, X } from "lucide-react";
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { useSession } from "../session";
 
@@ -17,17 +17,21 @@ const VARIANTS: Record<Variant, string> = {
 export const buttonClass = (variant: Variant = "primary", size: "sm" | "md" = "md") =>
   cx(
     "inline-flex items-center justify-center gap-2 rounded-md font-semibold whitespace-nowrap transition-colors disabled:opacity-50 aria-busy:opacity-50",
-    "max-[19rem]:max-w-full max-[19rem]:whitespace-normal", // a phone with very large letters
+    "max-[19rem]:max-w-full max-[19rem]:py-1.5 max-[19rem]:whitespace-normal", // a phone with very large letters
     size === "sm" ? "min-h-10 px-3.5 text-small" : "min-h-11 px-4.5",
     VARIANTS[variant],
   );
 
-/** While it is `loading` a press does nothing. It is not `disabled` then: that would take the focus away. */
+/**
+ * While it is `loading` a press does nothing. It is not `disabled` then: that would take the focus away.
+ * The text is in an element of its own, because a browser that translates the page puts other elements in the place of
+ * every text. React can then no longer put something in front of it, and the whole page would go.
+ */
 export function Button({ variant, size, loading, icon, className, children, onClick, type = "button", ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: "sm" | "md"; loading?: boolean; icon?: ReactNode }) {
   return (
     <button {...rest} type={type} aria-disabled={loading || undefined} aria-busy={loading || undefined} onClick={(e) => (loading ? e.preventDefault() : onClick?.(e))} className={cx(buttonClass(variant, size), className)}>
       {loading ? <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden /> : icon}
-      {children}
+      <span>{children}</span>
     </button>
   );
 }
@@ -132,9 +136,14 @@ export interface ControlProps {
 export function Field({ label, hint, error, optional, children, className }: { label: ReactNode; hint?: ReactNode; /** What is wrong with the value; takes the place of the hint. */ error?: ReactNode; optional?: boolean; /** Spread the argument on the control. */ children: (control: ControlProps) => ReactNode; className?: string }) {
   const { t } = useTranslation();
   const id = useId();
+  const box = useRef<HTMLDivElement>(null);
   const below = error || hint;
+  const wrong = !!error;
+  // The browser only brings the cursor into sight. In a low window, such as a phone with its keyboard, the reason is below that.
+  const showWhy = () => box.current?.contains(document.activeElement) && box.current.lastElementChild!.scrollIntoView({ block: "nearest" });
+  useEffect(() => void (wrong && showWhy()), [wrong]);
   return (
-    <div className={cx("flex min-w-0 flex-col gap-1.5", className)}>
+    <div ref={box} onFocus={() => wrong && requestAnimationFrame(showWhy)} className={cx("flex min-w-0 flex-col gap-1.5", className)}>
       <label htmlFor={id} className="font-semibold">
         {label} {optional && <span className="font-normal text-muted">({t("common.optional")})</span>}
       </label>
@@ -240,14 +249,36 @@ export const Chip = ({ tone = "neutral", children, className }: { tone?: Tone; c
   <span className={cx("inline-flex items-center gap-1.5 rounded-[6px] px-2.5 py-[3px] text-xs font-semibold whitespace-nowrap", TONES[tone], className)}>{children}</span>
 );
 
+/** What few people need: a line that opens. */
+export function More({ title, className, children, ...rest }: Omit<ComponentProps<"details">, "title"> & { title: ReactNode }) {
+  return (
+    <details {...rest} className={cx("group rounded-md border border-line", className)}>
+      {/* The row is in an element of its own: an older Safari cannot lay out the summary itself. */}
+      <summary className="block list-none rounded-md transition-colors hover:bg-surface-2 [&::-webkit-details-marker]:hidden">
+        <span className="flex min-h-11 items-center justify-between gap-3 px-4 py-2.5 font-semibold">
+          <span className="min-w-0 [overflow-wrap:anywhere]">{title}</span>
+          <ChevronDown className="size-4 shrink-0 text-muted transition-transform group-open:rotate-180" aria-hidden />
+        </span>
+      </summary>
+      <div className="px-4 pt-1 pb-4 [overflow-wrap:anywhere]">{children}</div>
+    </details>
+  );
+}
+
 const ALERT_ICON = { neutral: Info, brand: Info, info: Info, ok: CheckCircle2, warn: AlertTriangle, bad: CircleAlert };
 /** A message on the page. Problems are announced right away, the rest when the screen reader is done talking. */
-export function Alert({ tone = "info", children, className }: { tone?: Tone; children: ReactNode; className?: string }) {
+export function Alert({ tone = "info", onClose, children, className, ref }: { tone?: Tone; /** Puts a cross at the end. */ onClose?: () => void; children: ReactNode; className?: string; ref?: Ref<HTMLDivElement> }) {
+  const { t } = useTranslation();
   const Icon = ALERT_ICON[tone];
   return (
-    <div role={tone === "bad" ? "alert" : "status"} className={cx("flex items-start gap-2.5 rounded-md px-3.5 py-3", TONES[tone], className)}>
+    <div ref={ref} role={tone === "bad" ? "alert" : "status"} className={cx("flex items-start gap-2.5 rounded-md px-3.5 py-3 forced-colors:border", TONES[tone], className)}>
       <Icon className="mt-0.5 size-[18px] shrink-0" aria-hidden />
       <div className="min-w-0 flex-1 break-words">{children}</div>
+      {onClose && (
+        <button type="button" onClick={onClose} aria-label={t("common.close")} className="-my-2.5 -mr-2.5 grid size-11 shrink-0 place-items-center rounded-md hover:bg-surface/50">
+          <X className="size-5" aria-hidden />
+        </button>
+      )}
     </div>
   );
 }
@@ -271,13 +302,22 @@ export function Loading() {
   );
 }
 
-/** Takes the place of something that could not be loaded. */
-export function LoadFailed({ onRetry }: { onRetry: () => void }) {
+/** Takes the place of something that could not be loaded. The button is busy for as long as `onRetry` takes. */
+export function LoadFailed({ onRetry }: { onRetry: () => unknown }) {
   const { t } = useTranslation();
+  const [busy, setBusy] = useState(false);
+  const retry = async () => {
+    setBusy(true);
+    try {
+      await onRetry();
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <div role="alert" className="flex min-h-40 flex-col items-center justify-center gap-3 p-6 text-center">
       <p>{t("errors.load")}</p>
-      <Button variant="secondary" onClick={onRetry}>
+      <Button variant="secondary" loading={busy} onClick={() => void retry()}>
         {t("common.retry")}
       </Button>
     </div>
@@ -286,34 +326,39 @@ export function LoadFailed({ onRetry }: { onRetry: () => void }) {
 
 export const Mono = ({ children, className }: { children: ReactNode; className?: string }) => <span className={cx("font-mono text-xs", className)}>{children}</span>;
 
+/** Whether it worked. Without https there is no clipboard, but a browser still does what Ctrl+C does. If not, the text is selected for that. */
+export async function copyText(value: string, text: Element) {
+  try {
+    await navigator.clipboard.writeText(value);
+    return true;
+  } catch {
+    getSelection()!.selectAllChildren(text);
+    return document.execCommand("copy");
+  }
+}
+
 /** Something to use elsewhere, such as commands: one on each line, with an indent where a long one goes on. */
 export function CopyValue({ value, label }: { value: string; label: string }) {
   const { t } = useTranslation();
   const [done, setDone] = useState(false);
   const copy = async (text: Element) => {
-    try {
-      await navigator.clipboard.writeText(value);
-    } catch {
-      // Without https there is no clipboard, but a browser still does what Ctrl+C does. If not, the text is selected for that.
-      getSelection()!.selectAllChildren(text);
-      if (!document.execCommand("copy")) return;
-    }
+    if (!(await copyText(value, text))) return;
     setDone(true);
     setTimeout(() => setDone(false), 1500);
   };
   return (
-    <div className="flex items-start gap-2 rounded-md bg-surface-2 py-0.5 pr-0.5 pl-3">
-      <Mono className="min-w-0 flex-1 space-y-1 self-center py-2.5 [overflow-wrap:anywhere]">
+    <div className="flow-root rounded-md bg-surface-2 py-0.5 pr-0.5 pl-3">
+      <IconButton label={done ? t("common.copied") : `${t("common.copy")}: ${label}`} onClick={(e) => void copy(e.currentTarget.nextElementSibling!)} className="float-right">
+        {done ? <Check className="size-4 text-ok" aria-hidden /> : <Copy className="size-4" aria-hidden />}
+      </IconButton>
+      <Mono className="block space-y-1 py-3.5 [overflow-wrap:anywhere]">
         {value.split("\n").map((line) => (
-          <span key={line} className="block pl-4 -indent-4 *:inline-block *:indent-0">
+          <span key={line} className="block pl-4 -indent-4 *:indent-0 *:not-first:inline-block">
             {/* Word by word, or a line also ends after the hyphen of "-Name". */}
             {line.split(" ").flatMap((word, i) => [" ", <span key={i}>{word}</span>])}
           </span>
         ))}
       </Mono>
-      <IconButton label={done ? t("common.copied") : `${t("common.copy")}: ${label}`} onClick={(e) => void copy(e.currentTarget.previousElementSibling!)}>
-        {done ? <Check className="size-4 text-ok" aria-hidden /> : <Copy className="size-4" aria-hidden />}
-      </IconButton>
     </div>
   );
 }

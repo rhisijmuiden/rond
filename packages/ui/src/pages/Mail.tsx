@@ -1,7 +1,8 @@
 import { PlugZap, Send } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { post } from "../api";
+import { Link } from "react-router-dom";
+import { get, post } from "../api";
 import { Alert, Button, CodeArea, Field, Input, ListInput, PageHeader, Select, SettingsCard, Switch, Tick } from "../components/ui";
 import { SaveBar, useSettingsForm } from "../settings";
 import { MailPermission } from "./MailPermission";
@@ -27,9 +28,16 @@ const PORT = { starttls: 587, tls: 465, none: 25 };
 
 export function MailPage() {
   const { t } = useTranslation();
-  const form = useSettingsForm<MailConfig>("/api/settings/mail");
-  const { saved, draft: cfg, change, dirty, busy, run, payload } = form;
+  const form = useSettingsForm<MailConfig>("/api/settings/mail", {
+    // Who turns off the check on the certificate does that for the server on the screen, not for the next one of a colleague.
+    along: { auth: ["host", "port", "security", "minTlsVersion", "verifyCertificate"], verifyCertificate: ["host", "port", "security"] },
+  });
+  const { saved, draft: cfg, change, dirty, busy, run } = form;
   const [testTo, setTestTo] = useState("");
+  const [noAddress, setNoAddress] = useState(false);
+  useEffect(() => {
+    get<{ publicUrl: string }>("/api/settings/sso").then((sso) => setNoAddress(!sso.publicUrl), () => undefined);
+  }, []);
   const header = <PageHeader title={t("mail.title")} description={t("mail.intro")} />;
   if (!cfg)
     return (
@@ -49,8 +57,8 @@ export function MailPage() {
       // A code of our own, or else what the mail server or Microsoft said.
       return r.ok ? { tone: "ok", text: success } : { tone: "bad", text: t([`errors.${r.error}`, microsoft ? "errors.mail_app_failed" : "mail.failed"], { reason: r.error ?? "" }) };
     });
-  const verify = () => call("verify", "/api/settings/mail/verify", { config: payload() }, t("mail.verifyOk"));
-  const sendTest = () => call("test", "/api/settings/mail/test", { to: testTo.trim(), config: payload() }, t(cfg.enabled ? "mail.testSent" : "mail.testSentOff", { address: testTo.trim() }));
+  const verify = () => call("verify", "/api/settings/mail/verify", { config: cfg }, t("mail.verifyOk"));
+  const sendTest = () => call("test", "/api/settings/mail/test", { to: testTo.trim(), config: cfg }, t(cfg.enabled ? "mail.testSent" : "mail.testSentOff", { address: testTo.trim() }));
 
   return (
     <>
@@ -64,6 +72,15 @@ export function MailPage() {
               ))}
             </div>
             <Switch checked={cfg.enabled} onChange={(enabled) => change({ enabled })} label={t("mail.enabled")} />
+            {saved!.enabled && !cfg.enabled && <Alert tone="warn">{t("mail.turningOff")}</Alert>}
+            {cfg.enabled && noAddress && (
+              <Alert tone="warn">
+                {t("mail.noAddress")}{" "}
+                <Link to="/settings/sign-in" className="font-semibold underline underline-offset-3">
+                  {t("mail.toSignIn")}
+                </Link>
+              </Alert>
+            )}
           </div>
         </SettingsCard>
 
@@ -96,7 +113,14 @@ export function MailPage() {
                 </div>
                 <Field label={t("mail.security")}>
                   {(f) => (
-                    <Select {...f} value={cfg.security} onChange={(e) => change({ security: e.target.value as MailConfig["security"], port: PORT[e.target.value as MailConfig["security"]] })}>
+                    <Select
+                      {...f}
+                      value={cfg.security}
+                      onChange={(e) => {
+                        const security = e.target.value as MailConfig["security"];
+                        change({ security, port: cfg.port === PORT[cfg.security] ? PORT[security] : cfg.port });
+                      }}
+                    >
                       {(["starttls", "tls", "none"] as const).map((s) => (
                         <option key={s} value={s}>
                           {t(`mail.securities.${s}`)}
@@ -169,7 +193,7 @@ export function MailPage() {
               void sendTest();
             }}
           >
-            <Field label={t("mail.testTo")} className="min-w-52 flex-1">
+            <Field label={t("mail.testTo")} className="min-w-[min(100%,13rem)] flex-1">
               {(f) => <Input {...f} type="email" required value={testTo} onChange={(e) => setTestTo(e.target.value)} />}
             </Field>
             <Button type="submit" variant="secondary" className="min-h-[46px]" icon={<Send className="size-4" aria-hidden />} loading={busy === "test"} disabled={!testTo.trim() || !!busy}>

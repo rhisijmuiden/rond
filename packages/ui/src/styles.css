@@ -76,6 +76,7 @@
   --radius-lg: var(--brand-radius-lg);
   --radius-xl: var(--brand-radius-xl);
   --shadow-card: var(--brand-shadow-card);
+  --shadow-float: 0 8px 30px rgb(14 9 17 / 0.18); /* what stands over the page while that scrolls */
   --ease-ring: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
@@ -100,8 +101,8 @@
     font-family: var(--brand-font-display);
     font-weight: 700;
   }
-  /* Room for the save bar (settings.tsx) while the focus is in the page. Not while it is in the menu: that stands still. */
-  html:has(main :focus) { scroll-padding-bottom: var(--save-bar, 0px); }
+  /* Room for what stays in sight (takesRoom.ts) while the focus is in the page. Not while it is in the menu: that stands still. */
+  html:has(main :focus) { scroll-padding: var(--standstill, 0px) 0px calc(var(--save-bar, 0px) + var(--outcomes, 0px)); }
   button, [role="switch"], select, summary { cursor: pointer; }
   button:disabled, button[aria-busy="true"], select:disabled { cursor: not-allowed; }
   :focus-visible {

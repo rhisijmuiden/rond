@@ -2,8 +2,8 @@ import { Check, Cloud, Copy, ExternalLink, LogIn, PlugZap } from "lucide-react";
 import { useEffect, useState, type InputHTMLAttributes } from "react";
 import { useTranslation } from "react-i18next";
 import { get, post } from "../api";
-import { Dialog } from "../components/Dialog";
-import { Alert, Button, CodeArea, Field, Input, Select, Switch, cx } from "../components/ui";
+import { Dialog, intoSight } from "../components/Dialog";
+import { Alert, Button, CodeArea, Field, Input, More, Select, Switch, copyText, cx } from "../components/ui";
 import { useErrorText } from "../errors";
 import type { Result } from "../settings";
 
@@ -24,6 +24,8 @@ const DEFAULTS: Record<Protocol, Target["config"]> = {
   ftps: { host: "", port: 21, username: "", password: "", directory: "/backups", tlsMode: "explicit", verifyCertificate: true },
   ftp: { host: "", port: 21, username: "", password: "", directory: "/backups" },
 };
+
+const FTPS_PORT: Record<string, number> = { explicit: 21, implicit: 990 };
 
 /** Splits a pasted path (\\nas\share\folder or //nas/share/folder) into server, share and folder. */
 function parseUncPath(v: string) {
@@ -124,7 +126,7 @@ function OneDriveConnect({ config, onConnected }: { config: Target["config"]; on
               size="sm"
               variant="ghost"
               icon={copied ? <Check className="size-4" aria-hidden /> : <Copy className="size-4" aria-hidden />}
-              onClick={() => void navigator.clipboard?.writeText(flow.userCode).then(() => setCopied(true))}
+              onClick={async (e) => setCopied(await copyText(flow.userCode, e.currentTarget.previousElementSibling!))}
             >
               {t(copied ? "common.copied" : "common.copy")}
             </Button>
@@ -168,10 +170,10 @@ export function TargetDialog({ initial, onClose, onSaved }: { /** null: a new lo
   };
   const test = () =>
     run("test", async () => {
-      const r = await post<{ ok: boolean; details?: string; error?: string; hostKeySha256?: string }>("/api/backup/targets/test", target);
+      const r = await post<{ ok: boolean; error?: string; hostKeySha256?: string }>("/api/backup/targets/test", target);
       if (r.ok && r.hostKeySha256 && !c.hostKeySha256) change({ hostKeySha256: r.hostKeySha256 });
       // A code of our own, or else what the location said.
-      setMessage(r.ok ? { tone: "ok", text: t("backup.testOk", { details: r.details }) } : { tone: "bad", text: t([`errors.${r.error}`, "backup.testFailed"], { reason: r.error ?? "" }) });
+      setMessage(r.ok ? { tone: "ok", text: t("backup.testOk") } : { tone: "bad", text: t([`errors.${r.error}`, "backup.testFailed"], { reason: r.error ?? "" }) });
     });
   const save = () =>
     run("save", async () => {
@@ -200,23 +202,24 @@ export function TargetDialog({ initial, onClose, onSaved }: { /** null: a new lo
     <Dialog
       wide
       title={initial ? initial.name : t("backup.addTarget")}
+      busy={busy === "save"}
       onClose={onClose}
       onSubmit={() => isReady(target) && void save()}
       footer={
         <>
-          <Button variant="secondary" className="md:mr-auto" icon={<PlugZap className="size-4" aria-hidden />} loading={busy === "test"} disabled={!isReady(target) || !!busy} onClick={() => void test()}>
+          <Button variant="secondary" className="md:mr-auto" icon={<PlugZap className="size-4" aria-hidden />} loading={busy === "test"} disabled={!isReady(target) || busy === "save"} onClick={() => void test()}>
             {t("common.test")}
           </Button>
-          <Button variant="secondary" className="max-md:hidden" onClick={onClose}>
+          <Button variant="secondary" className="max-md:hidden" disabled={busy === "save"} onClick={onClose}>
             {t("common.cancel")}
           </Button>
-          <Button type="submit" loading={busy === "save"} disabled={!isReady(target) || !!busy}>
+          <Button type="submit" loading={busy === "save"} disabled={!isReady(target) || busy === "test"}>
             {t("common.save")}
           </Button>
         </>
       }
     >
-      <div className="grid gap-5 md:grid-cols-2">
+      <fieldset disabled={busy === "save"} className="grid min-w-0 gap-5 md:grid-cols-2">
         <Field label={t("account.name")}>{(f) => <Input {...f} value={target.name} onChange={(e) => setTarget({ ...target, name: e.target.value })} placeholder={t("backup.namePlaceholder")} />}</Field>
         <Field label={t("backup.protocol")}>
           {(f) => (
@@ -267,14 +270,13 @@ export function TargetDialog({ initial, onClose, onSaved }: { /** null: a new lo
               <OneDriveConnect config={c} onConnected={(refreshToken, account) => change({ refreshToken, account })} />
             </div>
             {field("folder", { wide: true, hint: t("backup.folderHint") })}
-            <details className="rounded-md border border-line px-4 py-3 md:col-span-2" open={!c.clientId || undefined}>
-              <summary className="font-semibold">{t("backup.onedrive.registration")}</summary>
-              <p className="mt-2 text-small text-muted">{t("backup.onedrive.registrationHint")}</p>
+            <More title={t("backup.onedrive.registration")} className="md:col-span-2" open={!c.clientId || undefined}>
+              <p className="text-small text-muted">{t("backup.onedrive.registrationHint")}</p>
               <div className="mt-4 grid gap-5 md:grid-cols-2">
                 {field("tenant", { placeholder: "common" })}
                 {field("clientId")}
               </div>
-            </details>
+            </More>
           </>
         )}
 
@@ -291,7 +293,7 @@ export function TargetDialog({ initial, onClose, onSaved }: { /** null: a new lo
           <>
             <Field label={t("backup.fields.tlsMode")}>
               {(f) => (
-                <Select {...f} value={String(c.tlsMode)} onChange={(e) => change({ tlsMode: e.target.value, port: e.target.value === "implicit" ? 990 : 21 })}>
+                <Select {...f} value={String(c.tlsMode)} onChange={(e) => change({ tlsMode: e.target.value, port: c.port === FTPS_PORT[String(c.tlsMode)] ? FTPS_PORT[e.target.value]! : c.port! })}>
                   <option value="explicit">{t("backup.tlsExplicit")}</option>
                   <option value="implicit">{t("backup.tlsImplicit")}</option>
                 </Select>
@@ -330,11 +332,11 @@ export function TargetDialog({ initial, onClose, onSaved }: { /** null: a new lo
         </div>
         {/* Below the fields, next to the buttons: that is where someone looks after a test. */}
         {message && (
-          <Alert tone={message.tone} className="md:col-span-2">
+          <Alert ref={intoSight} tone={message.tone} className="md:col-span-2">
             {message.text}
           </Alert>
         )}
-      </div>
+      </fieldset>
     </Dialog>
   );
 }

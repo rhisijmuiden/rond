@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import fs, { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { applyPendingRestore, parseTimeZone, type BackupMeta } from "../src/index.ts";
@@ -215,6 +215,43 @@ test("the schedule skips locations that are off or deleted", async () => {
   assert.deepEqual(mails, []);
 });
 
+test("the schedule only says when the next backup is while there is a location for it, and which one failed last", async () => {
+  const [first, second] = [addTarget("first"), addTarget("second", false)];
+  const save = (targetIds: number[]) => admin("PUT", "/api/backup/schedule", { enabled: true, targetIds });
+  const get = async () => (await admin("GET", "/api/backup/schedule")).body as { targetIds: number[]; nextRuns: string[]; failedAt: string | null };
+  assert.deepEqual([(await save([])).body.nextRuns, (await save([second])).body.nextRuns], [[], []], "nothing chosen, or only one that is off");
+  assert.equal((await save([first, second])).body.nextRuns.length, 2);
+
+  graph.validRefresh.clear();
+  _clearOneDriveTokenCache();
+  await assert.rejects(t.p.backup.run(first, "full"));
+  const { startedAt } = (t.p.backup.listRuns() as { startedAt: string }[])[0]!;
+  assert.equal((await get()).failedAt, startedAt);
+  t.p.ctx.db.prepare("INSERT INTO backup_runs (id, target_id, kind, status, started_at) VALUES ('busy', ?, 'full', 'running', '2999-01-01T00:00:00.000Z')").run(first);
+  assert.equal((await get()).failedAt, startedAt, "nobody knows yet how the one that is running ends");
+  t.p.ctx.db.prepare("DELETE FROM backup_runs WHERE id = 'busy'").run();
+  assert.equal((await save([second])).body.failedAt, null, "not for a location that is not in use");
+  await save([first]);
+  graph.validRefresh.add("seed");
+  await t.p.backup.run(first, "full");
+  assert.equal((await get()).failedAt, null, "the next one worked");
+
+  await admin("DELETE", `/api/backup/targets/${first}`);
+  assert.deepEqual([(await get()).targetIds, (await get()).nextRuns], [[], []]);
+});
+
+test("the mail about a backup says which location it was, in both languages", async () => {
+  const good = addTarget("Studio");
+  const bad = t.p.backup.saveTarget({ name: "Attic", protocol: "onedrive", enabled: true, config: { tenant: "contoso", clientId: "app-1", folder: "attic", refreshToken: "gone" } });
+  await admin("PUT", "/api/backup/schedule", { enabled: false, targetIds: [good, bad], notifyOnSuccess: true });
+  const mails: string[] = [];
+  const mail = { alert: async (subject: string, text: string) => void mails.push(`${subject}\n${text}`) } as unknown as typeof t.p.mail;
+  await new BackupScheduler(t.p.ctx, t.p.backup, mail).runAll("incremental"); // the first one is always full
+  assert.equal(mails.length, 2);
+  assert.match(mails[0]!, /^Backup done \/ Back-up gelukt\nThe full backup to Studio is done: \S+_full_\S+\nDe volledige back-up naar Studio is gelukt: \S+_full_\S+$/);
+  assert.match(mails[1]!, /^Backup failed \/ Back-up mislukt\nThe incremental backup to Attic failed\.\nDe aanvullende back-up naar Attic is mislukt\.\n\nMicrosoft sign-in is no longer valid/);
+});
+
 test("schedule: no incremental backup at the moment of the full one", () => {
   const scheduler = new BackupScheduler(t.p.ctx, t.p.backup, t.p.mail);
   // Sunday 27 December 2026, 3:00 in Amsterdam.
@@ -227,7 +264,7 @@ test("schedule: no incremental backup at the moment of the full one", () => {
 });
 
 test("schedule: a wrong moment is refused, times are in the configured zone", async () => {
-  const good = { enabled: true, targetIds: [], fullCron: "0 3 * * 0", incrementalCron: "30 2 * * 1-6" };
+  const good = { enabled: true, targetIds: [addTarget()], fullCron: "0 3 * * 0", incrementalCron: "30 2 * * 1-6" };
   const saved = await admin("PUT", "/api/backup/schedule", { ...good, timeZone: "America/New_York", nextRuns: [] });
   assert.equal(saved.status, 200);
   assert.equal(saved.body.timeZone, "Europe/Amsterdam", "comes from the server, not from the page");
@@ -271,6 +308,34 @@ test("routes: clear codes when the location cannot be used", async () => {
   const res = await admin("GET", `/api/backup/remote/${smb}`);
   assert.deepEqual([res.status, res.body.error], [502, "target_unreachable"]);
   assert.match(res.body.message, /ECONNREFUSED/);
+});
+
+test("a stored password only goes to the server that it was saved for", async () => {
+  const save = (input: object) => admin("POST", "/api/backup/targets", input);
+  const { body: nas } = await save({ name: "nas", protocol: "ftps", config: { host: "nas.example.com", port: 21, password: "s3cret-pass" } });
+  for (const [protocol, change] of [["ftps", { host: "nas.example.net" }], ["ftps", { port: 990 }], ["ftp", {}], ["scp", { username: "rond", authMethod: "password" }]] as const) {
+    const input = { ...nas, protocol, config: { ...nas.config, ...change } };
+    assert.deepEqual((await admin("POST", "/api/backup/targets/test", input)).body, { ok: false, error: "secret_needed" }, JSON.stringify(input));
+    const { status, body } = await save(input);
+    assert.deepEqual([status, body.error], [400, "secret_needed"], JSON.stringify(input));
+  }
+  await save({ ...nas, config: { ...nas.config, directory: "/elsewhere" } });
+  assert.deepEqual(t.p.backup.getTarget(nas.id).config, { host: "nas.example.com", port: 21, password: "s3cret-pass", directory: "/elsewhere" });
+
+  // A key never leaves, so it comes along. The password that nobody uses then does not.
+  const { body: ssh } = await save({ name: "ssh", protocol: "scp", config: { host: "nas.example.com", username: "rond", authMethod: "key", privateKey: "the key", password: "s3cret-pass" } });
+  await save({ ...ssh, config: { ...ssh.config, host: "nas.example.net" } });
+  const { host, privateKey, password } = t.p.backup.getTarget(ssh.id).config;
+  assert.deepEqual([host, privateKey, password], ["nas.example.net", "the key", ""]);
+});
+
+test("the same new location again is the one that is there: only the answer to the first time got lost", async () => {
+  const studio = { name: "studio", protocol: "ftps", config: { host: "nas.example.com", port: 21, password: "s3cret-pass", directory: "/backups" } };
+  const save = async (change: object = {}) => (await admin("POST", "/api/backup/targets", { ...studio, ...change })).body.id as number;
+  const id = await save();
+  assert.equal(await save(), id);
+  for (const change of [{ name: "studio 2" }, { protocol: "ftp" }, { config: { ...studio.config, directory: "/elsewhere" } }, { config: { ...studio.config, password: "another-pass" } }])
+    assert.notEqual(await save(change), id, JSON.stringify(change));
 });
 
 test("routes: a chain with a gap or a damaged archive is refused and the data stays", async () => {
@@ -438,6 +503,52 @@ test("the list survives strange files in the folder", async () => {
   assert.ok(Object.keys(meta.manifest).includes("files/media/photo.txt"));
 });
 
+test("a description that is far too large is not fetched, and the others only take the room of one", async () => {
+  const id = addTarget();
+  const [large, ...others] = [await t.p.backup.run(id, "full"), await t.p.backup.run(id, "full"), await t.p.backup.run(id, "full")];
+  const target = t.p.backup.target(t.p.backup.getTarget(id));
+  const [list, download] = [target.list.bind(target), target.download.bind(target)];
+  const fetched: string[] = [];
+  t.p.backup.target = () =>
+    Object.assign(target, {
+      list: async () => (await list()).map((f) => (f.name === `${large!.remoteName}.json` ? { ...f, size: 64 * 1024 * 1024 + 1 } : f)),
+      download: async (name: string, local: string) => {
+        await download(name, local);
+        fetched.push(name);
+        assert.equal(readdirSync(dirname(local)).length, 1);
+      },
+    });
+  assert.deepEqual((await t.p.backup.listRemote(id)).map((b) => b.id).sort(), others.map((b) => b.id).sort());
+  assert.deepEqual(fetched.sort(), others.map((b) => `${b.remoteName}.json`).sort());
+});
+
+test("a restore never fills the disk: what does not fit is not fetched, and the archive itself counts when it is unpacked", async (ctx) => {
+  const id = addTarget();
+  const { id: backupId, remoteName } = await t.p.backup.run(id, "full");
+  const { dataDir } = t.p.ctx.config;
+  /** Tries it with so many bytes left on the disk. */
+  const restore = async (left: () => number) => {
+    const { mock } = ctx.mock.method(fs, "statfsSync", (() => ({ bavail: left(), bsize: 1 })) as never);
+    syncBuiltinESMExports();
+    try {
+      return await t.p.backup.prepareRestore(id, backupId);
+    } finally {
+      mock.restore();
+      syncBuiltinESMExports();
+    }
+  };
+  const refused = { code: "backup_damaged", message: /free disk space/ };
+  const name = `cloud/${remoteName}`;
+  const archive = graph.files.get(name)!;
+
+  graph.files.set(name, Buffer.alloc(archive.length)); // whoever fetches this has another reason to refuse it
+  await assert.rejects(restore(() => archive.length), refused);
+  graph.files.set(name, archive);
+  await assert.rejects(restore(() => (existsSync(join(dataDir, "restore", remoteName)) ? 100 : 1e9)), refused);
+  assert.deepEqual([existsSync(join(dataDir, "restore")), existsSync(join(dataDir, "restore-pending.json"))], [false, false]);
+  assert.equal((await restore(() => 1e9)).backupId, backupId);
+});
+
 /** Unpacks the archive of a backup, lets `change` work on it, and puts it back in the location. */
 async function tamper(remoteName: string, change: (tree: string) => void) {
   const work = mkdtempSync(join(tmpdir(), "rond-tamper-"));
@@ -507,4 +618,22 @@ test("retention leaves the backups of another installation in the same folder al
   const names = (await t.p.backup.listRemote(id)).map((b) => b.archive);
   assert.equal(names.length, 2);
   assert.ok(names.includes(other.remoteName) && !names.includes(mine.remoteName));
+});
+
+test("a number that was given out never comes back after a restore", async () => {
+  const add = (name: string, db = t.p.ctx.db as unknown as DatabaseSync) => Number(db.prepare("INSERT INTO users (username, password_hash) VALUES (?, '!')").run(name).lastInsertRowid);
+  t.p.ctx.db.exec("CREATE TABLE things (id INTEGER PRIMARY KEY AUTOINCREMENT)");
+  const id = addTarget();
+  const full = await t.p.backup.run(id, "full");
+  const late = add("late"); // after the backup
+  t.p.ctx.db.exec("INSERT INTO things DEFAULT VALUES"); // the first one
+  await t.p.backup.prepareRestore(id, full.id);
+  await t.p.server.close();
+  applyPendingRestore(t.p.ctx.config.dataDir, t.p.ctx.config.confDir, () => undefined);
+  const db = new DatabaseSync(join(t.p.ctx.config.dataDir, "app.db"));
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM users WHERE username = 'late'").get()!.n, 0);
+  const next = add("next", db);
+  assert.ok(next > late, `${next} is not over ${late}`);
+  assert.equal(db.prepare("INSERT INTO things DEFAULT VALUES").run().lastInsertRowid, 2);
+  db.close();
 });

@@ -47,6 +47,7 @@ nginx:
 ```nginx
 server {
     listen 443 ssl;
+    http2 on;  # pictures do not hold up the rest (nginx older than 1.25.1: listen 443 ssl http2;)
     server_name rond.example.com;
     # ssl_certificate ...; ssl_certificate_key ...;
     client_max_body_size 10m;
@@ -62,7 +63,7 @@ server {
 
 Rond believes the forwarded headers of any proxy in a private network. It is better to name yours: put `ROND_TRUST_PROXY=10.0.0.2` (the address of the proxy) in `/etc/rond/env`, and let only the proxy reach port 8080. That port has no encryption, and any other machine that reaches it can pretend to be someone else in the log and the sign-in limit.
 
-**Cloudflare in front of the proxy?** Then add the [address ranges of Cloudflare](https://www.cloudflare.com/ips/), separated by commas: `ROND_TRUST_PROXY=10.0.0.2,173.245.48.0/20,...`. Without them Rond sees the address of Cloudflare for every visitor.
+**Cloudflare in front of the proxy?** Then add the [address ranges of Cloudflare](https://www.cloudflare.com/ips/), separated by commas: `ROND_TRUST_PROXY=10.0.0.2,173.245.48.0/20,...`. Without them Rond sees the address of Cloudflare for every visitor, and then thirty wrong passwords from anybody block signing in with a password for all of them.
 
 ## 4. First sign-in
 
@@ -74,7 +75,7 @@ Open `https://rond.example.com`, sign in as `admin` and change the password. The
 rond-admin reset-password
 ```
 
-This shows a new password once, removes the old one and signs `admin` out everywhere. If somebody deleted `admin` or took its rights away, the account comes back as administrator. `rond-admin reset-password <username>` does the same for another account with a password, without changing its rights. Rond keeps running. After ten wrong attempts a user name is blocked for 15 minutes, also for the new password; `systemctl restart rond` ends that.
+This shows a new password once, removes the old one and signs `admin` out everywhere. If somebody deleted `admin` or took its rights away, the account comes back as administrator. `rond-admin reset-password <username>` does the same for another account with a password, without changing its rights. Rond keeps running. After ten wrong attempts a user name is blocked for 15 minutes, also for the new password, and after thirty every name from that address; `systemctl restart rond` ends that.
 
 ## 5. App registration in Microsoft Entra
 
@@ -97,7 +98,7 @@ Only sign-in names in your domains get in. Everybody who signs in for the first 
 
 ## 6. People
 
-Add your team on the page with people: use their Microsoft sign-in address and pick the roles. They do not have to have signed in before. Make at least one of them administrator, so you do not depend on the `admin` account.
+Add your team on the page **Who can do what**: use their Microsoft sign-in address and pick the roles. They do not have to have signed in before. Make at least one of them administrator, so you do not depend on the `admin` account.
 
 ## 7. Mail through Microsoft 365
 
@@ -110,7 +111,7 @@ Rond can send its mail from a mailbox in Microsoft 365, with the app registratio
 
 Leave the API permissions of step 5 as they are. With the application permission `Mail.Send` you do not need PowerShell, but then the app may send mail as everyone in your organisation, also after the commands. The page tells you when that is so, and how to undo it.
 
-What Rond sends is under *Sent Items* in the mailbox. When an address does not exist, the report about that comes into the mailbox too. When the client secret of step 5 ends, sending stops. Rond keeps its mail for almost three days, and sends it as soon as you fill in a new secret.
+What Rond sends is under *Sent Items* in the mailbox. When an address does not exist, the report about that comes into the mailbox too. When the client secret of step 5 ends, sending stops, and administrators see a warning on the start page. Rond keeps its mail for almost three days, and sends it as soon as you fill in a new secret.
 
 Another mail server works as well: choose **Own mail server (SMTP)**.
 
@@ -122,6 +123,7 @@ On the NAS, make a shared folder just for this, for example `rond-backup`, and a
 2. Test the connection and save.
 3. Turn on the schedule. The default is a full backup on Sunday and the changes on the other nights, at 3:00. Times are in the zone Europe/Amsterdam; for another one, put for example `TZ=Europe/Brussels` in `/etc/rond/env` and restart.
 4. Make a backup right away and check that it is in the list.
+5. On the page **Mail**, fill in under **Warnings** who gets a mail when a backup fails. Administrators also see it on the start page.
 
 A backup holds everything, including the key that protects stored passwords. Let only administrators read the shared folder.
 

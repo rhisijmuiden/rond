@@ -61,6 +61,12 @@ export function wantsMailAboutNew(db: Db, userId: number) {
   return row?.mail_new !== 0;
 }
 
+/** Who hears about a ticket in this category that nobody works on, and can take it. As if the people in `except` are not there. */
+export const candidates = (db: Db, categoryId: number, except?: (number | null)[]) =>
+  goesTo(db, except)(categoryId)
+    .map((p) => p.id)
+    .filter((id) => wantsMailAboutNew(db, id));
+
 /** Where mail for someone goes: the address in the account, or else the user name when that is one (Microsoft accounts). */
 export function mailAddress(user: { email: string | null; username: string }): string | null {
   return [user.email, user.username].find((v) => z.email().safeParse(v).success) ?? null;

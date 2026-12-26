@@ -28,7 +28,10 @@ export default defineConfig({
   root: "web",
   plugins: [react(), tailwindcss(), precompress()],
   resolve: { alias: { "@brand": brandDir() } },
-  build: { outDir: "../dist/web", emptyOutDir: true },
+  // The same as in build-server.mjs, so a page can tell that the server is another version. Not in development: there it has none.
+  define: { __ROND_VERSION__: JSON.stringify(process.env.ROND_VERSION) },
+  // No preload links: Safari never asks again for a file that got lost on its way through one, not even after loading the page again.
+  build: { outDir: "../dist/web", emptyOutDir: true, modulePreload: false },
   server: {
     port: 5173,
     proxy: { "/api": "http://127.0.0.1:8080" },

@@ -30,13 +30,6 @@ export function itemUrl(folder: string, name?: string): string {
   return path ? `${graphBase()}/me/drive/root:/${path}:` : `${graphBase()}/me/drive/root`;
 }
 
-/** Byte ranges for an upload session. */
-export function chunkRanges(size: number, chunk = CHUNK): { start: number; end: number }[] {
-  const out: { start: number; end: number }[] = [];
-  for (let start = 0; start < size; start += chunk) out.push({ start, end: Math.min(size, start + chunk) - 1 });
-  return out;
-}
-
 interface TokenSet {
   access_token: string;
   refresh_token?: string;

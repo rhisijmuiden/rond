@@ -86,7 +86,7 @@ test("installing: the next start tells whether the new version is there", async 
     await t.p.server.close();
     const again = await startTestPlatform({ root: t.root, env: { ROND_VERSION: version } });
     const { state, applying } = again.p.updates.status();
-    assert.deepEqual([state?.status, state?.to, !!state?.error, applying], [status, "0.2.0", status === "failed", false]);
+    assert.deepEqual([state?.status, state?.to, state?.error, applying], [status, "0.2.0", status === "failed" ? "update_unfinished" : undefined, false]);
     assert.equal(existsSync(join(t.root, "data", "updates")), false, "the package is cleared up");
     await again.stop();
   }
@@ -96,9 +96,9 @@ test("installing: a wrong or missing checksum stops it", async () => {
   for (const sums of [(name: string) => `${"0".repeat(64)}  ${name}\n`, () => `${"0".repeat(64)}  other.deb\n`]) {
     const { t, updates, file } = await installed(sums, 'touch "$0.seen"');
     try {
-      await assert.rejects(updates.apply(), /Checksum mismatch/);
+      await assert.rejects(updates.apply(), { statusCode: 502, code: "update_damaged" });
       const { applying, state } = updates.status();
-      assert.deepEqual([applying, state?.status, existsSync(`${file}.seen`)], [false, "failed", false]);
+      assert.deepEqual([applying, state?.status, state?.error, existsSync(`${file}.seen`)], [false, "failed", "update_damaged", false]);
     } finally {
       await t.stop();
     }
@@ -107,7 +107,7 @@ test("installing: a wrong or missing checksum stops it", async () => {
 
 test("installing: a refusal, or no restart in time, shows up as failed and allows another try", async () => {
   const good = (name: string, sha: string) => `${sha}  ${name}\n`;
-  for (const [command, limit, text] of [["echo 'refusing to install: no such file' >&2; exit 2", undefined, /refusing to install/], ["exit 0", 30, /journalctl -u 'testapp-update/]] as const) {
+  for (const [command, limit, text] of [["echo 'refusing to install: no such file' >&2; exit 2", undefined, /refusing to install/], ["exit 0", 30, /^update_unfinished$/]] as const) {
     const { t, updates, until } = await installed(good, command, limit);
     try {
       await updates.apply();
@@ -119,6 +119,18 @@ test("installing: a refusal, or no restart in time, shows up as failed and allow
     } finally {
       await t.stop();
     }
+  }
+});
+
+test("installing: a version that somebody installed by hand ends the failure", async () => {
+  const { t, updates, until } = await installed((name, sha) => `${sha}  ${name}\n`, "exit 2");
+  await updates.apply();
+  await until("failed");
+  await t.p.server.close();
+  for (const [version, status] of [["0.1.0", "failed"], ["0.2.1", "installed"]] as const) {
+    const again = await startTestPlatform({ root: t.root, env: { ROND_VERSION: version } });
+    assert.equal(again.p.updates.status().state?.status, status, version);
+    await (status === "installed" ? again.stop() : again.p.server.close());
   }
 });
 

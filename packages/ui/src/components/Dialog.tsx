@@ -1,7 +1,9 @@
 import { X } from "lucide-react";
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useRef, type FormEvent, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { useErrorText } from "../errors";
+import { cover } from "../sending";
+import { useSaving } from "../useSaving";
 import { Alert, Button, cx } from "./ui";
 
 /** Opens a native <dialog> as a modal while the component is there. Focus starts on [data-autofocus] or the first field and returns to where it was. */
@@ -10,13 +12,20 @@ export function useModal(ref: RefObject<HTMLDialogElement | null>) {
     const dialog = ref.current!;
     const before = document.activeElement as HTMLElement | null;
     dialog.showModal();
+    const uncover = cover();
     (dialog.querySelector<HTMLElement>("[data-autofocus]") ?? dialog.querySelector<HTMLElement>("input:enabled, select:enabled, textarea:enabled") ?? dialog).focus();
     return () => {
       dialog.close();
-      before?.focus();
+      uncover();
+      before?.focus({ preventScroll: true }); // the page behind it can have moved to something that has to be read
     };
   }, [ref]);
 }
+
+/** The one that is open, or the last one of them. */
+export const openDialog = () => [...document.querySelectorAll("dialog[open]")].at(-1) ?? null;
+/** Whether somebody can get at it: what is behind an open dialog stays as it is. */
+export const isInFront = (el: Element) => el.closest("dialog") === openDialog();
 
 interface DialogProps {
   title: ReactNode;
@@ -25,23 +34,35 @@ interface DialogProps {
   onClose: () => void;
   /** Makes the dialog a form: Enter submits it. */
   onSubmit?: () => void;
+  /** Something is on its way. It cannot be closed until then, because it has to tell how that ended. */
+  busy?: boolean;
   wide?: boolean;
 }
 
 /**
  * A modal on the native <dialog>: the browser keeps the focus inside, closes on Escape and blocks the page behind it.
+ * A press beside it closes it too, until something in it was changed: such a press is often an accident.
  * Render it only while it is open.
  */
-export function Dialog({ title, children, footer, onClose, onSubmit, wide }: DialogProps) {
+export function Dialog({ title, children, footer, onClose, onSubmit, busy, wide }: DialogProps) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const changed = useRef(false);
+  const from = useRef<Element>(null);
   useModal(ref);
+  // The field that Enter was pressed in is off while it is busy, and loses the focus by that.
+  useEffect(() => {
+    if (!busy && document.activeElement === document.body) (from.current as HTMLElement | null)?.focus({ preventScroll: true }); // what it says can be further on
+  }, [busy]);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    changed.current = true; // it can say why it failed now
+    from.current = document.activeElement;
     onSubmit?.();
   };
+  const close = () => !busy && onClose();
   const Body = onSubmit ? "form" : "div";
   return (
     <dialog
@@ -49,60 +70,71 @@ export function Dialog({ title, children, footer, onClose, onSubmit, wide }: Dia
       aria-labelledby={titleId}
       tabIndex={-1}
       onCancel={(e) => {
+        if (e.target !== e.currentTarget) return; // no file was picked, or a picture that was opened large closes
         e.preventDefault();
-        onClose();
+        close();
       }}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+      onClose={(e) => {
+        if (e.currentTarget.open) return; // that picture again, and in development every dialog opens twice
+        // When Escape is pressed again, Chrome closes it without asking.
+        if (busy) e.currentTarget.showModal();
+        else onClose();
+      }}
+      // The second press of a double click on the button that opened it lands here as well.
+      onMouseDown={(e) => e.target === e.currentTarget && e.detail < 2 && !changed.current && close()}
       className={cx(
-        "dialog m-auto w-[calc(100%-2rem)] rounded-xl border border-line bg-surface p-0 text-fg shadow-2xl outline-none",
+        "dialog m-auto w-[calc(100%-2rem)] flex-col rounded-xl border border-line bg-surface p-0 text-fg shadow-2xl outline-none open:flex",
         "max-h-[calc(100dvh-2rem)] max-md:mb-0 max-md:w-full max-md:max-w-none max-md:rounded-b-none",
         wide ? "md:max-w-3xl" : "md:max-w-[560px]",
       )}
     >
       {/* Zoomed in so far that only a few lines fit, all of it scrolls instead of a slit in the middle. */}
-      <Body onSubmit={onSubmit && submit} noValidate={onSubmit ? true : undefined} className="flex max-h-[calc(100dvh-2rem)] flex-col [overflow-wrap:anywhere] [@media(max-height:18rem)]:max-h-none">
+      <Body onSubmit={onSubmit && submit} noValidate={onSubmit ? true : undefined} className="flex min-h-0 flex-col [overflow-wrap:anywhere] [@media(max-height:18rem)]:shrink-0">
         <div className="flex items-start justify-between gap-4 px-5 pt-5 pb-1 md:px-7 md:pt-6">
           <h2 id={titleId} className="min-w-0 text-[1.375rem] leading-tight tracking-tight">
             {title}
           </h2>
-          <button type="button" onClick={onClose} aria-label={t("common.close")} className="-mt-1.5 -mr-2 grid size-11 shrink-0 place-items-center rounded-md text-muted hover:bg-surface-2 hover:text-fg">
+          <button type="button" disabled={busy} onClick={onClose} aria-label={t("common.close")} className="-mt-1.5 -mr-2 grid size-11 shrink-0 place-items-center rounded-md text-muted enabled:hover:bg-surface-2 enabled:hover:text-fg disabled:opacity-50">
             <X className="size-5" />
           </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 md:px-7">{children}</div>
+        <div
+          onChange={() => (changed.current = true)}
+          onClick={(e) => (changed.current ||= !!(e.target as Element).closest("button"))} // such as a switch
+          className="min-h-0 flex-1 scroll-py-4 overflow-y-auto px-5 py-4 md:px-7"
+        >
+          {children}
+        </div>
         <div className="flex flex-wrap justify-end gap-2.5 border-t border-line px-5 py-4 md:px-7">{footer}</div>
       </Body>
     </dialog>
   );
 }
 
+/** For what a dialog says about how it went: in a low window that can be out of sight. */
+export const intoSight = (box: HTMLElement | null) => box?.scrollIntoView({ block: "nearest" });
+
 /** Asks before something that cannot be undone. `onConfirm` may throw: the reason is shown and the dialog stays open. */
 export function ConfirmDialog({ title, children, action, onConfirm, onClose }: { title: string; children: ReactNode; /** Text on the button, naming what happens. */ action: string; onConfirm: () => Promise<void>; onClose: () => void }) {
   const { t } = useTranslation();
   const errorText = useErrorText();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const confirm = async () => {
-    setBusy(true);
-    setError(null);
-    try {
+  const { busy, error, save } = useSaving({ title, text: "sending.notDone" });
+  const confirm = () =>
+    save(async () => {
       await onConfirm();
       onClose();
-    } catch (e) {
-      setError(errorText(e));
-      setBusy(false);
-    }
-  };
+    });
   return (
     <Dialog
       title={title}
+      busy={busy}
       onClose={onClose}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} data-autofocus>
+          <Button variant="secondary" disabled={busy} onClick={onClose} data-autofocus>
             {t("common.cancel")}
           </Button>
-          <Button variant="danger" loading={busy} onClick={confirm}>
+          <Button variant="danger" loading={busy} onClick={() => void confirm()}>
             {action}
           </Button>
         </>
@@ -110,7 +142,11 @@ export function ConfirmDialog({ title, children, action, onConfirm, onClose }: {
     >
       <div className="space-y-4">
         <p>{children}</p>
-        {error && <Alert tone="bad">{error}</Alert>}
+        {!!error && (
+          <Alert ref={intoSight} tone="bad">
+            {errorText(error)}
+          </Alert>
+        )}
       </div>
     </Dialog>
   );

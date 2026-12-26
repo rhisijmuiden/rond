@@ -82,6 +82,23 @@ test("a role change counts at once and ends the other sessions of that person", 
   assert.equal((await lead("GET", "/api/users")).status, 401);
 });
 
+test("a page that still shows somebody else gets nothing done in the name of who is in now", async () => {
+  const jan = await signedInAs(t.p, [], "jan");
+  const user = async (headers = {}) => (await jan("GET", "/api/auth/status", undefined, headers)).body.user;
+  const { id } = await user();
+  const from = (who: string | number) => ({ "x-rond-user": String(who) });
+  const rename = (displayName: string, headers = {}) => jan("PUT", "/api/auth/profile", { displayName }, headers);
+  for (const other of [id + 1, `${id}0`, "", "nobody"]) {
+    const refusal = await rename("Somebody else", from(other));
+    assert.deepEqual([refusal.status, refusal.body.error], [401, "other_person"], `from the page of ${JSON.stringify(other)}`);
+    assert.equal((await jan("POST", "/api/auth/logout", {}, from(other))).status, 401);
+  }
+  assert.equal((await user(from(id + 1))).displayName, null, "nothing changed, and the page can always ask who is in");
+  assert.equal((await rename("Jan", from(id))).status, 200);
+  assert.equal((await rename("Jan J.")).status, 200, "not every program has a screen");
+  assert.equal((await user()).displayName, "Jan J.");
+});
+
 test("a request that is still coming in when a role is taken away does nothing any more", async () => {
   const former = await signedInAs(t.p, ["admin"], "slow-admin");
   const admin = await signedIn(t.p);

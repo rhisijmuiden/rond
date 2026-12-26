@@ -42,6 +42,9 @@ export async function upload(who: Somebody, data = png(), name = "screen.png"): 
   return (await ok<{ id: string }>(who("POST", `/api/attachments?name=${encodeURIComponent(name)}`, data, { "content-type": "image/png" }), 201)).id;
 }
 
+/** Sends the small version of a picture. */
+export const uploadSmall = (who: Somebody, id: string, data = jpeg(384, 288)) => who("PUT", `/api/attachments/${id}/small`, data, { "content-type": "image/jpeg" });
+
 // Only the parts of a picture that Rond reads: the rest is made up.
 
 const u16 = (n: number) => Buffer.from([n >> 8, n & 255]);

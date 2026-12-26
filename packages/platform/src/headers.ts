@@ -25,12 +25,14 @@ const HEADERS = {
   "X-Frame-Options": "DENY",
 };
 
-export function registerSecurityHeaders(app: FastifyInstance) {
+export function registerHeaders(app: FastifyInstance, version: string) {
   app.addHook("onSend", async (req, reply) => {
     reply.headers(HEADERS);
     // Only this host: other names under the same domain are not ours to decide about.
     if (req.protocol === "https") reply.header("Strict-Transport-Security", "max-age=31536000");
     // Answers of the API hold personal data.
     if (isUnder(req, "/api/")) reply.header("Cache-Control", "no-store");
+    // A page that stays open notices an update by this.
+    if (req.user) reply.header("X-Rond-Version", version);
   });
 }

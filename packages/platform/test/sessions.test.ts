@@ -104,6 +104,20 @@ test("the same SQL is prepared once", () => {
   assert.notEqual(db.prepare("SELECT 0 AS n"), first);
 });
 
+test("signing out ends the session and leaves the cookie alone: by then it can be the one of the next person", async () => {
+  const t = await startTestPlatform();
+  try {
+    const b = browser(t.p);
+    await b("POST", "/api/auth/login", ADMIN);
+    const { status, headers } = await b("POST", "/api/auth/logout");
+    assert.deepEqual([status, headers["set-cookie"], b.cookies.size], [200, undefined, 1]);
+    assert.equal((await b("GET", "/api/system/info")).status, 401);
+    assert.equal((await b("GET", "/api/auth/status")).body.user, null);
+  } finally {
+    await t.stop();
+  }
+});
+
 test("the cookie outlives the 12 hours, so the server decides", async () => {
   const t = await startTestPlatform();
   try {

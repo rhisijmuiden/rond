@@ -2,8 +2,10 @@
   "apps": ["platform"],
   "changes": [
     { "kind": "added", "en": "Send mail from a mailbox in Microsoft 365, with the app that everyone signs in with. No mail server and no password needed, and the page Mail shows step by step how to give permission for just that mailbox.", "nl": "Verstuur mail vanuit een mailbox in Microsoft 365, met de app waarmee iedereen inlogt. Zonder mailserver en zonder wachtwoord, en op de pagina Mail staat stap voor stap hoe je toestemming geeft voor alleen die mailbox." },
+    { "kind": "added", "en": "When mail does not go out, admins see that on the start page, with the reason.", "nl": "Lukt het niet om mail te versturen, dan zien beheerders dat op de startpagina, met de reden erbij." },
+    { "kind": "added", "en": "Does the mail server refuse somebody's e-mail address, because of a typing error for example? Who can do what shows it, and so does the reply box when you ask that person something.", "nl": "Weigert de mailserver iemands e-mailadres, bijvoorbeeld door een typefout? Dan zie je dat bij Wie mag wat, en ook als je die persoon iets vraagt." },
     { "kind": "fixed", "en": "The button to copy something also works without https.", "nl": "De knop om iets te kopiëren werkt ook zonder https." },
-    { "kind": "fixed", "en": "After a test, a settings page still says that something is not saved yet.", "nl": "Na een test staat er op een instellingenpagina nog steeds bij dat iets niet is opgeslagen." },
+    { "kind": "fixed", "en": "After a test, a settings page keeps saying that something is not saved yet. It used to disappear.", "nl": "Na een test blijft op een instellingenpagina staan dat iets nog niet is opgeslagen. Eerst verdween dat." },
     { "kind": "fixed", "en": "With the Tab key you no longer end up in a field behind the bar with Save.", "nl": "Met de Tab-toets kom je niet meer in een veld dat achter de balk met Opslaan staat." }
   ]
 }

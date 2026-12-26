@@ -17,7 +17,7 @@ async function whatIsDone(myId: number): Promise<Done> {
   const [sso, mail, schedule, people, { categories }] = await Promise.all([
     get<{ enabled: boolean }>("/api/settings/sso"),
     get<{ enabled: boolean; via: "smtp" | "microsoft"; host: string }>("/api/settings/mail"),
-    get<{ enabled: boolean; targetIds: number[] }>("/api/backup/schedule"),
+    get<{ nextRuns: unknown[] }>("/api/backup/schedule"),
     get<{ users: { id: number; roles: string[]; authProvider: string }[] }>("/api/users"),
     get<CategoriesAdmin>("/api/settings/categories"),
   ]);
@@ -27,7 +27,7 @@ async function whatIsDone(myId: number): Promise<Done> {
     people: people.users.some((u) => u.id !== myId && (u.roles.some((r) => r !== "admin") || (u.roles.length > 0 && u.authProvider === "entra"))),
     categories: categories.some((c) => !c.archived && c.fixerIds.length > 0),
     mail: mail.enabled && (mail.via === "microsoft" || !!mail.host),
-    backup: schedule.enabled && schedule.targetIds.length > 0,
+    backup: schedule.nextRuns.length > 0,
   };
 }
 

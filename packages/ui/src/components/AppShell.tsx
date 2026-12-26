@@ -3,14 +3,17 @@ import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 
 import { useTranslation } from "react-i18next";
 import { NavLink, useLocation, useNavigationType } from "react-router-dom";
 import { put } from "../api";
-import { brandLogoOnDark, brandName } from "../brand";
+import { brandLogoOnDark, brandLogoOnLight, brandName } from "../brand";
 import { LANGUAGES, currentLanguage, showLanguage, type Language } from "../i18n";
 import { useKeepFocus } from "../keepFocus";
 import { hasRole, type Access } from "../roles";
 import { useSession } from "../session";
 import { setTheme, useTheme } from "../theme";
 import { Avatar } from "./Avatar";
+import { ConfirmDialog } from "./Dialog";
 import { InfoDialog } from "./InfoDialog";
+import { Outcomes } from "./Outcomes";
+import { Standstill } from "./Standstill";
 import { Segmented, cx } from "./ui";
 import { Wordmark } from "./Wordmark";
 
@@ -50,13 +53,21 @@ export function LanguageSwitch({ onPick, className }: { onPick?: (lang: Language
   );
 }
 
+/** The logo of the organisation, for the dark surfaces. A light contrast theme of Windows makes those white. */
+export const BrandLogo = ({ className }: { className: string }) => (
+  <picture>
+    <source media="(forced-colors: active) and (prefers-color-scheme: light)" srcSet={brandLogoOnLight} />
+    <img src={brandLogoOnDark} alt={brandName} className={className} />
+  </picture>
+);
+
 /** "van IJmond360": the organisation behind this installation, with its own logo. */
-export function Byline() {
+function Byline() {
   const { t } = useTranslation();
   return (
     <span className="flex items-center gap-[7px] text-xs text-sidebar-fg/80">
       {t("nav.by")}
-      <img src={brandLogoOnDark} alt={brandName} className="block h-[22px]" />
+      <BrandLogo className="block h-[22px]" />
     </span>
   );
 }
@@ -67,7 +78,7 @@ export function NavCount({ value, label, news }: { value: number; label: string;
   return (
     <span className={cx("ml-auto grid h-5 min-w-5 place-items-center rounded-full px-1.5 font-mono text-xs", news ? "bg-white font-semibold text-ink" : "bg-white/14 text-white")}>
       <span aria-hidden>{value > 99 ? "99+" : value}</span>
-      <span className="sr-only">, {label}</span>
+      <span className="sr-only">{`, ${label}`}</span>
     </span>
   );
 }
@@ -83,12 +94,24 @@ function Navigation({ nav }: { nav: NavGroup[] }) {
   // Keep the current page in sight: on a phone the menu is a row that scrolls sideways, on a low screen a column that scrolls down.
   useEffect(() => {
     const menu = ref.current!;
-    const item = menu.querySelector<HTMLElement>('[aria-current="page"]');
-    if (!item) return;
-    const { offsetTop: top, offsetHeight: height } = item;
-    if (menu.scrollHeight === menu.clientHeight) menu.scrollLeft = item.offsetLeft - (menu.clientWidth - item.offsetWidth) / 2;
-    // Down only when it is cut off or almost: what you just clicked stays under the pointer.
-    else if (top < menu.scrollTop || top + 1.5 * height > menu.scrollTop + menu.clientHeight) menu.scrollTop = top - (menu.clientHeight - height) / 2;
+    const show = () => {
+      const item = menu.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!item) return;
+      const { offsetTop: top, offsetHeight: height } = item;
+      if (menu.scrollHeight === menu.clientHeight) menu.scrollLeft = item.offsetLeft - (menu.clientWidth - item.offsetWidth) / 2;
+      // Down only when it is cut off or almost: what you just clicked stays under the pointer.
+      else if (top < menu.scrollTop || top + 1.5 * height > menu.scrollTop + menu.clientHeight) menu.scrollTop = top - (menu.clientHeight - height) / 2;
+    };
+    // The letters and the numbers come in later, and make the row longer.
+    const watcher = new ResizeObserver(show);
+    for (const group of menu.children) watcher.observe(group);
+    // Whoever moves the row aside is about to press something else in it.
+    const over = new AbortController();
+    for (const touch of ["pointerdown", "wheel", "focusin"]) menu.addEventListener(touch, () => watcher.disconnect(), { passive: true, signal: over.signal });
+    return () => {
+      over.abort();
+      watcher.disconnect();
+    };
   }, [pathname]);
 
   const groups = nav
@@ -196,7 +219,7 @@ function Sidebar({ nav, onInfo }: { nav: NavGroup[]; onInfo: () => void }) {
             {t("nav.info")}
             {updateReady && <span className="sr-only">: {t("nav.updateReady")}</span>}
           </span>
-          <span className="font-mono text-xs max-md:hidden">v{info?.version}</span>
+          {info && <span className="font-mono text-xs max-md:hidden">v{info.version}</span>}
         </button>
       </div>
     </header>
@@ -223,6 +246,7 @@ function InitialPasswordBanner() {
 
 export function AppShell({ nav, children }: { nav: NavGroup[]; children: ReactNode }) {
   const { t } = useTranslation();
+  const { askFirst, signOut, stay } = useSession();
   const [infoOpen, setInfoOpen] = useState(false);
   const { pathname, key } = useLocation();
   const back = useNavigationType() === "POP";
@@ -252,11 +276,18 @@ export function AppShell({ nav, children }: { nav: NavGroup[]; children: ReactNo
       <Sidebar nav={nav} onInfo={() => setInfoOpen(true)} />
       <div className="min-w-0 flex-1">
         <InitialPasswordBanner />
-        <main ref={main} id="main" tabIndex={-1} className="max-w-[1240px] px-4 pt-[22px] pb-7 outline-none md:px-10 md:pt-[34px] md:pb-10">
+        <Standstill />
+        <main ref={main} id="main" tabIndex={-1} className="flex max-w-[1240px] flex-col px-4 pt-[22px] pb-7 outline-none md:px-10 md:pt-[34px] md:pb-10">
           {children}
+          <Outcomes />
         </main>
       </div>
       {infoOpen && <InfoDialog onClose={() => setInfoOpen(false)} />}
+      {askFirst && (
+        <ConfirmDialog title={t("sending.leave.title")} action={t("sending.leave.action")} onConfirm={() => signOut(true)} onClose={stay}>
+          {t("sending.leave.text")}
+        </ConfirmDialog>
+      )}
     </div>
   );
 }

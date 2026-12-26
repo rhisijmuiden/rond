@@ -1,18 +1,10 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { clearDrafts, readDraft, writeDraft } from "../src/drafts.ts";
+import { FakeStorage, useStorage } from "./storage.ts";
 
-/** Like the one of a browser: what is stored are properties of the object itself. */
-class FakeStorage {
-  [key: string]: unknown;
-}
-Object.defineProperties(FakeStorage.prototype, {
-  getItem: { value(this: FakeStorage, key: string) { return Object.hasOwn(this, key) ? this[key] : null; } },
-  setItem: { value(this: FakeStorage, key: string, value: string) { this[key] = value; } },
-  removeItem: { value(this: FakeStorage, key: string) { delete this[key]; } },
-});
 const empty = { title: "", body: "", attachments: [] as string[] };
-const use = (storage: unknown) => Object.defineProperty(globalThis, "sessionStorage", { configurable: true, get: typeof storage === "function" ? (storage as () => unknown) : () => storage });
+const use = (storage: unknown) => useStorage("sessionStorage", storage);
 beforeEach(() => {
   use(new FakeStorage());
   clearDrafts(1); // person 1 signs in

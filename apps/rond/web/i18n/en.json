@@ -8,7 +8,9 @@
     "categories": "Categories",
     "open": "{{count}} open",
     "answers_one": "{{count}} report with news",
-    "answers_other": "{{count}} reports with news"
+    "answers_other": "{{count}} reports with news",
+    "news_one": "{{count}} ticket with news",
+    "news_other": "{{count}} tickets with news"
   },
   "status": {
     "new": "New",
@@ -45,11 +47,15 @@
     "needTitle": "Say in a few words what is wrong.",
     "needBody": "Tell us what happens.",
     "tooLong": "This is too long: {{length}} characters, {{max}} fit.",
+    "calledOff": "Not sent yet, because you changed something. Press the button again.",
+    "notSent": "Your report ‘{{title}}’ was not sent.",
+    "back": "Back to your report",
     "sent": {
       "title": "We have it",
       "text": "Report {{id}} goes to {{names}}.",
       "next": "As soon as someone takes it, you see that under My reports.",
-      "view": "View your report"
+      "view": "View your report",
+      "short": "Your report has been sent."
     }
   },
   "screenshots": {
@@ -58,15 +64,15 @@
     "drop": "Let go",
     "choose": "Choose a photo",
     "photo": "Take a photo",
-    "added": "Added screenshots",
+    "added": "Added images",
     "sending": "Sending {{name}}",
     "enlarge": "Enlarge {{name}}",
     "remove": "Remove {{name}}",
     "retry": "Send {{name}} again",
-    "tooMany": "At most {{max}} screenshots fit.",
+    "tooMany": "At most {{max}} images fit.",
     "onlyImages": "Only images can come along, such as a PNG or JPEG.",
-    "unreadable": "We cannot open this image. Save it as PNG or JPEG and try again.",
-    "failed": "One of the screenshots did not arrive. Try that one again or remove it."
+    "gif": "Only the first frame of a moving picture is sent.",
+    "unreadable": "We cannot open this image. Save it as PNG or JPEG and try again."
   },
   "mine": {
     "title": "My reports",
@@ -79,6 +85,16 @@
       "waiting": "Waiting for your reply",
       "done": "Done"
     }
+  },
+  "mailWaiting": {
+    "title_one": "{{count}} mail has not been sent yet. Rond keeps trying.",
+    "title_other": "{{count}} mails have not been sent yet. Rond keeps trying.",
+    "gaveUp": "Sending mail has not worked for days. Mails from more than three days ago were dropped.",
+    "look": "Go to the Mail page"
+  },
+  "backupFailed": {
+    "title": "The backup of {{time}} failed.",
+    "look": "Go to the Backup page"
   },
   "setup": {
     "title": "Get Rond ready",
@@ -111,7 +127,7 @@
     "doneIntro": "The last one finished is on top.",
     "new": "New report",
     "filter": "Which tickets",
-    "filters": { "all": "All", "free": "Unassigned", "mine": "Mine", "urgent": "Urgent", "done": "Done" },
+    "filters": { "all": "All", "free": "Nobody yet", "mine": "Mine", "urgent": "Urgent", "done": "Done" },
     "columns": { "report": "Report", "status": "Status", "who": "Who", "since": "Since" },
     "take": "Take it",
     "takeOne": "Take it: {{title}}",
@@ -123,7 +139,6 @@
     "somebody": "This fixer",
     "arrived_one": "New ticket: {{title}}",
     "arrived_other": "{{count}} tickets came in.",
-    "stale": "Updating does not work right now. You see how it was before.",
     "empty": {
       "all": "Everything is done.",
       "free": "Everything has been taken.",
@@ -148,6 +163,7 @@
     "reporterGone": "The reporter no longer has an account",
     "missing": "This report is not here",
     "missingText": "It may have been deleted, or it belongs to someone else.",
+    "unsent": "You had written this, but it was not sent:",
     "toMine": "To my reports",
     "story": {
       "free": "Nobody has taken this yet.",
@@ -168,12 +184,18 @@
     "close": "Close the circle",
     "closeIntro": "{{name}} will see that it is done.",
     "closeWord": "Anything you want to add?",
+    "closed": "‘{{title}}’ is done.",
+    "notClosed": "Closing ‘{{title}}’ did not work.",
+    "pictureAlone": "Add a few words. An image on its own cannot go.",
     "solved": "It is solved",
     "solvedIntro": "Good to hear. We will close your report.",
     "reopen": "Not solved after all",
     "reopenIntro": "Then it opens again.",
     "reopenWord": "What is still going wrong?",
     "reopenSend": "Open it again",
+    "reopened": "‘{{title}}’ is open again.",
+    "notReopened": "Opening ‘{{title}}’ again did not work.",
+    "notDone": "What you just did with ‘{{title}}’ did not work.",
     "release": "Give it back",
     "help": "Ask for help",
     "helpIntro": "You will work on it together. Whoever is on the ticket now stays in charge.",
@@ -182,6 +204,8 @@
     "helpWhat": "What do you need help with?",
     "helpWhatHint": "Only fixers see this.",
     "helpSend": "Ask for help",
+    "helpAsked": "You asked for help with ‘{{title}}’.",
+    "helpFailed": "Asking for help with ‘{{title}}’ did not work.",
     "pickPerson": "Pick someone",
     "knowsAbout": "Knows about {{category}}",
     "otherPeople": "Others",
@@ -196,8 +220,13 @@
     "urgentHint": "Goes to the top of the list.",
     "delete": "Delete ticket",
     "deleteTitle": "Delete ticket {{id}}",
-    "deleteText": "All messages and screenshots go with it. This cannot be undone.",
+    "deleteText": "All messages and images go with it. This cannot be undone.",
+    "deleteUntold": "{{name}} gets no message about it.",
+    "closeInstead": "Is it solved, or in the list twice? Then pick Close the circle.",
     "thread": "Conversation",
+    "new": "New",
+    "newMessages_one": "{{count}} new message",
+    "newMessages_other": "{{count}} new messages",
     "staffOnly": "Only for fixers",
     "events": {
       "taken": "{{who}} took this",
@@ -227,10 +256,13 @@
     "notePlaceholder": "Write something for your colleagues",
     "asks": "I am asking something",
     "asksHint": "The ticket then waits for {{name}}.",
+    "noAddress": "Rond has no working e-mail address for {{name}}, who will only see your question on the next visit.",
     "sendTo": "Send to {{name}}",
     "saveNote": "Save note",
-    "sent": "Your reply is on its way to {{name}}.",
+    "sent": "Your reply has been sent to {{name}}.",
+    "sentShort": "Your reply to ‘{{title}}’ has been sent.",
     "saved": "Your note has been saved.",
+    "savedShort": "Your note on ‘{{title}}’ has been saved.",
     "emptyReply": "Write your reply first.",
     "emptyNote": "Write your note first.",
     "closedHint": "This stays done when you reply. Still not working? Pick Not solved after all."
@@ -248,6 +280,7 @@
     "noSkills": "No category picked yet.",
     "mail": "Mail about new reports",
     "mailHint": "About your categories, and about categories nobody has picked yet. You always get mail about your own tickets.",
+    "mailOff": "Rond does not send mail right now. Have a look at Tickets now and then.",
     "noAddress": "Your account has no e-mail address. So you get no mail, and nobody can give you a ticket. Add one under",
     "alone": "There are no other fixers with an e-mail address yet."
   },
@@ -282,9 +315,9 @@
     "attachment_type": "This is not a PNG, JPEG or WebP. Save the image as one of those and try again.",
     "attachment_dimensions": "This image has too many pixels. Make it smaller and try again.",
     "attachment_incomplete": "This image did not arrive completely. Try again.",
-    "attachment_unknown": "One of the screenshots is gone. Remove it and add it again.",
-    "too_many_uploads": "You have too many screenshots that were not sent yet. Remove a few, or try again tomorrow.",
-    "disk_full": "There is no room for images right now. Remove it, send your message without, and tell an admin.",
+    "attachment_unknown": "One of the images is gone. Remove it and add it again.",
+    "too_many_uploads": "You have too many images that were not sent yet. Remove a few, or try again tomorrow.",
+    "disk_full": "There is no room for images right now. Remove what did not arrive, send your message without it, and tell an admin.",
     "too_many_tickets": "You reported a lot in the past hour. Your text stays here: try again later.",
     "too_many_messages": "You wrote a lot in the past hour. Your text stays here: try again later.",
     "already_taken": "Somebody else was just ahead of you.",

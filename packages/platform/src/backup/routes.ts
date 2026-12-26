@@ -1,12 +1,13 @@
 import { Cron } from "croner";
 import type { FastifyInstance } from "fastify";
 import * as z from "zod";
-import { HttpError, type PlatformContext } from "../context.js";
+import { HttpError, saveRoute, type PlatformContext } from "../context.js";
 import type { MailService } from "../mail.js";
 import type { BackupEngine } from "./engine.js";
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { ssoConfigSchema } from "../sso.js";
-import { pollDeviceCode, startDeviceCode } from "./targets/onedrive.js";
+import { graphBase, pollDeviceCode, startDeviceCode } from "./targets/onedrive.js";
 import { PROTOCOLS, SECRET_KEYS, createTarget } from "./targets/index.js";
 
 const MASK = "********";
@@ -42,16 +43,30 @@ const targetSchema = z.object({
   config: z.record(z.string(), z.unknown()),
 });
 
+/** An alert goes to a bare address. Nobody knows which language is read there, so it says everything twice. */
+const IN_DUTCH = { full: "volledige", incremental: "aanvullende" };
+
 export class BackupScheduler {
   private jobs: Cron[] = [];
   constructor(private ctx: PlatformContext, private engine: BackupEngine, private mail: MailService) {}
 
+  /** Without the locations that were deleted after they were picked. */
   get schedule(): BackupSchedule {
-    return scheduleSchema.parse(this.ctx.settings.get("backup.schedule", {}));
+    const schedule = scheduleSchema.parse(this.ctx.settings.get("backup.schedule", {}));
+    const there = this.ctx.db.prepare("SELECT 1 FROM backup_targets WHERE id = ?");
+    return { ...schedule, targetIds: schedule.targetIds.filter((id) => there.get(id)) };
   }
 
+  /** Where a planned backup goes: to the chosen locations that are not switched off. */
+  private inUse() {
+    const { targetIds } = this.schedule;
+    const on = this.ctx.db.prepare("SELECT id, name FROM backup_targets WHERE enabled = 1 ORDER BY id").all() as { id: number; name: string }[];
+    return on.filter(({ id }) => targetIds.includes(id));
+  }
+
+  /** A field that is not there stays as it is. */
   save(input: unknown) {
-    const next = scheduleSchema.parse(input);
+    const next = scheduleSchema.parse({ ...this.schedule, ...(input as object) });
     for (const pattern of [next.fullCron, next.incrementalCron]) {
       try {
         this.cron(pattern).stop();
@@ -65,7 +80,13 @@ export class BackupScheduler {
 
   /** What the settings page shows. */
   status() {
-    return { ...this.schedule, timeZone: this.ctx.config.timeZone, nextRuns: this.jobs.map((j) => j.nextRun()?.toISOString() ?? null) };
+    const inUse = this.jobs.length > 0 ? this.inUse() : [];
+    return {
+      ...this.schedule,
+      timeZone: this.ctx.config.timeZone,
+      nextRuns: inUse.length > 0 ? this.jobs.map((j) => j.nextRun()?.toISOString() ?? null) : [],
+      failedAt: this.engine.failedAt(inUse.map((t) => t.id)),
+    };
   }
 
   private cron(pattern: string, job?: () => Promise<void>) {
@@ -96,15 +117,13 @@ export class BackupScheduler {
 
   async runAll(kind: "full" | "incremental") {
     const s = this.schedule;
-    // Not the ones that are switched off, or deleted after they were picked.
-    const inUse = new Set(this.engine.listTargets().filter((t) => t.enabled).map((t) => t.id));
-    for (const targetId of s.targetIds.filter((id) => inUse.has(id))) {
+    for (const { id: targetId, name } of this.inUse()) {
       try {
         const r = await this.engine.run(targetId, kind);
-        if (s.notifyOnSuccess) await this.mail.alert(`Backup completed (${r.kind})`, `Backup ${r.remoteName} completed.`);
+        if (s.notifyOnSuccess) await this.mail.alert("Backup done / Back-up gelukt", `The ${r.kind} backup to ${name} is done: ${r.remoteName}\nDe ${IN_DUTCH[r.kind]} back-up naar ${name} is gelukt: ${r.remoteName}`);
       } catch (err) {
         this.ctx.log.error({ err, targetId }, "scheduled backup failed");
-        if (s.notifyOnFailure) await this.mail.alert("Backup FAILED", `Scheduled ${kind} backup to target ${targetId} failed:\n${(err as Error).message}`);
+        if (s.notifyOnFailure) await this.mail.alert("Backup failed / Back-up mislukt", `The ${kind} backup to ${name} failed.\nDe ${IN_DUTCH[kind]} back-up naar ${name} is mislukt.\n\n${(err as Error).message}`);
       }
     }
   }
@@ -124,7 +143,12 @@ export function registerBackup(app: FastifyInstance, ctx: PlatformContext, engin
       config.refreshToken = flow.refreshToken;
     }
     if (!input.id) return { ...input, config };
-    const current = engine.getTarget(input.id).config;
+    const { protocol, config: current } = engine.getTarget(input.id);
+    // As with mail: a stored password only goes to the server that it was saved for. A key never leaves, and a sign-in only goes to Microsoft.
+    if (config.password === MASK && (input.protocol !== protocol || config.host !== current.host || config.port !== current.port)) {
+      if (input.protocol !== "scp" || config.authMethod === "password") throw new HttpError(400, "secret_needed");
+      config.password = "";
+    }
     for (const k of SECRET) if (config[k] === MASK) config[k] = current[k];
     return { ...input, config };
   };
@@ -134,8 +158,10 @@ export function registerBackup(app: FastifyInstance, ctx: PlatformContext, engin
 
   app.get("/api/backup/targets", async () => engine.listTargets().map(publicTarget));
   app.post("/api/backup/targets", async (req) => {
-    const id = engine.saveTarget(unmask(targetSchema.parse(req.body)));
-    return publicTarget(engine.getTarget(id));
+    const input = unmask(targetSchema.parse(req.body));
+    // The same new one again: only the answer to the first time got lost.
+    const same = engine.listTargets().find((t) => t.name === input.name && t.protocol === input.protocol && isDeepStrictEqual(t.config, input.config));
+    return publicTarget(engine.getTarget(engine.saveTarget({ id: same?.id, ...input })));
   });
   app.delete("/api/backup/targets/:id", async (req) => {
     engine.deleteTarget(Number((req.params as { id: string }).id));
@@ -187,8 +213,7 @@ export function registerBackup(app: FastifyInstance, ctx: PlatformContext, engin
     if (r.status !== "done") return r;
     let account = "";
     try {
-      const graph = (process.env.ROND_GRAPH_URL ?? "https://graph.microsoft.com/v1.0").replace(/\/+$/, "");
-      const me = (await (await fetch(`${graph}/me?$select=userPrincipalName,mail,displayName`, { headers: { authorization: `Bearer ${r.accessToken}` } })).json()) as {
+      const me = (await (await fetch(`${graphBase()}/me?$select=userPrincipalName,mail,displayName`, { headers: { authorization: `Bearer ${r.accessToken}` } })).json()) as {
         userPrincipalName?: string;
         mail?: string;
         displayName?: string;
@@ -204,7 +229,7 @@ export function registerBackup(app: FastifyInstance, ctx: PlatformContext, engin
   });
 
   app.get("/api/backup/schedule", async () => scheduler.status());
-  app.put("/api/backup/schedule", async (req) => {
+  saveRoute(app, "/api/backup/schedule", async (req) => {
     scheduler.save(req.body);
     return scheduler.status();
   });

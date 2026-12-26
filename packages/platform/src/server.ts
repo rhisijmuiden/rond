@@ -11,7 +11,7 @@ import { loadRuntimeConfig, type AppIdentity } from "./config.js";
 import { HttpError, isUnder, type PlatformContext } from "./context.js";
 import { SecretBox } from "./crypto.js";
 import { Settings, migrate, openDb } from "./db.js";
-import { registerSecurityHeaders } from "./headers.js";
+import { registerHeaders } from "./headers.js";
 import { ensureFirstAdmin } from "./initial-password.js";
 import { GraphMail } from "./mail-graph.js";
 import { MailService, registerMail } from "./mail.js";
@@ -72,7 +72,8 @@ export async function createPlatform(opts: PlatformOptions): Promise<Platform> {
       serializers: { req: (req) => ({ method: req.method, url: req.url.split("?")[0], host: req.host, remoteAddress: req.ip }) },
     },
     trustProxy: config.trustProxy,
-    bodyLimit: 5 * 1024 * 1024,
+    // JSON is parsed in one go, and meanwhile nobody gets an answer. Pages send a few kilobytes; for pictures this does not count.
+    bodyLimit: 256 * 1024,
     // For receiving a request, not for answering it. Without this, slow senders keep connections open forever.
     requestTimeout: 5 * 60_000,
   });
@@ -88,17 +89,21 @@ export async function createPlatform(opts: PlatformOptions): Promise<Platform> {
     return reply.status(status).send({ error: "error", message });
   });
 
-  registerSecurityHeaders(server);
+  registerHeaders(server, config.version);
   await server.register(cookie);
   await ensureFirstAdmin(ctx);
   const sso = new SsoService(ctx);
   registerAuth(server, ctx, sso);
+  // What comes along to an address that does not exist is not worth reading, and anyone can send it.
+  server.addHook("onRequest", async (req) => {
+    if (req.is404 && req.method !== "GET" && req.method !== "HEAD") throw new HttpError(404, "not_found");
+  });
   const peopleChanged: (() => void)[] = [];
   registerUsers(server, ctx, sso, () => peopleChanged.forEach((callback) => callback()));
 
   const mail = new MailService(ctx, new GraphMail(sso));
   registerMail(server, ctx, mail);
-  sso.setHooks({ onSave: () => mail.onRepaired?.() }); // mail can go through the same app
+  sso.onSave = () => mail.onRepaired?.(); // mail can go through the same app
 
   const backup = new BackupEngine(ctx, () => opts.backupSources?.(ctx) ?? {});
   const scheduler = new BackupScheduler(ctx, backup, mail);

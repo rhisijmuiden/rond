@@ -28,7 +28,7 @@ export function WeeklyPicker({ label, value, fallback, hint, onChange }: Props) 
       <legend className="mb-1.5 font-semibold">{label}</legend>
       {moment ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <div className="grid min-w-[min(100%,15rem)] flex-1 grid-cols-7 gap-1">
+          <div className="grid min-w-[min(100%,15rem)] flex-1 grid-cols-[repeat(auto-fit,minmax(1.875rem,1fr))] gap-1">
             {WEEK.map((day) => (
               <Pill key={day} on={moment.days.includes(day)} aria-label={`${weekdayName(day, i18n.language, "short")}, ${weekdayName(day, i18n.language, "long")}`} className="px-0! text-center!" onClick={() => toggle(day)}>
                 {weekdayName(day, i18n.language, "short")}

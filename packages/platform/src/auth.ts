@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import * as z from "zod";
 import type { PlatformContext } from "./context.js";
-import { HttpError, isUnder, requestPaths } from "./context.js";
+import { HttpError, cookieName, isUnder, requestPaths } from "./context.js";
 import { NO_PASSWORD, hashPassword, verifyPassword } from "./crypto.js";
 import { clearInitialPassword, initialPasswordInUse } from "./initial-password.js";
 import { hasRole } from "./roles.js";
@@ -10,6 +10,8 @@ import { SSO_PUBLIC_PATHS, SsoService, registerSso } from "./sso.js";
 import { line } from "./text.js";
 
 export const SESSION_COOKIE = "rond_session";
+/** What this browser has to show for being signed in. */
+export const sessionToken = (req: FastifyRequest) => req.cookies[cookieName(req, SESSION_COOKIE)];
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -19,17 +21,18 @@ declare module "fastify" {
 
 const PUBLIC_API = new Set(["/api/auth/status", "/api/auth/login", "/api/system/health", ...SSO_PUBLIC_PATHS]);
 
-/** Longer than any account has; without a limit the counters below would keep megabytes per attempt. */
-const loginSchema = z.object({ username: z.string().max(128), password: z.string().max(256) });
+/** Longer than any account has; without a limit the counters below would keep megabytes per attempt. A phone likes to put a space after a name. */
+const loginSchema = z.object({ username: z.string().trim().max(128), password: z.string().max(256) });
 
 /**
- * Failed password sign-ins are counted per address + user name (10 in 15 minutes) and per user name from anywhere
- * (50 in 15 minutes, against guessing from many addresses); above that the login answers 429 until the window passes.
+ * Failed password sign-ins are counted per address + user name (10 in 15 minutes), per user name from anywhere (50 in
+ * 15 minutes, against guessing from many addresses) and per address (30 in 15 minutes, against one that keeps the server
+ * busy with made-up names); above that the login answers 429 until the window passes.
  * An attempt counts as failed from the start, or many at the same time would all get through. A successful sign-in takes
  * it back and clears the address + user name counter.
  */
 const LOGIN_WINDOW_MS = 15 * 60_000;
-const LOGIN_LIMITS = { pair: 10, user: 50 };
+const LOGIN_LIMITS = { pair: 10, user: 50, address: 30 };
 export class LoginThrottle {
   private fails = new Map<string, number[]>();
   constructor(private now: () => number = Date.now) {}
@@ -42,29 +45,31 @@ export class LoginThrottle {
   }
   private keys(ip: string, username: string) {
     const u = username.trim().toLowerCase();
-    return { pair: `p:${ip}|${u}`, user: `u:${u}` };
+    // Of an IPv6 address only the first half counts: a connection at home has every address behind it. What "::" leaves out is zero.
+    const network = (ip.split("::")[0] || ip).split(":").slice(0, 4).join(":");
+    return { pair: `p:${ip}|${u}`, user: `u:${u}`, address: `a:${network}` };
   }
   blocked(ip: string, username: string) {
     const k = this.keys(ip, username);
-    return this.recent(k.pair).length >= LOGIN_LIMITS.pair || this.recent(k.user).length >= LOGIN_LIMITS.user;
+    return this.recent(k.pair).length >= LOGIN_LIMITS.pair || this.recent(k.user).length >= LOGIN_LIMITS.user || this.recent(k.address).length >= LOGIN_LIMITS.address;
   }
   failed(ip: string, username: string) {
     const k = this.keys(ip, username);
-    for (const key of [k.pair, k.user]) this.fails.set(key, [...this.recent(key), this.now()]);
+    for (const key of Object.values(k)) this.fails.set(key, [...this.recent(key), this.now()]);
     // Keeps memory bounded when someone sprays many names.
     if (this.fails.size > 10_000) for (const key of [...this.fails.keys()].slice(0, 5_000)) this.fails.delete(key);
   }
   succeeded(ip: string, username: string) {
     const k = this.keys(ip, username);
     this.fails.delete(k.pair);
-    this.fails.set(k.user, this.recent(k.user).slice(0, -1));
+    for (const key of [k.user, k.address]) this.fails.set(key, this.recent(key).slice(0, -1));
   }
 }
 
 export function registerAuth(app: FastifyInstance, ctx: PlatformContext, sso = new SsoService(ctx), throttle = new LoginThrottle()) {
   const signIn = (req: FastifyRequest, reply: FastifyReply, userId: number) =>
-    reply.setCookie(SESSION_COOKIE, startSession(ctx.db, userId), {
-      path: "/",
+    reply.setCookie(cookieName(req, SESSION_COOKIE), startSession(ctx.db, userId), {
+      path: "/", // __Host- needs this one, and no domain
       httpOnly: true,
       sameSite: "strict",
       secure: req.protocol === "https",
@@ -85,20 +90,35 @@ export function registerAuth(app: FastifyInstance, ctx: PlatformContext, sso = n
 
   /** Who is asking, as it is now. Without a session only the public routes answer. */
   const checkSession = (req: FastifyRequest) => {
-    const token = req.cookies[SESSION_COOKIE];
+    const token = sessionToken(req);
     req.user = token ? sessionUser(ctx.db, token) : undefined;
     const { route, decoded } = requestPaths(req);
     const isPublic = route ? PUBLIC_API.has(route) && PUBLIC_API.has(decoded) : PUBLIC_API.has(decoded);
-    if (!req.user && !isPublic) throw new HttpError(401, "unauthorized");
+    if (isPublic) return;
+    if (!req.user) throw new HttpError(401, "unauthorized");
+    // A page that was left open can still show whoever was in before. What is on it must not go in the name of this one.
+    const shown = req.headers["x-rond-user"];
+    if (shown !== undefined && shown !== String(req.user.id)) throw new HttpError(401, "other_person");
+  };
+
+  /**
+   * Whether a page of ours sent this. SameSite cookies keep other sites out, but not the other names under our own domain,
+   * like www.example.com. Browsers tell in Sec-Fetch-Site; Safari only since 16.4, and none of them without https. Then
+   * Origin has to do, by name only: a proxy can leave out the port, or pass on a name of its own instead of the public one.
+   */
+  const isFromUs = (req: FastifyRequest) => {
+    const { origin, "sec-fetch-site": site } = req.headers;
+    if (site) return site === "same-origin" || site === "none";
+    if (!origin) return true; // no browser, or a very old one
+    const name = URL.parse(origin)?.hostname;
+    return !!name && (name === req.hostname || name === URL.parse(sso.getConfig().publicUrl)?.hostname);
   };
 
   app.addHook("onRequest", async (req) => {
     // Checked on the routed path: "/%61pi/users" reaches the same handler as "/api/users".
     if (!isUnder(req, "/api/")) return;
     checkSession(req);
-    // SameSite cookies keep other sites out, but not the other names under our own domain, like www.example.com.
-    const from = req.headers["sec-fetch-site"];
-    if (req.method !== "GET" && req.method !== "HEAD" && from && from !== "same-origin" && from !== "none") throw new HttpError(403, "forbidden");
+    if (req.method !== "GET" && req.method !== "HEAD" && !isFromUs(req)) throw new HttpError(403, "forbidden");
   });
   // Again when all of the request is in. That can take minutes, and meanwhile somebody can have lost a role.
   app.addHook("preHandler", async (req) => {
@@ -129,10 +149,10 @@ export function registerAuth(app: FastifyInstance, ctx: PlatformContext, sso = n
     return { ok: true };
   });
 
-  app.post("/api/auth/logout", async (req, reply) => {
-    const token = req.cookies[SESSION_COOKIE];
+  // The cookie stays, and is worth nothing any more. This answer can come so late that the browser has the cookie of the next person by then.
+  app.post("/api/auth/logout", async (req) => {
+    const token = sessionToken(req);
     if (token) endSession(ctx.db, token);
-    reply.clearCookie(SESSION_COOKIE, { path: "/" });
     return { ok: true };
   });
 
@@ -159,7 +179,7 @@ export function registerAuth(app: FastifyInstance, ctx: PlatformContext, sso = n
     throttle.succeeded(req.ip, req.user!.username);
     ctx.db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(await hashPassword(body.next), req.user!.id);
     clearInitialPassword(ctx, req.user!.id);
-    endSessionsOf(ctx.db, req.user!.id, req.cookies[SESSION_COOKIE]);
+    endSessionsOf(ctx.db, req.user!.id, sessionToken(req));
     return { ok: true };
   });
 }

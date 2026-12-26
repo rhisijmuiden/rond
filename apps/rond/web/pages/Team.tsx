@@ -21,13 +21,13 @@ function Head({ person }: { person: Colleague }) {
           {person.name}
           {person.id === user!.id && <span className="font-sans text-sm font-normal text-muted"> ({t("people.you")})</span>}
         </h2>
-        <p className="text-[13px] text-muted">{person.roles.map((r: Role) => t(`roles.${r}.name`)).join(", ")}</p>
+        <p className="text-small text-muted">{person.roles.map((r: Role) => t(`roles.${r}.name`)).join(", ")}</p>
         {busy ? (
-          <Link to={`/tickets?who=${person.id}`} className="text-[13px] font-semibold text-link underline-offset-3 hover:underline">
+          <Link to={`/tickets?who=${person.id}`} className="text-small font-semibold text-link underline-offset-3 hover:underline">
             {load}
           </Link>
         ) : (
-          <p className="text-[13px] text-muted">{t("team.nothing")}</p>
+          <p className="text-small text-muted">{t("team.nothing")}</p>
         )}
       </div>
     </div>
@@ -35,7 +35,7 @@ function Head({ person }: { person: Colleague }) {
 }
 
 /** My own card: what am I good at, and do I want mail about it. Every change is saved at once. */
-function MyCard({ me, mailNew, categories }: { me: Colleague; mailNew: boolean; categories: Category[] }) {
+function MyCard({ me, mailNew, mailEnabled, categories }: { me: Colleague; mailNew: boolean; mailEnabled: boolean; categories: Category[] }) {
   const { t } = useTranslation();
   const nameOf = useNameOf();
   const errorText = useErrorText();
@@ -48,12 +48,14 @@ function MyCard({ me, mailNew, categories }: { me: Colleague; mailNew: boolean; 
     setProblem(null);
     setShown((s) => ({ ...s, ...change }));
     try {
-      const team = await inOrder(() => put<Team>(`${TEAM}/me`, change));
-      if (!team) return;
-      setLive(TEAM, team);
+      // Every answer counts, also when another press followed: that one can still fail.
+      const last = await inOrder(async () => setLive(TEAM, await put<Team>(`${TEAM}/me`, change)));
+      if (last === null) return;
       void refreshLive("/api/categories");
     } catch (e) {
       setProblem(errorText(e));
+      // It may have been saved while the answer got lost, so first see what the server has.
+      if ((await inOrder(() => refreshLive(TEAM))) === null) return;
     }
     setShown({});
   };
@@ -80,7 +82,7 @@ function MyCard({ me, mailNew, categories }: { me: Colleague; mailNew: boolean; 
             ))}
           </div>
         </fieldset>
-        <Switch checked={me.reachable && (shown.mailNew ?? mailNew)} disabled={!me.reachable} onChange={(on) => void save({ mailNew: on })} label={t("team.mail")} description={me.reachable ? t("team.mailHint") : noAddress} />
+        <Switch checked={me.reachable && (shown.mailNew ?? mailNew)} disabled={!me.reachable} onChange={(on) => void save({ mailNew: on })} label={t("team.mail")} description={me.reachable ? t(mailEnabled ? "team.mailHint" : "team.mailOff") : noAddress} />
         {problem && <Alert tone="bad">{problem}</Alert>}
       </div>
     </Card>
@@ -103,7 +105,7 @@ function PersonCard({ person, categories }: { person: Colleague; categories: Cat
           ))}
         </ul>
       ) : (
-        <p className="text-[13px] text-muted">{t("team.noSkills")}</p>
+        <p className="text-small text-muted">{t("team.noSkills")}</p>
       )}
       {!person.reachable && <p className="text-small text-muted">{t("people.emailHint")}</p>}
     </Card>
@@ -124,13 +126,13 @@ export function TeamPage() {
       <PageHeader title={t("team.title")} description={t("team.intro")} />
       {!team.data || !others || !categories ? (
         team.error || list.error ? (
-          <LoadFailed onRetry={() => void Promise.all([team.refresh(), list.refresh()])} />
+          <LoadFailed onRetry={() => Promise.all([team.refresh(), list.refresh()])} />
         ) : (
           <Loading />
         )
       ) : (
         <>
-          {me && <MyCard me={me} mailNew={team.data.me.mailNew} categories={categories} />}
+          {me && <MyCard me={me} mailNew={team.data.me.mailNew} mailEnabled={team.data.mailEnabled} categories={categories} />}
           <ul className="grid grid-cols-1 gap-5 md:grid-cols-[repeat(auto-fill,minmax(330px,1fr))]">
             {others.map((person) => (
               <li key={person.id}>

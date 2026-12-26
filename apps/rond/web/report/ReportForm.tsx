@@ -1,10 +1,11 @@
-import { Alert, Button, Card, Dialog, Field, Input, LoadFailed, Loading, Ring, Select, Textarea, buttonClass, post, refreshLive, useDraft, useErrorText, useLive } from "@rond/ui";
-import { useRef, useState, type FormEvent } from "react";
+import { Alert, Button, Card, Dialog, Field, Input, LoadFailed, Loading, Reason, Ring, Select, Textarea, buttonClass, intoSight, post, refreshLive, useKeepPlace, useLive, useSending } from "@rond/ui";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import type { Attachment, Category, Person } from "../contract";
+import type { Attachment, Category, Person, TicketList, TicketSummary } from "../contract";
 import { Screenshots } from "../screenshots/Screenshots";
-import { useUploads } from "../screenshots/useUploads";
+import { pictures } from "../screenshots/pictures";
+import { catchUp } from "../tickets/actions";
 import { Faces, useListOf, useNameOf } from "../tickets/parts";
 
 interface Draft {
@@ -12,8 +13,10 @@ interface Draft {
   title: string;
   body: string;
   attachments: Attachment[];
+  /** What Send was pressed for, and the newest report there was by then. */
+  tried: { what: string; after: number } | null;
 }
-const EMPTY: Draft = { categoryId: null, title: "", body: "", attachments: [] };
+const EMPTY: Draft = { categoryId: null, title: "", body: "", attachments: [], tried: null };
 const MAX = { title: 120, body: 5000 };
 
 interface Sent {
@@ -33,7 +36,7 @@ function SentDialog({ sent, onClose }: { sent: Sent; onClose: () => void }) {
           <Button variant="secondary" onClick={onClose}>
             {t("common.close")}
           </Button>
-          <Link to={`/tickets/${sent.id}`} data-autofocus className={buttonClass()}>
+          <Link to={`/tickets/${sent.id}`} onClick={onClose} data-autofocus className={buttonClass()}>
             {t("report.sent.view")}
           </Link>
         </>
@@ -52,25 +55,36 @@ function SentDialog({ sent, onClose }: { sent: Sent; onClose: () => void }) {
 
 /** Three fields and a picture: that is all it takes to report something. */
 export function ReportForm() {
+  const { data, error, refresh } = useLive<{ categories: Category[] }>("/api/categories");
+  const mine = useLive<TicketList>("/api/tickets/mine"); // an answer to one of them is shown above the form
+  const [waited, setWaited] = useState(false);
+  useKeepPlace(); // on a phone somebody can be at the list below it
+  // Without that wait the form would jump down a moment later. But not for longer: with bad reception people want to report something as well.
+  useEffect(() => {
+    if (!data) return;
+    const timer = setTimeout(() => setWaited(true), 1000);
+    return () => clearTimeout(timer);
+  }, [!data]);
+
+  if (data && (mine.data || mine.error || waited)) return <Fields categories={data.categories} mine={mine.data?.tickets} />;
+  return <Card className="p-5 md:p-[22px]">{error ? <LoadFailed onRetry={refresh} /> : <Loading />}</Card>;
+}
+
+/** Apart from the waiting above: only once the form is on the page can it say itself that a report was not sent. */
+function Fields({ categories, mine }: { categories: Category[]; mine: TicketSummary[] | undefined }) {
   const { t } = useTranslation();
-  const errorText = useErrorText();
   const nameOf = useNameOf();
   const listOf = useListOf();
-  const { data, error, refresh } = useLive<{ categories: Category[] }>("/api/categories");
-  const [draft, change, clear] = useDraft<Draft>("report", EMPTY);
-  const uploads = useUploads(draft.attachments, (attachments) => change({ attachments }));
+  const report = useSending<Draft, Sent>("report", EMPTY, pictures);
+  const { draft, change, phase, sent } = report;
   const [tried, setTried] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [sent, setSent] = useState<Sent | null>(null);
   const form = useRef<HTMLFormElement>(null);
+  /** This one is in, and only the answer got lost. */
+  const [found, setFound] = useState<Sent | null>(null);
 
-  if (!data)
-    return (
-      <Card className="p-5 md:p-[22px]">{error ? <LoadFailed onRetry={() => void refresh()} /> : <Loading />}</Card>
-    );
-  const category = data.categories.find((c) => c.id === draft.categoryId);
-  const title = draft.title.trim();
+  const category = categories.find((c) => c.id === draft.categoryId);
+  // As the server keeps it (`oneLine` in @rond/platform), or a report whose answer got lost is not found back below.
+  const title = draft.title.replace(/\p{Bidi_Control}/gu, "").replace(/[\s\p{Cc}]+/gu, " ").trim();
   const body = draft.body.trim();
   const tooLong = (text: string, max: number) => text.length > max && t("report.tooLong", { length: text.length, max });
   const wrong = {
@@ -78,41 +92,47 @@ export function ReportForm() {
     title: title.length < 3 ? t("report.needTitle") : tooLong(title, MAX.title),
     body: !body ? t("report.needBody") : tooLong(body, MAX.body),
   };
+  // How many pictures, because one that is still on its way when Send is pressed has no name yet.
+  const what = JSON.stringify([draft.categoryId, title, body, draft.attachments.length + report.uploads.length]);
+  const { tried: last } = draft;
+  const arrived = report.error && last?.what === what ? mine?.find((r) => r.id > last.after && r.title === title) : undefined;
+  useEffect(() => {
+    if (!arrived) return;
+    setFound({ id: arrived.id, goesTo: category?.goesTo ?? [] });
+    report.callOff();
+    change(EMPTY);
+  }, [arrived?.id]);
 
-  const send = async (e: FormEvent) => {
+  const send = (e: FormEvent) => {
     e.preventDefault();
-    setTried(true);
-    setProblem(null);
-    if (wrong.category || wrong.title || wrong.body) {
+    const incomplete = !!(wrong.category || wrong.title || wrong.body);
+    setTried(incomplete);
+    if (incomplete) {
       requestAnimationFrame(() => form.current?.querySelector<HTMLElement>("[aria-invalid]")?.focus());
       return;
     }
-    setBusy(true);
-    try {
-      const attachments = await uploads.settled();
-      if (!attachments) return setProblem(t("screenshots.failed"));
-      setSent(await post<Sent>("/api/tickets", { categoryId: category!.id, title, body, attachmentIds: attachments.map((a) => a.id) }));
-      clear();
-      setTried(false);
-      void refreshLive("/api/tickets");
-    } catch (err) {
-      setProblem(errorText(err));
-      void refresh(); // a category may just have been archived
-    } finally {
-      setBusy(false);
-    }
+    // While that list is not there, nobody can tell which one is new.
+    change({ tried: mine ? { what, after: Math.max(0, ...mine.map((r) => r.id)) } : null });
+    void report.send({
+      post: (attachmentIds) => post<Sent>("/api/tickets", { categoryId: category!.id, title, body, attachmentIds }).catch(catchUp),
+      onSent: () => void refreshLive("/api/tickets"),
+      outcome: ({ id }) => ({ text: "report.sent.short", to: `/tickets/${id}`, link: "report.sent.view" }),
+      title,
+      page: "/",
+      failed: { text: "report.notSent", link: "report.back" },
+    });
   };
 
   return (
     <Card className="p-5 md:p-[22px]">
-      <form ref={form} onSubmit={(e) => void send(e)} noValidate className="space-y-[18px]">
+      <form ref={form} onSubmit={send} noValidate className="space-y-[18px]">
         <Field label={t("report.category")} error={tried && wrong.category}>
           {(f) => (
-            <Select {...f} disabled={busy} value={category?.id ?? ""} onChange={(e) => change({ categoryId: Number(e.target.value) })}>
+            <Select {...f} disabled={!!phase} value={category?.id ?? ""} onChange={(e) => change({ categoryId: Number(e.target.value) })}>
               <option value="" disabled>
                 {t("report.pick")}
               </option>
-              {data.categories.map((c) => (
+              {categories.map((c) => (
                 <option key={c.id} value={c.id}>
                   {nameOf(c.name)}
                 </option>
@@ -121,15 +141,20 @@ export function ReportForm() {
           )}
         </Field>
         <Field label={t("report.line")} error={tried && wrong.title}>
-          {(f) => <Input {...f} readOnly={busy} autoComplete="off" value={draft.title} placeholder={t("report.linePlaceholder")} onChange={(e) => change({ title: e.target.value })} />}
+          {(f) => <Input {...f} readOnly={!!phase} autoComplete="off" value={draft.title} placeholder={t("report.linePlaceholder")} onChange={(e) => change({ title: e.target.value })} />}
         </Field>
         <Field label={t("report.question")} error={tried && wrong.body}>
-          {(f) => <Textarea {...f} readOnly={busy} value={draft.body} placeholder={t("report.questionPlaceholder")} onChange={(e) => change({ body: e.target.value })} />}
+          {(f) => <Textarea {...f} readOnly={!!phase} value={draft.body} placeholder={t("report.questionPlaceholder")} onChange={(e) => change({ body: e.target.value })} />}
         </Field>
-        <Screenshots uploads={uploads} />
-        {problem && <Alert tone="bad">{problem}</Alert>}
+        <Screenshots form={report} />
+        {!!report.error && <Reason form={report} />}
+        {report.calledOff && (
+          <Alert ref={intoSight} tone="warn" className="scroll-mb-40">
+            {t("report.calledOff")}
+          </Alert>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-4">
-          <p aria-live="polite" className="flex min-h-11 min-w-0 flex-1 basis-56 items-center gap-2.5 text-[13px] text-muted">
+          <p aria-live="polite" className="flex min-h-11 min-w-0 flex-1 basis-56 items-center gap-2.5 text-small text-muted">
             {category ? (
               <>
                 <Faces people={category.goesTo} />
@@ -139,12 +164,20 @@ export function ReportForm() {
               t("report.goesToHint")
             )}
           </p>
-          <Button type="submit" loading={busy} className="ml-auto max-sm:w-full">
+          <Button type="submit" loading={!!phase} className="ml-auto max-sm:w-full">
             {t("report.send")}
           </Button>
         </div>
       </form>
-      {sent && <SentDialog sent={sent} onClose={() => setSent(null)} />}
+      {(sent ?? found) && (
+        <SentDialog
+          sent={(sent ?? found)!}
+          onClose={() => {
+            report.seen();
+            setFound(null);
+          }}
+        />
+      )}
     </Card>
   );
 }

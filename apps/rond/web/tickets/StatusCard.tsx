@@ -4,7 +4,8 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Person, Ticket } from "../contract";
 import { changeTicket, ticketUrl, useTake, type Outcome } from "./actions";
-import { HelpDialog, WordDialog } from "./dialogs";
+import type { Step } from "./answer";
+import { HelpDialog, WordDialog, useUnfinished } from "./dialogs";
 import { isOn } from "./list";
 import { StatusRing, useNamesIn } from "./parts";
 
@@ -14,7 +15,7 @@ function useStory(ticket: Ticket, names: ReadonlyMap<number, string>): string {
   const { user } = useSession();
   const { status, assignee, reporter, helpers } = ticket;
   if (status === "done") return t("ticket.story.done");
-  const waiting = `${assignee ? "waiting" : "weWait"}${reporter?.id === user!.id ? "ForYou" : ""}`;
+  const waiting = `${assignee && assignee.id !== reporter?.id ? "waiting" : "weWait"}${reporter?.id === user!.id ? "ForYou" : ""}`;
   const now = t(`ticket.story.${status === "waiting" ? waiting : assignee ? "busy" : "free"}`, {
     name: assignee && names.get(assignee.id),
     reporter: reporter ? names.get(reporter.id) : t("who.theReporter"),
@@ -31,7 +32,7 @@ function OnIt({ person, role, onRemove }: { person: Person; role: string; onRemo
       <Avatar id={person.id} name={person.name} />
       <span className="min-w-0 flex-1">
         <span className="block font-semibold [overflow-wrap:anywhere]">{person.name}</span>
-        <span className="block text-[13px] text-muted">{role}</span>
+        <span className="block text-small text-muted">{role}</span>
       </span>
       {onRemove && (
         <IconButton label={t(person.id === user!.id ? "ticket.stopHelping" : "ticket.endHelp", { name: person.name })} onClick={onRemove} className="-mr-2.5">
@@ -50,9 +51,11 @@ export function StatusCard({ ticket }: { ticket: Ticket }) {
   const take = useTake();
   const names = useNamesIn(ticket);
   const story = useStory(ticket, names);
-  const [open, setOpen] = useState<"help" | "close" | "reopen" | null>(null);
+  const [open, setOpen] = useState<"help" | Step | null>(null);
+  const unfinished = useUnfinished(ticket, !!open);
+  if (unfinished && !open) setOpen(unfinished);
   const [busy, setBusy] = useState<string | null>(null);
-  const [problem, setProblem] = useState<Outcome | null>(null);
+  const [problem, setProblem] = useState<(Outcome & { /** How the ticket was then. */ at: string }) | null>(null);
 
   const { can, assignee, helpers, reporter } = ticket;
   const staff = hasRole(user, "staff");
@@ -63,9 +66,9 @@ export function StatusCard({ ticket }: { ticket: Ticket }) {
     setProblem(null);
     try {
       const outcome = await step();
-      if (outcome && outcome.tone !== "ok") setProblem(outcome);
+      if (outcome && outcome.tone !== "ok") setProblem({ ...outcome, at: ticket.updatedAt });
     } catch (e) {
-      setProblem({ tone: "bad", text: errorText(e) });
+      setProblem({ tone: "bad", text: errorText(e), at: ticket.updatedAt });
     }
     setBusy(null);
   };
@@ -76,22 +79,23 @@ export function StatusCard({ ticket }: { ticket: Ticket }) {
 
   return (
     <Card className="p-5">
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-4">
         <StatusRing status={ticket.status} size={68} />
-        <div className="min-w-0 [overflow-wrap:anywhere]" aria-live="polite">
+        <div className="min-w-28 flex-1 [overflow-wrap:anywhere]" aria-live="polite">
           <h2 className="text-lg leading-snug tracking-tight">{t(`status.${mine && ticket.status === "waiting" ? "waitingForYou" : ticket.status}`)}</h2>
-          <p className="text-[13px] text-muted">{story}</p>
+          <p className="text-small text-muted">{story}</p>
         </div>
       </div>
       {(assignee || helpers.length > 0) && (
         <ul className="mt-4 space-y-2.5 border-t border-line pt-4">
           {assignee && <OnIt person={assignee} role={t(ticket.status === "done" ? "ticket.wasOnIt" : "ticket.isOnIt")} />}
           {helpers.map((h) => (
-            <OnIt key={h.id} person={h} role={t("ticket.helps")} onRemove={can.help ? () => void run("help", () => changeTicket(del<Ticket>(`${url}/helpers/${h.id}`))) : undefined} />
+            <OnIt key={h.id} person={h} role={t("ticket.helps")} onRemove={can.help ? () => void run("help", () => changeTicket(ticket, del<Ticket>(`${url}/helpers/${h.id}`))) : undefined} />
           ))}
         </ul>
       )}
-      {problem && (
+      {/* When the ticket has changed since, it did arrive and only the answer got lost. That somebody else was first stays. */}
+      {problem && (problem.tone !== "bad" || problem.at === ticket.updatedAt) && (
         <Alert tone={problem.tone} className="mt-4">
           {problem.text}
         </Alert>
@@ -121,7 +125,7 @@ export function StatusCard({ ticket }: { ticket: Ticket }) {
                 </Button>
               )}
               {can.release && (
-                <Button variant="secondary" loading={busy === "release"} icon={<Undo2 className="size-4" aria-hidden />} onClick={() => void run("release", () => changeTicket(post<Ticket>(`${url}/release`)))}>
+                <Button variant="secondary" loading={busy === "release"} icon={<Undo2 className="size-4" aria-hidden />} onClick={() => void run("release", () => changeTicket(ticket, post<Ticket>(`${url}/release`)))}>
                   {t("ticket.release")}
                 </Button>
               )}
@@ -129,20 +133,23 @@ export function StatusCard({ ticket }: { ticket: Ticket }) {
           )}
         </div>
       )}
-      {open === "help" && <HelpDialog ticket={ticket} onClose={close} onAsk={(userId, body) => changeTicket(post<Ticket>(`${url}/helpers`, { userId, body }))} />}
+      {open === "help" && <HelpDialog ticket={ticket} onClose={close} />}
       {open === "close" && (
         <WordDialog
+          ticket={ticket}
+          step="close"
           title={closeWord}
           intro={mine ? t("ticket.solvedIntro") : reporter ? t("ticket.closeIntro", { name: names.get(reporter.id) }) : undefined}
           label={t("ticket.closeWord")}
           hint={readBy}
           action={closeWord}
           onClose={close}
-          onAct={(body) => changeTicket(post<Ticket>(`${url}/close`, { body }))}
         />
       )}
       {open === "reopen" && (
         <WordDialog
+          ticket={ticket}
+          step="reopen"
           title={t("ticket.reopen")}
           intro={t("ticket.reopenIntro")}
           label={t("ticket.reopenWord")}
@@ -150,7 +157,6 @@ export function StatusCard({ ticket }: { ticket: Ticket }) {
           action={t("ticket.reopenSend")}
           required
           onClose={close}
-          onAct={(body) => changeTicket(post<Ticket>(`${url}/reopen`, { body }))}
         />
       )}
     </Card>

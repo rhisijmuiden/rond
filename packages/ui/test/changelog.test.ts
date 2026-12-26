@@ -45,16 +45,17 @@ test("buildChangelog rejects bad entries", () => {
   assert.throws(() => buildChangelog({ "c/1.0.0/release.json": { date: "4 nov" } }), /date/);
 });
 
-test("releases sort newest first and changes by PR; markdown groups by kind", () => {
+test("releases sort newest first, and changes to the app before those to the platform; markdown groups by kind", () => {
   const r = buildChangelog({
     "c/1.2.0/release.json": { default: { summary: { en: "Sum", nl: "Sam" } } },
-    "c/1.2.0/b.json": { apps: ["platform"], pr: [9], changes: [{ kind: "fixed", en: "Fix b", nl: "Fix b nl" }] },
-    "c/1.2.0/a.json": { apps: ["rond"], pr: [4], changes: [{ kind: "added", en: "Add a", nl: "Nieuw a" }] },
+    "c/1.2.0/a.json": { apps: ["platform"], changes: [{ kind: "added", en: "Add a", nl: "Nieuw a" }] },
+    "c/1.2.0/b.json": { apps: ["rond", "platform"], changes: [{ kind: "fixed", en: "Fix b", nl: "Fix b nl" }] },
+    "c/1.2.0/c.json": { apps: ["rond"], changes: [{ kind: "added", en: "Add c", nl: "Nieuw c" }] },
     "c/1.10.0/z.json": { apps: ["platform"], changes: [{ kind: "removed", en: "Gone", nl: "Weg" }] },
   });
   assert.deepEqual(r.map((x) => x.version), ["1.10.0", "1.2.0"]);
-  assert.deepEqual(r[1].changes.map((c) => c.feature), ["a", "b"]);
-  assert.equal(releaseMarkdown(r[1]), "Sum\n\n### Added\n\n- Add a (#4)\n\n### Fixed\n\n- Fix b (#9)\n");
-  assert.match(releaseMarkdown(r[1], "nl"), /### Toegevoegd\n\n- Nieuw a/);
+  assert.deepEqual(r[1].changes.map((c) => c.feature), ["c", "b", "a"]);
+  assert.equal(releaseMarkdown(r[1]), "Sum\n\n### Added\n\n- Add c\n- Add a\n\n### Fixed\n\n- Fix b\n");
+  assert.match(releaseMarkdown(r[1], "nl"), /### Toegevoegd\n\n- Nieuw c/);
   assert.equal(baseVersion("0.9.1-test.72"), "0.9.1");
 });

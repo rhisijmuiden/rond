@@ -34,9 +34,11 @@ export function InfoDialog({ onClose }: { onClose: () => void }) {
       }
     >
       <p className="text-muted">{t("info.about")}</p>
-      <p className="mt-3">
-        {t("info.version")} <Mono className="text-sm font-semibold">v{updater.info?.version}</Mono>
-      </p>
+      {updater.info && (
+        <p className="mt-3">
+          {t("info.version")} <Mono className="text-sm font-semibold">v{updater.info.version}</Mono>
+        </p>
+      )}
       {updater.update && (
         <div className="mt-5 border-t border-line pt-5">
           <UpdatePanel updater={updater} />

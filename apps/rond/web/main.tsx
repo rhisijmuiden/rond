@@ -4,10 +4,10 @@ import { CircleDot, Plus, Tags, UsersRound } from "lucide-react";
 import en from "./i18n/en.json";
 import nl from "./i18n/nl.json";
 import { ReportPage } from "./pages/Report";
+import { TicketPage } from "./pages/Ticket";
 import { AnswersBadge, OpenBadge } from "./tickets/badges";
 
-// Everyone starts on the report page. The rest is downloaded when someone goes there: most people never see it.
-const TicketPage = lazyPage(() => import("./pages/Ticket"), "TicketPage");
+// People start on the report page, or on the ticket that a mail is about. The rest comes after it, so nobody waits for pages that most people never see.
 const TicketsPage = lazyPage(() => import("./pages/Tickets"), "TicketsPage");
 const TeamPage = lazyPage(() => import("./pages/Team"), "TeamPage");
 const CategoriesPage = lazyPage(() => import("./pages/Categories"), "CategoriesPage");

@@ -1,15 +1,18 @@
 import { ExternalLink } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { Card, PageHeader, SettingsCard, Switch, buttonClass } from "../components/ui";
+import { Card, LoadFailed, Loading, PageHeader, SettingsCard, Switch, buttonClass } from "../components/ui";
 import { UpdatePanel } from "../components/UpdatePanel";
+import { useSession } from "../session";
 import { useUpdater } from "../updater";
 
 export function UpdatesPage() {
   const { t } = useTranslation();
   const updater = useUpdater();
   const { info, update, busy, setAutoCheck } = updater;
-  if (!info || !update) return null;
+  const { refresh } = useSession();
+  if (info === null) return <LoadFailed onRetry={refresh} />;
+  if (!info || !update) return <Loading />;
   const repositoryUrl = `https://github.com/${update.settings.repository}`;
   return (
     <>
