@@ -133,7 +133,7 @@ const ANSWERS: [Parameters<GraphMock["mailbox"]["play"]>[1], inbox: unknown, mai
   ["MailboxNotEnabledForRESTAPI", ["mailbox_missing", false], ["mailbox_missing", false]],
   [[400, api("ErrorMailboxNotSupportedForRESTAPI")], ["mailbox_missing", false], ["mailbox_missing", false]],
   [[404], ["mailbox_missing", false], ["mailbox_missing", false]],
-  ["ErrorItemNotFound", ["mailbox_missing", false], null, "this one"],
+  ["ErrorItemNotFound", ["mailbox_unreachable", false], null, "this one"],
   [[403, api("ErrorSomethingElse")], ["mailbox_denied", false], "this one"],
   [[404, api("ErrorSomethingElse")], ["mailbox_missing", false], "this one"],
   ["ApplicationThrottled", ["mailbox_unreachable", false, 9], ["mailbox_unreachable", false, 9]],

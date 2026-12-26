@@ -94,7 +94,8 @@ function about(status: number, code = "") {
   if (NO_MAILBOX.test(code)) return "missing";
   // Without a single permission it is a 401.
   if (code === "NoPermissionsInAccessToken" || (status === 403 && code !== "ErrorQuotaExceeded")) return "denied";
-  return status === 404 ? "missing" : null;
+  // Exchange says ErrorItemNotFound for something in a mailbox. In a list that can be one damaged mail.
+  return status === 404 && code !== "ErrorItemNotFound" ? "missing" : null;
 }
 
 /** Why Graph did not take a mail. For `mailFailure`, a refusal of this one mail or its address is the same as from a mail server. */
