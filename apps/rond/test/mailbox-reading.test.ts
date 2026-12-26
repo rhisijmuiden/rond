@@ -373,9 +373,17 @@ test("Rond looks by itself, once a minute, and asks nothing while it is off", as
   };
   await pass(600);
   assert.deepEqual(w.box.asked, []);
+  /** Without waiting for the timer. */
+  const atOnce = async () => {
+    for (let n = 0; n < 1000 && !w.box.asked.some((url) => LIST.test(url)); n++) await new Promise((resolve) => setTimeout(resolve, 1));
+    assert.ok(w.box.asked.some((url) => LIST.test(url)));
+    await w.look();
+    w.box.asked = [];
+  };
   await w.on();
-  await w.look();
-  w.box.asked = [];
+  await atOnce();
+  await ok(w.admin("PATCH", "/api/settings/mailbox", { own: ["studio@example.com"] }));
+  await atOnce();
   w.box.deliver();
   await pass(55);
   assert.deepEqual(w.box.asked, []);
