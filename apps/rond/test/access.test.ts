@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { allRoutes, browser, startTestPlatform } from "../../../packages/platform/test/helpers.ts";
 import { refusal } from "../server/ticket-rules.ts";
+import { addCategories, doc, fields, p } from "./handbook-world.ts";
 import { jpeg, ok, png, refused, somebody, startRond, upload, type Somebody, type TestPlatform } from "./helpers.ts";
 
 /** customer reported the ticket, assignee has it, helper was asked for help; other and fixer have nothing to do with it. */
@@ -13,7 +14,7 @@ type Call = Somebody | ReturnType<typeof browser>;
 let t: TestPlatform;
 let people: Record<Who, Call>;
 let id: Record<Exclude<Who, "visitor">, number>;
-let pictures: { report: string; note: string };
+let pictures: { report: string; note: string; article: string; draft: string };
 
 test.before(async () => {
   t = await startRond();
@@ -28,11 +29,15 @@ test.before(async () => {
   };
   people = { visitor: browser(t.p), ...signedIn };
   id = Object.fromEntries(Object.entries(signedIn).map(([name, who]) => [name, who.id])) as typeof id;
-  pictures = { report: await upload(signedIn.customer), note: await upload(signedIn.fixer) };
+  pictures = { report: await upload(signedIn.customer), note: await upload(signedIn.fixer), article: await upload(signedIn.customer), draft: await upload(signedIn.fixer) };
   const ticket = newTicket("free");
   const note = await ok(signedIn.fixer("POST", `/api/tickets/${ticket}/messages`, { body: "Between us", note: true, attachmentIds: [pictures.note] }));
   assert.equal(note.messages.length, 1);
   t.p.ctx.db.prepare("UPDATE attachments SET ticket_id = ? WHERE id = ?").run(ticket, pictures.report);
+  addCategories(t, "Studio");
+  // The customer had a role when they put this one in an article.
+  const { version, draft } = newArticle();
+  t.p.ctx.db.prepare("INSERT INTO article_pictures (attachment_id, version_id, draft_id) VALUES (?, ?, NULL), (?, NULL, ?)").run(pictures.article, version, pictures.draft, draft);
 });
 test.after(() => t.stop());
 
@@ -51,6 +56,28 @@ function newCategory() {
   return Number(t.p.ctx.db.prepare("INSERT INTO categories (name_en, name_nl, position) VALUES (?, ?, 99)").run(name, name).lastInsertRowid);
 }
 
+/** An article with two versions, and of the fixer an answer and a draft. */
+function newArticle() {
+  const { db } = t.p.ctx;
+  const at = new Date().toISOString();
+  const text = (words: string) => ["howto", "Restart", "", JSON.stringify(doc(p(words)))];
+  const add = (sql: string, ...values: (string | number)[]) => Number(db.prepare(sql).run(...values).lastInsertRowid);
+  const article = add("INSERT INTO articles (category_id, kind, title, created_at) VALUES (1, 'howto', 'Restart', ?)", at);
+  const [version, newest] = ["Press it", "Press it twice"].map((words) => add("INSERT INTO article_versions (article_id, author_id, created_at, kind, title, also_called, doc) VALUES (?, ?, ?, ?, ?, ?, ?)", article, id.lead, at, ...text(words)));
+  const check = add("INSERT INTO article_checks (article_id, user_id, at, problem) VALUES (?, ?, ?, 'It stays dark')", article, id.fixer, at);
+  const draft = add("INSERT INTO article_drafts (user_id, article_id, base_version_id, saved_at, kind, title, also_called, doc) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", id.fixer, article, newest!, at, ...text("Press it"));
+  return { article, version: version!, newest: newest!, check, draft, at };
+}
+/** Of the article that was made last. */
+const newest = () => (t.p.ctx.db.prepare("SELECT MAX(id) AS id FROM article_versions").get() as { id: number }).id;
+const savedAt = () => (t.p.ctx.db.prepare("SELECT saved_at AS at FROM article_drafts ORDER BY id DESC").get() as { at: string }).at;
+const newTitle = () => Number(t.p.ctx.db.prepare("INSERT INTO articles (title, created_at) VALUES ('Missed', '')").run().lastInsertRowid);
+const newLink = () => Number(t.p.ctx.db.prepare("INSERT INTO links (category_id, name, url, purpose, also_called, only_here) VALUES (1, 'Player', 'https://player.example.com/', '', '', 0)").run().lastInsertRowid);
+function newMainCategory() {
+  const name = `Category ${Math.random()}`;
+  return Number(t.p.ctx.db.prepare("INSERT INTO handbook_categories (name_en, name_nl, position) VALUES (?, ?, 99)").run(name, name).lastInsertRowid);
+}
+const allMainCategories = () => (t.p.ctx.db.prepare("SELECT id FROM handbook_categories").all() as { id: number }[]).map((c) => c.id);
 const allCategories = () => (t.p.ctx.db.prepare("SELECT id FROM categories").all() as { id: number }[]).map((c) => c.id);
 const text = { body: "Hello" };
 
@@ -69,6 +96,7 @@ const ADMIN = "    401 403 403 403 403 403 403 200";
 const READER = "   401 200 404 200 200 200 200 200";
 const TICKET_STAFF = "401 403 404 200 200 200 200 200";
 const TICKET_LEAD = "401 403 404 403 403 403 200 200";
+const OWN_DRAFT = "  401 403 403 200 404 404 404 404";
 const CASES: Case[] = [
   { route: "GET /api/categories", expect: EVERYBODY },
   { route: "GET /api/settings/categories", expect: ADMIN },
@@ -134,6 +162,42 @@ const CASES: Case[] = [
   { route: "POST /api/tickets/:id/reopen", expect: READER.replaceAll("200", "409"), body: () => text },
   { route: "DELETE /api/tickets/:id", expect: "401 403 404 403 403 403 403 200" },
   { route: "DELETE /api/tickets/:id", expect: "401 403 404 403 403 403 403 200", state: "done" },
+
+  { route: "GET /api/handbook", expect: STAFF },
+  { route: "GET /api/handbook/search", expect: STAFF, url: () => "/api/handbook/search?q=press" },
+  { route: "GET /api/handbook/articles/:id", expect: STAFF, url: () => `/api/handbook/articles/${newArticle().article}` },
+  { route: "GET /api/handbook/articles/:id", expect: STAFF, url: () => `/api/handbook/articles/${newTitle()}` },
+  { route: "PATCH /api/handbook/articles/:id", expect: STAFF, url: () => `/api/handbook/articles/${newArticle().article}`, body: () => ({ archived: true }) },
+  { route: "DELETE /api/handbook/articles/:id", expect: ADMIN, url: () => `/api/handbook/articles/${newArticle().article}` },
+  { route: "DELETE /api/handbook/articles/:id", expect: STAFF, url: () => `/api/handbook/articles/${newTitle()}` },
+  { route: "POST /api/handbook/to-write", expect: STAFF.replaceAll("200", "201"), body: () => ({ title: `Missed ${Math.random()}` }) },
+  { route: "POST /api/handbook/articles/:id/checks", expect: STAFF, url: () => `/api/handbook/articles/${newArticle().article}/checks`, body: () => ({ problem: "No light" }) },
+  { route: "PATCH /api/handbook/checks/:id", expect: STAFF, url: () => `/api/handbook/checks/${newArticle().check}`, body: () => ({ repaired: true }) },
+  { route: "DELETE /api/handbook/checks/:id", expect: "401 403 403 200 403 403 403 200", url: () => `/api/handbook/checks/${newArticle().check}` },
+  { route: "GET /api/handbook/articles/:id/versions", expect: STAFF, url: () => `/api/handbook/articles/${newArticle().article}/versions` },
+  { route: "GET /api/handbook/versions/:id", expect: STAFF, url: () => `/api/handbook/versions/${newArticle().version}` },
+  { route: "POST /api/handbook/versions/:id/putback", expect: STAFF, url: () => `/api/handbook/versions/${newArticle().version}/putback`, body: () => ({ baseVersionId: newest() }) },
+  { route: "DELETE /api/handbook/versions/:id/earlier", expect: ADMIN, url: () => `/api/handbook/versions/${newArticle().newest}/earlier` },
+  { route: "POST /api/handbook/drafts", expect: STAFF.replaceAll("200", "201"), body: () => fields({ title: `New ${Math.random()}` }) },
+  { route: "GET /api/handbook/drafts/:id", expect: OWN_DRAFT, url: () => `/api/handbook/drafts/${newArticle().draft}` },
+  { route: "PUT /api/handbook/drafts/:id", expect: OWN_DRAFT, url: () => `/api/handbook/drafts/${newArticle().draft}`, body: () => ({ savedAt: savedAt(), title: "Mine" }) },
+  { route: "DELETE /api/handbook/drafts/:id", expect: OWN_DRAFT, url: () => `/api/handbook/drafts/${newArticle().draft}` },
+  { route: "POST /api/handbook/drafts/:id/publish", expect: OWN_DRAFT, url: () => `/api/handbook/drafts/${newArticle().draft}/publish`, body: () => ({ savedAt: savedAt() }) },
+  { route: "GET /api/attachments/:id", expect: STAFF.replaceAll("403", "404"), url: () => `/api/attachments/${pictures.article}` },
+  { route: "GET /api/attachments/:id/small", expect: STAFF.replaceAll("403", "404"), url: () => `/api/attachments/${pictures.article}/small` },
+  { route: "DELETE /api/attachments/:id", expect: STAFF.replaceAll("403", "404").replaceAll("200", "403"), url: () => `/api/attachments/${pictures.article}` },
+  { route: "PUT /api/attachments/:id/small", expect: STAFF.replaceAll("403", "404").replaceAll("200", "403"), url: () => `/api/attachments/${pictures.article}/small`, body: () => jpeg() },
+  { route: "GET /api/attachments/:id", expect: OWN_DRAFT.replaceAll("403", "404"), url: () => `/api/attachments/${pictures.draft}` },
+
+  { route: "GET /api/links", expect: STAFF },
+  { route: "POST /api/links", expect: STAFF.replaceAll("200", "201"), body: () => ({ categoryId: 1, name: `Player ${Math.random()}`, url: "https://player.example.com" }) },
+  { route: "PUT /api/links/:id", expect: STAFF, url: () => `/api/links/${newLink()}`, body: () => ({ name: "Radio" }) },
+  { route: "DELETE /api/links/:id", expect: ADMIN, url: () => `/api/links/${newLink()}` },
+
+  { route: "POST /api/settings/handbook/categories", expect: ADMIN, body: () => ({ names: [{ en: `Name ${Math.random()}` }] }) },
+  { route: "PUT /api/settings/handbook/categories/order", expect: ADMIN, body: () => ({ ids: allMainCategories() }) },
+  { route: "PUT /api/settings/handbook/categories/:id", expect: ADMIN, url: () => `/api/settings/handbook/categories/${newMainCategory()}`, body: () => ({ name: { en: `Name ${Math.random()}` } }) },
+  { route: "DELETE /api/settings/handbook/categories/:id", expect: ADMIN, url: () => `/api/settings/handbook/categories/${newMainCategory()}` },
 ];
 
 const address = (c: Case, ticket = newTicket(c.state ?? "busy")) => c.url?.() ?? c.route.split(" ")[1]!.replace(":id", String(ticket)).replace(":userId", String(id.helper));
