@@ -2,10 +2,10 @@ import { Alert, Button, Field, IconButton, Input, del, post, refreshLive, useErr
 import { Plus, X } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type { ArticleRow, Handbook, Person, ToWrite } from "../../shared/handbook/contract";
+import type { ArticleRow, Handbook, ToWrite } from "../../shared/handbook/contract";
 import { HANDBOOK, articleUrl } from "./actions";
 import { groupsOf, isOld, piecesOf } from "./list";
-import { ArticleLink, CheckRing } from "./parts";
+import { ArticleLink, CheckRing, type Sayings } from "./parts";
 
 /** How many of a list are there at first. */
 const FEW = 3;
@@ -87,11 +87,6 @@ function ToWriteList({ titles, said, onWrite }: { titles: ToWrite[]; said: Sayin
       )}
     </>
   );
-}
-
-interface Sayings {
-  nameOf: (person: Person) => string;
-  ago: (iso: string) => string;
 }
 
 /** How complete the handbook is: a ring with a piece for every article, what somebody should look at again, and what is not there yet. */

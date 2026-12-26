@@ -16,7 +16,14 @@
     "wrong": "Er klopt iets niet, zegt {{name}}",
     "wrongSomebody": "Iemand zegt dat er iets niet klopt",
     "old": "{{count}} maanden niet nagekeken",
-    "aside": { "title": "Opzij gezet ({{count}})", "short": "Opzij gezet" },
+    "aside": {
+      "title": "Opzij gezet ({{count}})",
+      "short": "Opzij gezet",
+      "is": "Dit is opzij gezet.",
+      "text": "Het staat niet meer in de lijst, en je kunt het nog wel vinden.",
+      "back": "Zet het terug",
+      "put": "Zet opzij"
+    },
     "articles_one": "{{count}} artikel",
     "articles_other": "{{count}} artikelen",
     "links_one": "{{count}} link",
@@ -90,10 +97,86 @@
       "notOut": "Een artikel dat je schreef, is niet geplaatst.",
       "isOut": "Geplaatst. Het staat nu in het handboek.",
       "back": "Terug naar je tekst",
-      "view": "Bekijk het artikel"
-    }
+      "view": "Bekijk het artikel",
+      "onlyYou": "Alleen jij ziet het.",
+      "discard": "Weggooien",
+      "discardTitle": "Weggooien wat je schreef?",
+      "discardText": "Het artikel zelf blijft zoals het is. Je krijgt je tekst niet terug."
+    },
+    "secret": "lijkt op een wachtwoord. Iedereen met een rol kan dit lezen.",
+    "edit": "Bewerken",
+    "undo": "Ongedaan maken",
+    "somebody": "Iemand",
+    "contents": "Inhoud van het handboek",
+    "onThisPage": "Op deze pagina",
+    "goesWith": "Hoort hierbij",
+    "readAsWell": "Lees ook",
+    "print": "Afdrukken voor in de studio",
+    "paper": "Afgedrukt op {{day}}. De nieuwste staat op {{address}}",
+    "stillWriting": "Je schreef hier nog aan.",
+    "steps": {
+      "title": "Hoe ver je bent",
+      "count_one": "{{count}} stap",
+      "count_other": "{{count}} stappen",
+      "done": "{{done}} van {{total}} gedaan",
+      "start": "Begin",
+      "next": "Stap {{step}} klaar",
+      "again": "Begin opnieuw",
+      "today": "Laatst gelukt: vandaag."
+    },
+    "check": {
+      "round": "Het is rond",
+      "longAgo": "Dat is lang geleden.",
+      "hint": "Dit komt boven het artikel te staan.",
+      "pass": "Doorgeven",
+      "howto": {
+        "title": "Is het gelukt?",
+        "yes": "Gelukt",
+        "no": "Niet gelukt",
+        "what": "Waar liep je vast?",
+        "example": "Bijv. bij stap 3 zag ik de knop niet",
+        "never": "Nog niet uitgeprobeerd",
+        "changed": "Daarna gewijzigd. Nog niemand zei dat het nog werkt."
+      },
+      "explanation": {
+        "title": "Klopt dit nog?",
+        "yes": "Klopt nog",
+        "no": "Klopt niet",
+        "what": "Wat klopt er niet?",
+        "example": "Bijv. het adres is veranderd",
+        "never": "Nog niet nagekeken",
+        "changed": "Daarna gewijzigd. Nog niemand zei dat het nog klopt."
+      }
+    },
+    "problem": {
+      "howto": "{{name}} zei {{ago}} dat dit niet lukte:",
+      "explanation": "{{name}} zei {{ago}} dat dit niet klopt:",
+      "fix": "Verbeteren",
+      "again": "Het klopt weer",
+      "asks": "Klopt dit weer?",
+      "remove": "Haal het weg",
+      "removeTitle": "Deze woorden weghalen?",
+      "removeText": "Dan zijn ze voor iedereen weg, ook uit de geschiedenis. Klopte het wel en is het nu in orde? Kies dan ‘Het klopt weer’."
+    },
+    "published": {
+      "first": "Geplaatst. Het staat nu in het handboek.",
+      "next": "Geplaatst. De vorige versie blijft bewaard.",
+      "back": "Zet de vorige terug",
+      "isBack": "De vorige versie staat er weer."
+    },
+    "versions": { "title": "Vorige versies" },
+    "delete": {
+      "title": "‘{{title}}’ verwijderen?",
+      "text": "De vorige versies en de plaatjes gaan mee weg, en je kunt dit niet ongedaan maken. Wil je het alleen uit de lijst hebben? Zet het dan opzij."
+    },
+    "unwritten": {
+      "by": "Dit staat er nog niet. {{name}} miste het {{ago}}.",
+      "bySomebody": "Dit staat er nog niet. Iemand miste het {{ago}}.",
+      "busy": "{{name}} is er al mee bezig."
+    },
+    "missing": { "title": "Dit artikel bestaat niet", "text": "Het is verwijderd, of het adres klopt niet.", "back": "Naar het handboek" }
   },
-  "links": { "title": "Links" },
+  "links": { "title": "Links", "onlyHere": "Alleen op ons netwerk" },
   "errors": {
     "draft_changed": "Je hebt ondertussen ergens anders verder geschreven. Hier is niets opgeslagen.",
     "article_changed": "Iemand anders heeft dit artikel ondertussen veranderd. Kijk eerst wat er anders is.",

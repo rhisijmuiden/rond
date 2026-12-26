@@ -1,4 +1,4 @@
-import { PageHeader, Pill, cx } from "@rond/ui";
+import { Alert, Mono, PageHeader, Pill, cx } from "@rond/ui";
 import { FileText, List, Search, X } from "lucide-react";
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -9,6 +9,7 @@ import { shortNames } from "../tickets/names";
 import { useNameOf } from "../tickets/parts";
 import { ago, dayOf, daysSince, monthsSince } from "./dates";
 import { isOld } from "./list";
+import { looksSecret } from "./text/secret";
 
 /** On a phone the button stands next to the title, and the sentence below both. */
 export function Head({ title, intro, action }: { title: string; intro: string; action?: ReactNode }) {
@@ -42,6 +43,7 @@ export const Marked = ({ text, q }: { text: string; q: string }) => (
   <span key={`${q} ${text}`}>{marked(text, q).map((piece, i) => (piece.hit ? <mark key={i} className="rounded-sm bg-[color-mix(in_srgb,var(--brand-primary-light)_30%,transparent)] px-px text-fg">{piece.text}</mark> : piece.text))}</span>
 );
 
+export type Sayings = ReturnType<typeof useSayings>;
 /** What goes in a sentence: who, and when. */
 export function useSayings(people: (Person | null | undefined)[]) {
   const { t, i18n } = useTranslation();
@@ -56,6 +58,22 @@ export function useSayings(people: (Person | null | undefined)[]) {
       return by ? t("handbook.by", { text, name: nameOf(by) }) : text;
     },
   };
+}
+
+/** An address as people know it: "stream.example.com". */
+export const shortUrl = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
+
+/** Passwords do not belong in the handbook. This says so, and stops nobody. */
+export function SecretWarning({ text }: { text: string }) {
+  const { t } = useTranslation();
+  const [word] = looksSecret(text);
+  return (
+    word && (
+      <Alert tone="warn">
+        <Mono className="text-sm! font-semibold [overflow-wrap:anywhere]">{word}</Mono> <span>{t("handbook.secret")}</span>
+      </Alert>
+    )
+  );
 }
 
 /** How long ago somebody looked: closed in the first week, and a little further open every day after that. null: nobody did. */

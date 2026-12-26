@@ -19,6 +19,7 @@ export { useInOrder } from "./inOrder";
 export { useKeepPlace } from "./keepPlace";
 export { MAX_PICTURES, dismiss, isImage, tell, unsaved, type Pictures } from "./sending";
 export { readDraft, writeDraft } from "./drafts";
+export { takesRoom } from "./takesRoom";
 export { watched } from "./watched";
 export { useSaving } from "./useSaving";
 export { useSending, type Sending } from "./useSending";

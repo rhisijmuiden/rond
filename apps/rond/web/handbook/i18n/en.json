@@ -16,7 +16,14 @@
     "wrong": "Something is wrong, says {{name}}",
     "wrongSomebody": "Somebody says that something is wrong",
     "old": "{{count}} months without a check",
-    "aside": { "title": "Put aside ({{count}})", "short": "Put aside" },
+    "aside": {
+      "title": "Put aside ({{count}})",
+      "short": "Put aside",
+      "is": "This was put aside.",
+      "text": "It is no longer in the list, and you can still find it.",
+      "back": "Take it back",
+      "put": "Put aside"
+    },
     "articles_one": "{{count}} article",
     "articles_other": "{{count}} articles",
     "links_one": "{{count}} link",
@@ -90,10 +97,86 @@
       "notOut": "An article you wrote was not published.",
       "isOut": "Published. It is in the handbook now.",
       "back": "Back to your text",
-      "view": "View the article"
-    }
+      "view": "View the article",
+      "onlyYou": "Only you can see it.",
+      "discard": "Throw away",
+      "discardTitle": "Throw away what you wrote?",
+      "discardText": "The article itself stays as it is. You cannot get your text back."
+    },
+    "secret": "looks like a password. Everyone with a role can read this.",
+    "edit": "Edit",
+    "undo": "Undo",
+    "somebody": "Somebody",
+    "contents": "Contents of the handbook",
+    "onThisPage": "On this page",
+    "goesWith": "Goes with this",
+    "readAsWell": "Read as well",
+    "print": "Print for the studio",
+    "paper": "Printed on {{day}}. The newest one is at {{address}}",
+    "stillWriting": "You were still writing here.",
+    "steps": {
+      "title": "How far you are",
+      "count_one": "{{count}} step",
+      "count_other": "{{count}} steps",
+      "done": "{{done}} of {{total}} done",
+      "start": "Start",
+      "next": "Step {{step}} done",
+      "again": "Start again",
+      "today": "Last worked: today."
+    },
+    "check": {
+      "round": "Full circle",
+      "longAgo": "That is a long time ago.",
+      "hint": "This appears above the article.",
+      "pass": "Pass it on",
+      "howto": {
+        "title": "Did it work?",
+        "yes": "It worked",
+        "no": "It did not work",
+        "what": "Where did you get stuck?",
+        "example": "E.g. I could not find the button in step 3",
+        "never": "Not tried yet",
+        "changed": "Changed after that. Nobody has said yet that it still works."
+      },
+      "explanation": {
+        "title": "Is this still right?",
+        "yes": "Still right",
+        "no": "Not right",
+        "what": "What is wrong?",
+        "example": "E.g. the address has changed",
+        "never": "Not checked yet",
+        "changed": "Changed after that. Nobody has said yet that it is still right."
+      }
+    },
+    "problem": {
+      "howto": "{{name}} said {{ago}} that this did not work:",
+      "explanation": "{{name}} said {{ago}} that this is not right:",
+      "fix": "Fix it",
+      "again": "It is right again",
+      "asks": "Is this right again?",
+      "remove": "Take it away",
+      "removeTitle": "Take these words away?",
+      "removeText": "They are gone for everybody then, also from the history. Was it right and is it repaired now? Choose “It is right again”."
+    },
+    "published": {
+      "first": "Published. It is in the handbook now.",
+      "next": "Published. The previous version is kept.",
+      "back": "Put the previous one back",
+      "isBack": "The previous version is back."
+    },
+    "versions": { "title": "Earlier versions" },
+    "delete": {
+      "title": "Delete ‘{{title}}’?",
+      "text": "Its earlier versions and its pictures go as well, and you cannot undo this. Do you only want it out of the list? Then put it aside."
+    },
+    "unwritten": {
+      "by": "This is not written yet. {{name}} missed it {{ago}}.",
+      "bySomebody": "This is not written yet. Somebody missed it {{ago}}.",
+      "busy": "{{name}} is writing it already."
+    },
+    "missing": { "title": "This article does not exist", "text": "It was deleted, or the address is not right.", "back": "To the handbook" }
   },
-  "links": { "title": "Links" },
+  "links": { "title": "Links", "onlyHere": "Only on our network" },
   "errors": {
     "draft_changed": "You went on writing somewhere else in the meantime. Nothing was saved here.",
     "article_changed": "Somebody else changed this article in the meantime. First see what they did.",
