@@ -226,7 +226,8 @@
       "kept": "Plaats je die van jou, dan blijft de andere bij de vorige versies staan."
     },
     "settings": "De categorieën van het handboek en de links, in de volgorde waarin iedereen ze ziet.",
-    "categoryEmpty": "Er staat niets in deze categorie, dus er gaat niets verloren."
+    "categoryEmpty": "Er staat niets in deze categorie, dus er gaat niets verloren.",
+    "emptyCategory": "Nog geen artikelen. Dat zien alleen beheerders."
   },
   "links": {
     "title": "Links",

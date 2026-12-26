@@ -1,4 +1,4 @@
-import { Button, Card, LoadFailed, Loading, More, buttonClass, post, refreshLive, useErrorText, useLive } from "@rond/ui";
+import { Button, Card, LoadFailed, Loading, More, buttonClass, hasRole, post, refreshLive, useErrorText, useLive, useSession } from "@rond/ui";
 import { ExternalLink, Pencil } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -140,19 +140,22 @@ function Results({ q, found, articles, kind, categories, nameOf, onEverything, o
   );
 }
 
-/** Everything that is there, by category. */
-const Contents = ({ book, articles, nameOf }: { book: Handbook; articles: ArticleRow[]; nameOf: (person: Person) => string }) => {
+/** Everything that is there, by category. An administrator also sees the ones that nothing is in yet. */
+function Contents({ book, articles, isAll, nameOf }: { book: Handbook; articles: ArticleRow[]; /** Not only one kind of them. */ isAll: boolean; nameOf: (person: Person) => string }) {
+  const { t } = useTranslation();
+  const { user } = useSession();
   const name = useNameOf();
+  const groups = isAll && hasRole(user, "admin") ? book.categories.map((category) => ({ category, items: articles.filter(({ categoryId }) => categoryId === category.id) })) : groupsOf(book.categories, articles);
   return (
     <div className="grid gap-x-9 gap-y-7.5 pt-4.5 max-md:gap-y-5.5 max-md:pt-3.5 md:grid-cols-2 xl:grid-cols-3">
-      {groupsOf(book.categories, articles).map(({ category, items }) => (
+      {groups.map(({ category, items }) => (
         <Group key={category.id} title={name(category.name)}>
-          <ArticleRows articles={items} nameOf={nameOf} />
+          {items.length > 0 ? <ArticleRows articles={items} nameOf={nameOf} /> : <p className="py-2.5 text-small text-muted">{t("handbook.emptyCategory")}</p>}
         </Group>
       ))}
     </div>
   );
-};
+}
 
 /** What the team knows. */
 export function HandbookPage() {
@@ -221,7 +224,7 @@ export function HandbookPage() {
             {isEmpty ? (
               <Empty text={t("handbook.empty")} action={t("handbook.new")} onClick={() => setBegins({})} />
             ) : !asks ? (
-              <Contents book={book} articles={ofKind(articles, kind)} nameOf={said.nameOf} />
+              <Contents book={book} articles={ofKind(articles, kind)} isAll={!kind} nameOf={said.nameOf} />
             ) : found ? (
               <Results q={last!.q} found={found} articles={shown} kind={kind} categories={book.categories} nameOf={said.nameOf} onEverything={() => show({ kind: null })} onWrite={() => setBegins({ title: q[0]!.toUpperCase() + q.slice(1, 120) })} />
             ) : answer.error ? (

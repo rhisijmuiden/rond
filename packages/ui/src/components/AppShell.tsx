@@ -186,7 +186,7 @@ function Sidebar({ nav, onInfo }: { nav: NavGroup[]; onInfo: () => void }) {
   return (
     <header
       className={cx(
-        "on-dark flex flex-col gap-2.5 bg-sidebar p-3.5 text-sidebar-fg md:sticky md:top-0 md:h-dvh md:w-[14.75rem] md:shrink-0 md:gap-[22px] md:overflow-y-auto md:pt-[26px] md:pb-4",
+        "on-dark flex flex-col gap-2.5 bg-sidebar p-3.5 text-sidebar-fg print:hidden md:sticky md:top-0 md:h-dvh md:w-[14.75rem] md:shrink-0 md:gap-[22px] md:overflow-y-auto md:pt-[26px] md:pb-4",
         "md:[scrollbar-color:rgb(255_255_255/0.35)_transparent] md:[scrollbar-width:thin]",
       )}
     >
@@ -232,7 +232,7 @@ function InitialPasswordBanner() {
   const { initialPasswordInUse, user } = useSession();
   if (!initialPasswordInUse) return null;
   return (
-    <aside className="flex items-start gap-3 bg-warn-soft px-4 py-3 text-warn md:px-10">
+    <aside className="flex items-start gap-3 bg-warn-soft px-4 py-3 text-warn md:px-10 print:hidden">
       <ShieldAlert className="mt-0.5 size-[18px] shrink-0" aria-hidden />
       <p>
         {t("auth.initialPassword")}{" "}
@@ -270,14 +270,14 @@ export function AppShell({ nav, children }: { nav: NavGroup[]; children: ReactNo
   }, [key]);
   return (
     <div className="min-h-dvh md:flex">
-      <a href="#main" className="absolute top-2 left-2 z-20 -translate-y-20 rounded-md bg-surface px-4 py-2.5 font-semibold shadow-card focus:translate-y-0">
+      <a href="#main" className="absolute top-2 left-2 z-20 -translate-y-20 rounded-md bg-surface px-4 py-2.5 font-semibold shadow-card focus:translate-y-0 print:hidden">
         {t("nav.skip")}
       </a>
       <Sidebar nav={nav} onInfo={() => setInfoOpen(true)} />
       <div className="min-w-0 flex-1">
         <InitialPasswordBanner />
         <Standstill />
-        <main ref={main} id="main" tabIndex={-1} className="flex max-w-[1240px] flex-col px-4 pt-[22px] pb-7 outline-none md:px-10 md:pt-[34px] md:pb-10">
+        <main ref={main} id="main" tabIndex={-1} className="flex max-w-[1240px] flex-col px-4 pt-[22px] pb-7 outline-none md:px-10 md:pt-[34px] md:pb-10 print:max-w-none print:p-0">
           {children}
           <Outcomes />
         </main>

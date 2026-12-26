@@ -8,9 +8,9 @@ import { HANDBOOK } from "../handbook/actions";
 import { daysSince } from "../handbook/dates";
 import { FirstCategories } from "../handbook/FirstCategories";
 import { LinkDialog, type LinkValues } from "../handbook/LinkDialog";
-import { findLinks } from "../handbook/links";
+import { findLinks, shortUrl } from "../handbook/links";
 import { byBest, groupsOf, isSameTitle } from "../handbook/list";
-import { ArticleLink, Empty, Filter, Filters, Head, Marked, SearchField, shortUrl, useAsked, useSayings } from "../handbook/parts";
+import { ArticleLink, Empty, Filter, Filters, Head, Marked, SearchField, useAsked, useSayings } from "../handbook/parts";
 import { useNameOf } from "../tickets/parts";
 
 const LINKS = "/api/links";

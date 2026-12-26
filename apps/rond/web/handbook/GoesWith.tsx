@@ -3,7 +3,8 @@ import { ExternalLink } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { Article } from "../../shared/handbook/contract";
-import { ArticleLink, KindIcon, shortUrl } from "./parts";
+import { shortUrl } from "./links";
+import { ArticleLink, KindIcon } from "./parts";
 
 const ROW = "-mx-2 flex min-h-11 items-start gap-2.5 rounded-md p-2 leading-normal font-semibold transition-colors hover:bg-surface-2";
 const Column = ({ title, children }: { title: string; children: ReactNode }) => (
@@ -19,7 +20,7 @@ export function GoesWith({ article }: { article: Article }) {
   const related = article.related.filter((other) => !other.archived);
   if (article.links.length + related.length === 0) return null;
   return (
-    <section aria-labelledby="goes-with" className="mt-11 border-t border-line pt-7">
+    <section aria-labelledby="goes-with" className="mt-11 break-inside-avoid border-t border-line pt-7">
       <h2 id="goes-with" className="text-lg leading-snug tracking-tight">
         {t("handbook.goesWith")}
       </h2>

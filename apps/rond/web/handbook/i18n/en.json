@@ -226,7 +226,8 @@
       "kept": "When you publish yours, the other one stays among the earlier versions."
     },
     "settings": "The categories of the handbook and the links, in the order in which everybody sees them.",
-    "categoryEmpty": "There is nothing in this category, so nothing gets lost."
+    "categoryEmpty": "There is nothing in this category, so nothing gets lost.",
+    "emptyCategory": "No articles yet. Only administrators see this."
   },
   "links": {
     "title": "Links",

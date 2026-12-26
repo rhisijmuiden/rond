@@ -13,6 +13,9 @@ export function addressOf(typed: string) {
   return /^[a-z][a-z\d+.-]*:\//i.test(address) ? address : `${isOurs(address) ? "http" : "https"}://${address}`;
 }
 
+/** An address as people know it: "stream.example.com". */
+export const shortUrl = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
+
 /** The same links as the server finds. Without something to look for all of them, by name. */
 export function findLinks(links: readonly Link[], q: string): { found: Link[]; loose: boolean } {
   const byName = [...links].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));

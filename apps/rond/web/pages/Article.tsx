@@ -55,7 +55,7 @@ function Trust({ article, said }: { article: Article; said: Sayings }) {
       )}
       {!isOne && (
         <span className="flex items-center gap-2">
-          <Avatar id={version.by?.id ?? null} name={version.by?.name ?? ""} className="size-6 text-[0.625rem]" />
+          <Avatar id={version.by?.id ?? null} name={version.by?.name ?? ""} className="size-6 text-[0.625rem] print:hidden" />
           {said.when(checked ? "changed" : "written", version)}
         </span>
       )}

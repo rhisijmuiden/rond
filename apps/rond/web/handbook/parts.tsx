@@ -60,9 +60,6 @@ export function useSayings(people: (Person | null | undefined)[]) {
   };
 }
 
-/** An address as people know it: "stream.example.com". */
-export const shortUrl = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
-
 /** Passwords do not belong in the handbook. This says so, and stops nobody. */
 export function SecretWarning({ text }: { text: string }) {
   const { t } = useTranslation();

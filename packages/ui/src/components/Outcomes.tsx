@@ -49,7 +49,7 @@ export function Outcomes() {
   const lines = useSyncExternalStore(outcomes.watch, outcomes.get);
   if (lines.length === 0) return null;
   return (
-    <div ref={room} className="sticky bottom-(--save-bar,0.75rem) z-10 mt-5 max-w-[680px] space-y-2">
+    <div ref={room} className="sticky bottom-(--save-bar,0.75rem) z-10 mt-5 max-w-[680px] space-y-2 print:hidden">
       {lines.map((outcome) => (
         <Line key={outcome.form} outcome={outcome} />
       ))}
