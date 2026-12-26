@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { buffer } from "node:stream/consumers";
 import * as z from "zod";
 import { readImage, readImageFile, type ImageInfo } from "./images.js";
+import type { FileOfMail } from "./mailbox/files.js";
 import { maySee, type TicketState } from "./ticket-rules.js";
 
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -47,9 +48,9 @@ function fileName(given: string, type: ImageInfo["type"]) {
 }
 
 /** RFC 6266: a plain version of the name, and the real one for browsers of this century. */
-function contentDisposition(name: string) {
+function contentDisposition(how: "inline" | "attachment", name: string) {
   const encoded = encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
-  return `inline; filename="${name.replace(/[^\w.-]/g, "_")}"; filename*=UTF-8''${encoded}`;
+  return `${how}; filename="${name.replace(/[^\w.-]/g, "_")}"; filename*=UTF-8''${encoded}`;
 }
 
 /** What someone sends, as long as it fits. The rest is read as well, or the sender never gets to the answer. */
@@ -76,7 +77,7 @@ async function readSmall(data: AsyncIterable<Buffer>) {
   return picture;
 }
 
-/** Screenshots: one row in the database and one file, named after the random id, often with a small version next to it. */
+/** Screenshots, and what came along with a mail: one row in the database and one file, named after the random id. A screenshot often has a small version next to it. */
 export class AttachmentStore {
   private dir: string;
   constructor(private platform: Platform) {
@@ -130,6 +131,29 @@ export class AttachmentStore {
     }
   }
 
+  /** Takes in a file of a mail that will be a report or a message of `userId`. */
+  async keep(userId: number, { name, type, width, height, data }: FileOfMail) {
+    const id = randomBytes(16).toString("hex");
+    const temporary = this.temporary(id);
+    try {
+      await writeFile(temporary, data, { mode: 0o640, flag: "wx" });
+      renameSync(temporary, this.path(id));
+      this.db
+        .prepare("INSERT INTO attachments (id, name, type, size, width, height, uploader_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(id, type === "file" ? name : fileName(name, type), type, data.length, width, height, userId, new Date().toISOString());
+      return id;
+    } catch (err) {
+      for (const file of [temporary, this.path(id)]) rmSync(file, { force: true });
+      throw err;
+    }
+  }
+
+  /** Deletes uploads that did not get into a ticket. */
+  drop(ids: string[]) {
+    for (const id of ids) this.db.prepare("DELETE FROM attachments WHERE id = ? AND ticket_id IS NULL").run(id);
+    this.removeFiles(ids);
+  }
+
   /** Puts a small version next to a picture. The first one stays: a backup can be reading it. */
   addSmall(id: string, picture: Buffer) {
     if (existsSync(this.path(id + SMALL))) return;
@@ -142,7 +166,7 @@ export class AttachmentStore {
     }
   }
 
-  /** The file of a picture and what it is: the small version when that is wanted and there is one, or else the large one. */
+  /** The file and what it is: of a picture the small version when that is wanted and there is one, or else the large one. */
   async find(row: Row, small: boolean) {
     const file = small && (await open(this.path(row.id + SMALL)).catch(() => null));
     if (file) return { file, type: "image/jpeg", size: (await file.stat()).size, name: fileName(row.name, "image/jpeg") };
@@ -259,18 +283,18 @@ export async function registerAttachments(server: FastifyInstance, platform: Pla
         onSend: async (_req, reply) => void reply.header("Content-Security-Policy", `${String(reply.getHeader("content-security-policy"))}, sandbox; default-src 'none'`),
         handler: async (req, reply) => {
           const row = mayRead(req.params.id, req);
-          const picture = row && (await store.find(row, small));
-          if (!picture?.file) throw new HttpError(404, "not_found");
-          reply.type(picture.type).header("Content-Length", picture.size).header("Content-Disposition", contentDisposition(picture.name));
-          if (req.method === "HEAD") return void (await picture.file.close());
-          return reply.send(picture.file.createReadStream());
+          const found = row && (await store.find(row, small));
+          if (!found?.file) throw new HttpError(404, "not_found");
+          // What came along with a mail can be anything, also a web page. No browser may open that by itself.
+          const [type, how] = found.type === "file" ? (["application/octet-stream", "attachment"] as const) : ([found.type, "inline"] as const);
+          reply.type(type).header("Content-Length", found.size).header("Content-Disposition", contentDisposition(how, found.name));
+          if (req.method === "HEAD") return void (await found.file.close());
+          return reply.send(found.file.createReadStream());
         },
       });
 
     scope.delete<{ Params: { id: string } }>("/api/attachments/:id", async (req) => {
-      const row = unused(req.params.id, req);
-      db.prepare("DELETE FROM attachments WHERE id = ?").run(row.id);
-      store.removeFiles([row.id]);
+      store.drop([unused(req.params.id, req).id]);
       return { ok: true };
     });
   });

@@ -1,6 +1,7 @@
 // What hangs on a mail: what Rond takes along, and what it names and leaves in the mailbox.
 import { MailboxTrouble, type GraphMail, type ListedFile } from "@rond/platform";
 import { readImage, type ImageInfo } from "../images.js";
+import type { LeftOut } from "../ticket-view.js";
 import { cleanPhoto } from "./jpeg.js";
 
 const MB = 1024 * 1024;
@@ -22,19 +23,15 @@ const isLocked = ({ name, contentType }: ListedFile) => /^message(_v\d)?\.rpmsg$
 /** What stands in for a file while Defender looks at it ("Dynamic Delivery"). */
 const CHECKING = /\bscan(?:ning)?\b.{0,40}\bin progress\b|^scan message\b|attachments are being scanned/i;
 
-export interface MailFile {
+export interface FileOfMail {
   name: string;
   type: ImageInfo["type"] | "file";
   width: number;
   height: number;
   data: Buffer;
 }
-export interface LeftOut {
-  name: string;
-  why: "kind" | "size" | "count" | "failed";
-}
 export interface Along {
-  taken: (MailFile & { small: boolean })[];
+  taken: (FileOfMail & { small: boolean })[];
   left: LeftOut[];
   /** Nobody but the reader himself can open this mail. */
   locked: boolean;

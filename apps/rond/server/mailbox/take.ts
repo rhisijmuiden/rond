@@ -15,7 +15,7 @@ export type Outcome =
   | { to: "quiet"; reason: "own" | "again" | "automatic" | "outside" | "bounce"; ticketId?: number; bounced?: number }
   | { to: "check"; reason: CheckReason; ticketId?: number; text?: string; detail?: string }
   | { to: "later" } // the mail that it answers goes first
-  | { to: "new"; from: Sender; subject: string; text: string; whole: string }
+  | { to: "new"; from: Sender; text: string; whole: string }
   | { to: "ticket"; from: Sender & { id: number }; ticketId: number; as: "reply" | "note"; text: string; whole: string };
 
 /** What `decide` asks Rond. */
@@ -51,6 +51,9 @@ const detailOf = (mail: GraphMessage) =>
     .map((h) => `${h.name}: ${h.value ?? ""}`.replace(/[\s\p{Cc}\p{Bidi_Control}]+/gu, " ").slice(0, DETAIL_LENGTH))
     .join("\n");
 
+/** Without what a mail program put below an answer. `opens`: as far as Rond knows it answers nothing. */
+export const wordsOf = (text: string, subject: string, { names }: World, opens = false) => newWords(text, { opens: opens || isForward(subject), ours: [...names, ...numbers(subject).map((n) => `[#${n}]`)] });
+
 /** `files`: how many somebody sent along. An answer or a new mail can be only that. */
 export function decide(mail: GraphMessage, world: World, files: number): Outcome {
   if (mail.internetMessageId && world.sent(mail.internetMessageId)) return { to: "quiet", reason: "own" };
@@ -83,11 +86,11 @@ export function decide(mail: GraphMessage, world: World, files: number): Outcome
 
   const subject = mail.subject ?? "";
   const answers = answersTo.some((id) => world.sent(id) || world.received(id) || world.ours(id));
-  const words = newWords(text, { opens: isForward(subject) || !answers, ours: [...world.names, ...numbers(subject).map((n) => `[#${n}]`)] });
+  const words = wordsOf(text, subject, world, !answers);
   const to = [...(mail.toRecipients ?? []), ...(mail.ccRecipients ?? [])].map((one) => one.emailAddress?.address ?? "");
   const at = place({ subject, headers, to, line: words.line, says: words.says }, from, world);
   if (at.to === "wait") return { to: "check", reason: at.why, ticketId: at.ticketId, text };
-  if (at.to === "new") return words.text || files || plainSubject(subject) ? { to: "new", from, subject, text: words.text, whole: text } : { to: "check", reason: "empty", text };
+  if (at.to === "new") return words.text || files || plainSubject(subject) ? { to: "new", from, text: words.text, whole: text } : { to: "check", reason: "empty", text };
   // An empty answer, or it was typed between our lines.
   if (!words.text && !files) return { to: "check", reason: "empty", ticketId: at.ticketId, text };
   return { to: "ticket", from: from as Sender & { id: number }, ticketId: at.ticketId, as: at.as, text: words.text, whole: text };

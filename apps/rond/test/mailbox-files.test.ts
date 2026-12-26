@@ -89,7 +89,7 @@ test("a file that does not come is tried again, and named the last time", async 
   await assert.rejects(bring(list, "support@example.com", "m", false), broken);
   assert.deepEqual((await bring(list, "support@example.com", "m", true)).left, [{ name: "", why: "failed" }], "nobody knows which files there were");
   // Microsoft keeps Rond out: that is not the fault of this file, also not the last time.
-  const denied = new MailboxTrouble(502, "mailbox_denied", "denied");
+  const denied = new MailboxTrouble(502, "mailbox_denied");
   await assert.rejects(mailWith({ name: "a.pdf", fails: denied }).bring(true), denied);
 });
 
