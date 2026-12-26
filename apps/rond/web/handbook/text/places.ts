@@ -167,24 +167,18 @@ export function pictureBeside({ tr, selection: { $from, empty } }: EditorState, 
   return at >= 0 && tr.doc.nodeAt(at)?.type.name === "image" ? tr.setSelection(NodeSelection.create(tr.doc, at)) : null;
 }
 
-/** The bold words at the beginning of each step that are its name, as on the page: see nameOf(). `last`: where the last piece of them begins. `space`: how much there is behind them. */
-export function namesIn(doc: Node) {
-  const names: (Place & { last: number; space: number })[] = [];
+/** The bold words at the beginning of each step that are its name, as on the page: see nameOf(). */
+export function namesIn(doc: Node): Place[] {
+  const names: Place[] = [];
   doc.forEach((block, at) => {
     if (block.type.name !== "orderedList") return;
     block.forEach((item, offset) => {
       const line = item.firstChild!;
-      const { rest } = nameOf({ type: "listItem", content: [line.toJSON() as AnyNode & { type: "paragraph" }] });
-      if (!rest) return;
-      let size = 0;
-      let last = 0;
-      line.forEach((piece, start) => {
-        if (start !== size || !piece.marks.some((mark) => mark.type.name === "bold")) return;
-        last = start;
-        size += piece.nodeSize;
-      });
+      if (!nameOf({ type: "listItem", content: [line.toJSON() as AnyNode & { type: "paragraph" }] }).rest) return;
       const from = at + offset + 3;
-      names.push({ from, last: from + last, to: from + size, space: /^[^\S\n]*(?=\S)/.exec(line.textBetween(size, line.content.size, undefined, "\n"))?.[0].length ?? 0 });
+      let to = from;
+      line.forEach((piece, start) => void (from + start === to && piece.marks.some((mark) => mark.type.name === "bold") && (to += piece.nodeSize)));
+      names.push({ from, to });
     });
   });
   return names;

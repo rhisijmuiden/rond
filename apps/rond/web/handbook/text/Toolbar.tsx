@@ -15,7 +15,7 @@ export type Open = "link" | "more" | null;
 const TONES = { plain: "bg-surface-2", warn: "bg-warn-soft", ok: "bg-ok-soft" };
 /** A strip below the buttons. */
 export const Strip = ({ tone = "plain", className, ...rest }: HTMLAttributes<HTMLDivElement> & { tone?: keyof typeof TONES }) => (
-  <div {...rest} className={cx("mx-2 mb-2 flex flex-wrap items-center gap-x-5 gap-y-3 rounded-md px-4 py-3 sm:mx-4 forced-colors:border", TONES[tone], className)} />
+  <div {...rest} className={cx("mx-2 mb-2 flex flex-wrap items-center rounded-md px-4 py-3 sm:mx-4 forced-colors:border", TONES[tone], className)} />
 );
 
 const listOf = ({ selection }: EditorState) => findParentNode((node) => node.type.name.endsWith("List"))(selection)?.node.type.name;
@@ -142,7 +142,7 @@ export function MoreBlocks({ editor, onClose }: { editor: Editor; onClose(): voi
   );
   if (!table) blocks.splice(2, 0, ["bar.table", put(putTable)]);
   return (
-    <Strip role="group" aria-label={t("articleText.bar.more")} className="gap-2 sm:gap-x-3">
+    <Strip role="group" aria-label={t("articleText.bar.more")} className="gap-2">
       {cells.map((cell) => show(cell, cell[0] !== "bar.deleteTable"))}
       {blocks.map((block) => show(block, false))}
     </Strip>

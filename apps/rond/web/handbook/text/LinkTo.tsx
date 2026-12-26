@@ -68,9 +68,9 @@ export function LinkTo({ editor, onFind, onMissing, onClose }: { editor: Editor;
     // The last one, whatever was found: an article with nearly the same title is another article.
     ...(words.length > 1 && !address && !WITH_SCHEME.test(words) ? [{ key: "missing", name: t("articleText.linkTo.missing", { title: words }), act: () => void missing() }] : []),
   ];
-  const secret = looksSecret(words)[0];
+  const secret = address && looksSecret(words)[0];
   return (
-    <Strip role="group" aria-label={t("articleText.bar.link")} className="flex-col items-stretch">
+    <Strip role="group" aria-label={t("articleText.bar.link")} className="flex-col items-stretch gap-3">
       <div className="flex items-center gap-1">
         <Input
           autoFocus

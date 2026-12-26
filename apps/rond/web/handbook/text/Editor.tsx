@@ -4,7 +4,7 @@ import type { Node } from "@tiptap/pm/model";
 import { Selection, type EditorState } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { useEffect, useImperativeHandle, useLayoutEffect, useReducer, useRef, useState, type ReactNode, type Ref } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import type { Kind } from "../../../shared/handbook/contract";
 import { FORMAT, readDoc, Refused, type Doc } from "../../../shared/handbook/format";
@@ -49,7 +49,7 @@ function read(node: Node): Doc {
 function keepLine(view: EditorView, change: () => void) {
   const top = () => (view.hasFocus() ? view.coordsAtPos(view.state.selection.head).top : 0);
   const before = top();
-  change();
+  flushSync(change); // with what React shows in its place, or the line still jumps after this
   window.scrollBy(0, top() - before);
 }
 

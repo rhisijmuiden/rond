@@ -97,7 +97,7 @@ export function SecretStrips({ secret: { word, taken, close, isFine, takeOut, pu
   return (
     <>
       {word && (
-        <Strip tone="warn" role="alert">
+        <Strip tone="warn" role="alert" className="gap-x-5 gap-y-3">
           <p className="min-w-0 flex-[1_1_16rem]">
             <strong className="font-mono [overflow-wrap:anywhere]">{word}</strong> <strong>{t("articleText.secret.looks")}</strong> {t("articleText.secret.article")}
           </p>
@@ -110,7 +110,7 @@ export function SecretStrips({ secret: { word, taken, close, isFine, takeOut, pu
         </Strip>
       )}
       {taken && (
-        <Strip tone="ok" role="status" className="pr-1">
+        <Strip tone="ok" role="status" className="gap-x-5 pr-1">
           <p className="min-w-0 flex-[1_1_16rem]">{t("articleText.secret.out")}</p>
           <div className="flex items-center gap-1">
             <button type="button" onClick={and(putBack)} className="min-h-11 font-semibold text-link underline underline-offset-3">

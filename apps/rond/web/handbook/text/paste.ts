@@ -87,7 +87,7 @@ function others(body: HTMLElement) {
     code.querySelectorAll(":scope > div,:scope > code > div").forEach((line) => line.append("\n"));
     const lines = code.querySelectorAll(".line,[data-ds--code--row]");
     const pre = body.ownerDocument.createElement("pre");
-    pre.textContent = (lines.length && code.tagName !== "PRE" ? [...lines].map((line) => line.textContent).join("\n") : code.textContent!).replace(/\n$/, "");
+    pre.textContent = (lines.length && code.tagName !== "PRE" ? [...lines].map((line) => line.textContent).join("\n") : code.textContent!).replace(/\n+$/, "");
     code.replaceWith(pre);
   }
 }

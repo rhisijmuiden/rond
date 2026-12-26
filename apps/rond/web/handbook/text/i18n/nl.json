@@ -41,8 +41,7 @@
       "out": "Het wachtwoord is eruit. Schrijf liever op wie het heeft. Stond het al in het geplaatste artikel, verander het dan ook in het systeem zelf, want in oude versies staat het nog.",
       "putBack": "Zet het terug"
     },
-    "description": "Beschrijving",
-    "descriptionHint": "Voor wie het plaatje niet kan zien",
+    "description": "Beschrijving voor wie het plaatje niet kan zien",
     "leaveOut": "Laat het weg",
     "lost_one": "1 plaatje kwam niet mee. Kopieer het los en plak het hier.",
     "lost_other": "{{count}} plaatjes kwamen niet mee. Kopieer ze een voor een en plak ze hier.",

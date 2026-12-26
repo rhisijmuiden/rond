@@ -41,8 +41,7 @@
       "out": "The password is out. Write down who has it instead. If it was already in the published article, change it in the system itself as well, because the older versions still have it.",
       "putBack": "Put it back"
     },
-    "description": "Description",
-    "descriptionHint": "For people who cannot see the picture",
+    "description": "Description for people who cannot see the picture",
     "leaveOut": "Leave it out",
     "lost_one": "1 picture did not come along. Copy it by itself and paste it here.",
     "lost_other": "{{count}} pictures did not come along. Copy them one by one and paste them here.",
