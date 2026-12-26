@@ -91,7 +91,6 @@
   .article > ol > li:has(> button.name:hover)::before { border-color: var(--brand-primary-light); }
 
   /* The difference between two versions. */
-  .article.changes > p:first-child { --line: 1.7; font-size: inherit; }
   .changes ol { padding-left: 1.75rem; }
   .changes del a[data-address]::after, .changes ins a[data-address]::after { content: " (" attr(data-address) ")"; }
   .changes .far { font-size: 0.875rem; color: var(--brand-text-muted); }
@@ -101,6 +100,7 @@
   .changes > del::before, .changes > ins::before { position: absolute; left: 0.75rem; font-weight: 700; }
   .changes > del::before { content: "\2212"; color: var(--ui-bad); }
   .changes > ins::before { content: "+"; color: var(--ui-ok); }
+  .changes > del > h2, .changes > ins > h2 { margin-top: 0; }
 }
 
 @media (min-width: 48rem) {

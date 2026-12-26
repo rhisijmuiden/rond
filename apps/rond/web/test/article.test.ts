@@ -75,9 +75,9 @@ test("a difference shows what went and what came, and how much stayed the same",
   const now = written("Stream", ...same, p("Zet hem aan."), steps(li(p("Een."))));
   assert.equal(shows(now, now), "<p>changes.none</p>");
   const changed = shows(written("Stream", ...same, p("Zet hem uit.")), now);
-  assert.match(changed, /^<div class="article changes"><p class="far">changes\.same 2<\/p><div><p>Drie\.<\/p><\/div><div><p><span>Zet hem <\/span><del>uit<\/del><ins>aan<\/ins><span>\.<\/span><\/p><\/div>/);
+  assert.match(changed, /^<div class="article changes"><div class="far">changes\.same 2<\/div><div><p>Drie\.<\/p><\/div><div><p><span>Zet hem <\/span><del>uit<\/del><ins>aan<\/ins><span>\.<\/span><\/p><\/div>/);
   assert.match(changed, /<ins><ol start="1"><li><p>Een\.<\/p><\/li><\/ol><\/ins><\/div>$/);
-  assert.match(shows({ ...now, title: "De stream", kind: "explanation" }, now), /<strong>changes\.title<\/strong> <del>De stream<\/del><ins>Stream<\/ins><\/p><p><strong>changes\.kind<\/strong> <del>changes\.explanation<\/del><span> <\/span><ins>changes\.howto<\/ins>/);
+  assert.match(shows({ ...now, title: "De stream", kind: "explanation" }, now), /<strong>changes\.title<\/strong> <del>De stream<\/del><ins>Stream<\/ins><\/div><div><strong>changes\.kind<\/strong> <del>changes\.explanation<\/del><span> <\/span><ins>changes\.howto<\/ins>/);
 });
 
 test("what somebody types in the field for a link is an address, or something to look for", () => {
