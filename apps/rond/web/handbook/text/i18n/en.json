@@ -1,5 +1,88 @@
 {
   "articleText": {
-    "label": "Text of the article"
+    "label": "Text of the article",
+    "careful": "Mind this",
+    "need": "What you need",
+    "copy": "Copy",
+    "copyCommand": "Copy the command",
+    "picture": "Picture",
+    "enlarge": "Enlarge the picture",
+    "step": "Step {{step}}.",
+    "unknown": "There is something in this article that this version of Rond does not know. Load the page again.",
+    "bar": {
+      "label": "Formatting",
+      "heading": "Heading",
+      "bold": "Bold",
+      "bullets": "Bullet list",
+      "steps": "Numbered steps",
+      "addPicture": "Add a picture",
+      "link": "Link",
+      "more": "More",
+      "table": "Table",
+      "ticks": "Tick list",
+      "command": "Command",
+      "addRow": "Add a row",
+      "addColumn": "Add a column",
+      "deleteRow": "Delete row",
+      "deleteColumn": "Delete column",
+      "deleteTable": "Delete table"
+    },
+    "linkTo": {
+      "find": "Find an article or paste an address",
+      "address": "Link to {{address}}",
+      "missing": "Still to be written: {{title}}",
+      "remove": "Take out the link"
+    },
+    "secret": {
+      "looks": "looks like a password.",
+      "article": "Everyone with a role can read this article.",
+      "takeOut": "Take it out",
+      "fine": "It is not a password",
+      "out": "The password is out. Write down who has it instead. If it was already in the published article, change it in the system itself as well, because the older versions still have it.",
+      "putBack": "Put it back"
+    },
+    "description": "Description for people who cannot see the picture",
+    "leaveOut": "Leave it out",
+    "lost_one": "1 picture did not come along. Copy it by itself and paste it here.",
+    "lost_other": "{{count}} pictures did not come along. Copy them one by one and paste them here.",
+    "notIn": "The picture ‘{{title}}’ is not in the article.",
+    "back": "Back to the text",
+    "parts": {
+      "purpose": "What is it for?",
+      "inside": "How it fits together",
+      "place": "Where is it?",
+      "broken": "When it does not work",
+      "worked": "How you know it worked",
+      "stuck": "Not working?"
+    },
+    "hints": {
+      "start": "Start writing here",
+      "explanation": "One or two sentences for someone who has never heard of it",
+      "purpose": "What goes wrong without it?",
+      "inside": "Which parts does it have, and what talks to what? You can paste a screenshot right here",
+      "place": "Address, cabinet or room, and who can give you access",
+      "broken": "Where do you look first, and who knows more about it?",
+      "howto": "When do you need this?",
+      "need": "What should you have at hand?",
+      "first": "What do you do first? You can paste a screenshot right here",
+      "next": "And then?",
+      "last": "And last?",
+      "worked": "What do you see or hear when it works?",
+      "stuck": "Who can help, and how do you reach them?",
+      "tick": "What should be done?",
+      "command": "Type or paste the command here",
+      "what": "What",
+      "address": "Address"
+    },
+    "changes": {
+      "title": "Title",
+      "alsoCalled": "Also known as",
+      "kind": "Kind",
+      "explanation": "Explanation",
+      "howto": "How-to",
+      "none": "Nothing is different.",
+      "same_one": "1 part stayed the same",
+      "same_other": "{{count}} parts stayed the same"
+    }
   }
 }

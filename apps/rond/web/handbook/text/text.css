@@ -1,0 +1,191 @@
+/* How an article looks: on its page, in the editor, in a difference and on paper. */
+@layer components {
+  .article {
+    --line: 1.7;
+    --step: 58px;
+    font-size: 1.0625rem;
+    line-height: var(--line);
+    /* Two spaces stay two spaces, as in the editor. */
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    counter-reset: step;
+  }
+  .article > * + * { margin-top: 1.125rem; }
+  .article > p:first-child { --line: 1.55; font-size: 1.1875rem; line-height: var(--line); }
+  .article h2 { margin-top: 2rem; font-size: 1.3125rem; line-height: 1.3; scroll-margin-top: 1.5rem; }
+  .article > h2:first-child { margin-top: 0; }
+  .article h2 + * { margin-top: 0.625rem; }
+  /* An empty line between two parts: there is room between them already. */
+  .article:not(.ProseMirror) p:empty { display: none; }
+
+  .article ul, .article ol { padding-left: 1.375rem; }
+  .article ul { list-style: disc; }
+  .article ol { list-style: decimal; }
+  .article li::marker { color: var(--brand-primary-light); }
+  .article li + li { margin-top: 0.5625rem; }
+  .article li > * + *, .article [data-callout] > * + *, .article td > * + *, .article th > * + * { margin-top: 0.625rem; }
+
+  .article a { color: var(--ui-link); font-weight: 600; text-decoration: underline 1px; text-underline-offset: 3px; }
+  .article a:hover { text-decoration-thickness: 2px; }
+  .article a[data-address]::after { font-weight: 400; overflow-wrap: anywhere; }
+  .article code { font: 500 0.86em/1.5 var(--brand-font-mono); font-variant-ligatures: none; }
+  .article :not(pre) > code { padding: 2px 6px; border-radius: 4px; background: var(--brand-surface-2); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+
+  .article [data-callout] { padding: 1rem 1.25rem; border-radius: 12px; background: var(--ui-warn-soft); }
+  .article [data-callout="need"] { background: var(--brand-surface-2); }
+  .article p[data-label], .article [data-callout][data-label]::before { margin-bottom: 0.125rem; font-weight: 700; color: var(--ui-warn); }
+  .article [data-callout="need"] > p[data-label], .article [data-callout="need"][data-label]::before { color: var(--brand-text); }
+  .article p[data-label] + * { margin-top: 0; }
+  .article [data-callout] li + li { margin-top: 0.25rem; }
+
+  .article ul[data-type="taskList"] { padding-left: 0; list-style: none; }
+  .article li > label { display: flex; align-items: flex-start; gap: 0.75rem; cursor: pointer; }
+  .article li > label ~ * { margin-left: 34px; }
+  .article li > label > input { flex: none; width: 22px; height: 22px; margin-top: 0.2rem; accent-color: var(--brand-primary); cursor: pointer; }
+
+  .article pre { display: flex; align-items: flex-start; gap: 1rem; padding: 0.25rem 1rem; border-radius: 10px; background: var(--brand-surface-2); }
+  .article pre code { flex: 1; min-width: 0; padding: 0.625rem 0; font-size: 0.9375rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .article pre button { min-height: 44px; font: 600 0.875rem/1.5 var(--brand-font-sans); color: var(--ui-link); }
+  .article pre button:hover { text-decoration: underline 1px; text-underline-offset: 3px; }
+  /* What is not a part of the text does not go along when somebody copies it. */
+  .article pre button, .article button.whole, .article .sr-only { -webkit-user-select: none; user-select: none; }
+
+  .article .wide { overflow-x: auto; }
+  .article table { width: 100%; font-size: 0.9375rem; --line: 1.5; line-height: var(--line); }
+  .article th, .article td { padding: 0.6875rem 1rem 0.6875rem 0; border-bottom: 1px solid var(--brand-border); text-align: left; vertical-align: top; }
+  /* The last one is often a sentence. On a phone it would become as narrow as its longest word. */
+  .article td:last-child { min-width: 6rem; }
+  .article th { font-size: 0.8125rem; font-weight: 600; color: var(--brand-text-muted); }
+  .article tr + tr > th, .article td:first-child { font-size: inherit; font-weight: 600; color: inherit; }
+
+  /* As wide as the text, and never so high that it fills the screen. `--ratio` is its width divided by its height. */
+  .article .picture { display: block; width: fit-content; max-width: calc(36rem * var(--ratio)); border-radius: 12px; }
+  .article .picture img { border: 1px solid var(--brand-border); border-radius: 12px; }
+  .article button.picture { cursor: zoom-in; }
+
+  /* The numbered lists at the top are steps: a circle with the number, and a line to the next one. */
+  .article:not(.howto) > ol { counter-reset: step; }
+  .article > ol { margin-top: 1.625rem; padding-left: 0; list-style: none; }
+  .article > ol > li { position: relative; min-height: 56px; margin: 0; padding: 9px 0 26px var(--step); counter-increment: step; scroll-margin-top: 1.5rem; }
+  .article > ol > li::before {
+    content: counter(step);
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: grid;
+    place-items: center;
+    width: 46px;
+    height: 46px;
+    border: 3px solid var(--brand-border);
+    border-radius: 50%;
+    background: var(--brand-surface);
+    font: 700 1.0625rem/1 var(--brand-font-display);
+    color: var(--brand-text-muted);
+  }
+  .article > ol > li:not(:last-child)::after { content: ""; position: absolute; top: 52px; bottom: 6px; left: 22px; border-left: 2px solid var(--brand-border); }
+  .article .name { font-size: 1.125rem; font-weight: 600; line-height: 1.35; }
+  .article p.name { padding: 1px 0 3px; }
+  .article .name + * { margin-top: 0; }
+  /* The circle and the name are one button. */
+  .article button.name { position: relative; display: block; width: calc(100% + var(--step)); min-height: 46px; margin: -9px 0 0 calc(var(--step) * -1); padding: 10px 0 8px var(--step); border-radius: 23px 8px 8px 23px; text-align: left; white-space: normal; -webkit-user-select: text; user-select: text; }
+  .article > ol > li:has(> button.name:hover)::before { border-color: var(--brand-primary-light); }
+
+  /* The difference between two versions. */
+  .changes ol { padding-left: 1.75rem; }
+  .changes del a[data-address]::after, .changes ins a[data-address]::after { content: " (" attr(data-address) ")"; }
+  .changes .far { font-size: 0.875rem; color: var(--brand-text-muted); }
+  .changes del { background: var(--ui-bad-soft); text-decoration: line-through; }
+  .changes ins { background: var(--ui-ok-soft); text-decoration: underline 1px; text-underline-offset: 3px; }
+  .changes > del, .changes > ins { position: relative; display: block; padding: 0.75rem 1rem 0.75rem 2rem; border-radius: 10px; text-decoration: none; }
+  .changes > del::before, .changes > ins::before { position: absolute; left: 0.75rem; font-weight: 700; }
+  .changes > del::before { content: "\2212"; color: var(--ui-bad); }
+  .changes > ins::before { content: "+"; color: var(--ui-ok); }
+  .changes > del > h2, .changes > ins > h2 { margin-top: 0; }
+}
+
+@media (min-width: 48rem) {
+  @layer components {
+    .article { --step: 62px; }
+    .article > p:first-child { font-size: 1.25rem; }
+    .article h2 { margin-top: 2.375rem; font-size: 1.4375rem; }
+  }
+}
+
+@media (pointer: coarse) {
+  @layer components {
+    .article:not(.changes) li > label { min-height: 44px; padding: 9px 0; }
+    .article li:has(> label) + li { margin-top: 0; }
+  }
+}
+
+/* The text itself is the name of this step: only the circle is a button, until it is done and the text is out of sight. */
+@media print {
+  @layer components {
+    .article button.whole { display: none; }
+  }
+}
+@media screen {
+  @layer components {
+    .article li:not(.done) > button.whole { position: absolute; top: 0; left: 0; width: 46px; margin: 0; padding: 0; }
+    .article li:not(.done) > button.whole > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+    /* Not on paper: that is there to be ticked with a pen. */
+    .article > ol > li.current::before { border-color: var(--brand-primary); color: var(--ui-link); }
+    .article > ol > li.done { padding-bottom: 16px; }
+    .article > ol > li.done > :not(.name) { display: none; }
+    .article > ol > li.done > .name { color: var(--brand-text-muted); }
+    .article > ol > li.done::before {
+      content: "";
+      border-color: var(--brand-primary);
+      background: var(--brand-primary) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 22px no-repeat;
+    }
+    .article > ol > li.done:not(:last-child)::after { top: 46px; bottom: 0; border-color: var(--brand-primary); }
+  }
+}
+
+/* Only in the editor: what ProseMirror wants to have, and what is not in the text itself. */
+@layer components {
+  .ProseMirror { position: relative; min-height: 10rem; outline: 0; white-space: break-spaces; font-variant-ligatures: none; }
+  .ProseMirror [contenteditable="false"] { white-space: normal; }
+  .ProseMirror-separator { display: inline !important; width: 0 !important; height: 0 !important; margin: 0 !important; border: 0 !important; }
+  .ProseMirror-hideselection { caret-color: transparent; }
+  .ProseMirror-hideselection ::selection { background: transparent; }
+  .ProseMirror-gapcursor { position: absolute; display: none; pointer-events: none; }
+  .ProseMirror-focused .ProseMirror-gapcursor { display: block; }
+  .ProseMirror-gapcursor::after { content: ""; position: absolute; top: -2px; display: block; width: 24px; border-top: 2px solid var(--brand-text); }
+  .ProseMirror .shot { position: relative; }
+  .ProseMirror-selectednode:not(.shot), .ProseMirror-selectednode > :first-child { border-radius: 12px; outline: 3px solid var(--ui-focus); outline-offset: 2px; }
+  .ProseMirror .selectedCell, .ProseMirror .linking { background: var(--ui-brand-soft); }
+  .ProseMirror th, .ProseMirror td { min-width: 90px; height: 44px; }
+
+  .ProseMirror [data-callout][data-label]::before { content: attr(data-label); display: block; }
+  .ProseMirror li[data-type="taskItem"] { position: relative; padding-left: 34px; }
+  .ProseMirror li[data-type="taskItem"]::before { content: ""; position: absolute; top: 0.3rem; left: 2px; width: 20px; height: 20px; border: 2px solid var(--brand-primary-light); border-radius: 5px; }
+  .ProseMirror .secret { border-radius: 3px; background: var(--brand-warning); color: var(--brand-ink); }
+
+  /* A hint in an empty place is there twice: the one that somebody sees leaves the cursor its place, the other one makes room for it. */
+  .ProseMirror [data-hint] { position: relative; }
+  .ProseMirror [data-hint]::before, .ProseMirror [data-hint]::after { content: attr(data-hint); font-weight: 400; pointer-events: none; }
+  .ProseMirror [data-hint]::before { position: absolute; inset: 0 0 auto; color: var(--brand-text-muted); }
+  .ProseMirror [data-hint]::after { display: block; margin-top: calc(var(--line) * -1em); visibility: hidden; }
+  .ProseMirror pre[data-hint]::before { inset: 0.875rem 1rem auto; font-size: 0.9375rem; line-height: 1.6; }
+  .ProseMirror pre[data-hint]::after { display: none; }
+}
+
+@media print {
+  @layer components {
+    .article { --line: 1.5; font-size: 11pt; }
+    .article > p:first-child { font-size: 12.5pt; }
+    .article pre button { display: none; }
+    .article a[data-address]::after { content: " (" attr(data-address) ")"; }
+    /* Paper does not scroll: a long address goes on on the next line, and with many columns a long word does too. */
+    .article td code, .article td a, .article table:has(tr > :nth-child(8)) * { overflow-wrap: anywhere; }
+    .article table:has(tr > :nth-child(6)) { font-size: 0.75rem; }
+    .article h2 { break-after: avoid; }
+    .article li, .article pre, .article [data-callout], .article tr, .article .picture { break-inside: avoid; }
+    /* A printer leaves out the colour behind a box. */
+    .article pre, .article [data-callout] { border: 1px solid var(--brand-border); }
+    .article .picture { max-width: calc(12cm * var(--ratio)); }
+    .article li > label > input { appearance: none; border: 2px solid var(--brand-text-muted); border-radius: 5px; }
+  }
+}
