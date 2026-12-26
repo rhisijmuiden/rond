@@ -36,10 +36,13 @@ function Address({ href, words, children }: { href: string; words: string; child
   );
 }
 
+/** An address goes on on the next line after its "//", so a table with addresses fits on a phone. */
+const breakable = (code: string) => code.split("//").flatMap((part, i) => (i ? ["//", <wbr key={i} />, part] : part));
+
 function Piece({ piece }: { piece: Inline }) {
   if (piece.type === "hardBreak") return <br />;
   const is = (type: "bold" | "code") => piece.marks?.some((mark) => mark.type === type);
-  const text = is("code") ? <code>{piece.text}</code> : piece.text;
+  const text = is("code") ? <code>{breakable(piece.text)}</code> : piece.text;
   return is("bold") ? <strong>{text}</strong> : text;
 }
 
@@ -152,7 +155,7 @@ function Part({ block, onOpen }: { block: Block; onOpen?: Open }) {
       );
     case "table":
       return (
-        <div className="wide">
+        <div className="wide" role="group" aria-label={t("articleText.bar.table")} tabIndex={0}>
           <table>
             <tbody>
               {block.content.map((row, i) => (

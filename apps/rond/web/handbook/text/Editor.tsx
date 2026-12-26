@@ -305,7 +305,7 @@ export default function Editor({
         }}
         className="sticky top-[calc(var(--standstill,0px)+var(--shift,0px))] z-9 rounded-t-[inherit] border-b border-line bg-surface"
       >
-        <div className="flex min-h-14 items-center justify-between gap-1 py-1.5 pr-2 pl-1.5 md:pr-4 md:pl-6 lg:pr-6 lg:pl-10">
+        <div className="flex min-h-14 flex-wrap items-center justify-end gap-1 py-1.5 pr-2 pl-1.5 md:pr-4 md:pl-6 lg:pr-6 lg:pl-10">
           {editor && <Toolbar editor={editor} locked={locked} open={open} onOpen={setOpen} onFiles={writing.put} />}
           {end(!!secret.word)}
         </div>
