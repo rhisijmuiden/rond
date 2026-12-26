@@ -163,9 +163,10 @@ export function registerArticles(server: FastifyInstance, { ctx: { db } }: Platf
     if (!title) throw new HttpError(400, "article_title_required");
     const there = [...articleRows(db, req.user), ...toWrite(db, req.user)].find((a) => fold(a.title) === fold(title));
     if (there) return { id: there.id };
-    const { lastInsertRowid } = db.prepare("INSERT INTO articles (title, created_by, created_at) VALUES (?, ?, ?)").run(title, req.user!.id, new Date().toISOString());
+    const id = Number(db.prepare("INSERT INTO articles (title, created_by, created_at) VALUES (?, ?, ?)").run(title, req.user!.id, new Date().toISOString()).lastInsertRowid);
+    req.about = { article: id };
     reply.status(201);
-    return { id: Number(lastInsertRowid) };
+    return { id };
   });
 
   server.post<IdParam>("/api/handbook/articles/:id/checks", async (req) => {

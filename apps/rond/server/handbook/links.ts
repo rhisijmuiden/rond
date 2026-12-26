@@ -74,6 +74,7 @@ export function registerLinks(server: FastifyInstance, { ctx: { db } }: Platform
 
   server.post("/api/links", async (req, reply) => {
     const link = checked(req, { ...EMPTY, ...newLink.parse(req.body) });
+    req.about = { article: link.articleId };
     if (!db.prepare("SELECT 1 FROM links WHERE name = ? AND url = ?").get(link.name, link.url)) {
       db.prepare("INSERT INTO links (category_id, article_id, name, url, purpose, also_called, only_here) VALUES (?, ?, ?, ?, ?, ?, ?)").run(...columns(link));
       reply.status(201);

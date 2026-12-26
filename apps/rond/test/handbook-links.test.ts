@@ -65,7 +65,7 @@ test("changing a link and deleting one stand in the log, with who did it and wha
   const path = `/api/links/${link.id}`;
   const [player, radio] = [{ name: "Player", url: "https://player.example.com/" }, { name: "Radio", url: "https://wrong.example.com/" }];
   assert.deepEqual(lines, [
-    { user: kim.id, method: "POST", path: "/api/links", status: 201 },
+    { user: kim.id, method: "POST", path: "/api/links", status: 201, article: null },
     { user: sam.id, method: "PUT", path, status: 200, article: null, before: player },
     { user: sam.id, method: "DELETE", path, status: 403, article: null, before: radio },
     { user: admin.id, method: "DELETE", path, status: 200, article: null, before: radio },
@@ -75,6 +75,7 @@ test("changing a link and deleting one stand in the log, with who did it and wha
 test("every change in the handbook gives one line, with the number of the article; reading gives none", async () => {
   const d = await draft(kim);
   await ok(publish(kim, d));
+  await ok(sam("POST", "/api/handbook/to-write", { title: "Lamp" }), 201);
   const { checked } = await ok<{ checked: { id: number } }>(sam("POST", "/api/handbook/articles/1/checks"));
   await ok(sam("DELETE", `/api/handbook/checks/${checked.id}?why=password`));
   await ok(sam("GET", "/api/handbook"));
@@ -84,6 +85,7 @@ test("every change in the handbook gives one line, with the number of the articl
     [
       [kim.id, "POST", "/api/handbook/drafts", null],
       [kim.id, "POST", `/api/handbook/drafts/${d.id}/publish`, 1],
+      [sam.id, "POST", "/api/handbook/to-write", 2],
       [sam.id, "POST", "/api/handbook/articles/1/checks", 1],
       [sam.id, "DELETE", `/api/handbook/checks/${checked.id}`, 1],
       [admin.id, "PUT", "/api/settings/handbook/categories/2", undefined],
