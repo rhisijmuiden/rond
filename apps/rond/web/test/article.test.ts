@@ -22,9 +22,9 @@ const { ArticleText } = await import("../handbook/text/ArticleText");
 const { Changes } = await import("../handbook/text/Changes");
 const { addressIn } = await import("../handbook/text/LinkTo");
 
-const t = (text: string, ...marks: (Mark | "bold" | "code")[]): Inline => ({ type: "text", text, ...(marks.length > 0 && { marks: marks.map((mark) => (typeof mark === "string" ? { type: mark } : mark)) }) });
+const piece = (text: string, ...marks: (Mark | "bold" | "code")[]): Inline => ({ type: "text", text, ...(marks.length > 0 && { marks: marks.map((mark) => (typeof mark === "string" ? { type: mark } : mark)) }) });
 const link = (href: string): Mark => ({ type: "link", attrs: { href } });
-const p = (...words: (string | Inline)[]) => ({ type: "paragraph" as const, content: words.map((word) => (typeof word === "string" ? t(word) : word)) });
+const p = (...words: (string | Inline)[]) => ({ type: "paragraph" as const, content: words.map((word) => (typeof word === "string" ? piece(word) : word)) });
 const li = (...content: Block[]): Item => ({ type: "listItem", content });
 const steps = (...content: Item[]): Block => ({ type: "orderedList", content });
 const doc = (...content: Block[]): Doc => ({ type: "doc", v: 1, content });
@@ -37,7 +37,7 @@ const whole = (content: Block[], done?: number[]) => html(React.createElement(Ar
 const page = (...of: Parameters<typeof whole>) => whole(...of).replace(/^<div class="article[^>]*>|<\/div>$/g, "");
 
 test("a step of a how-to: its name is a button on a line of its own, and what is done is no longer open", () => {
-  const list = steps(li(p(t("Zet hem uit.", "bold"), " Met de knop.")), li(p("Wacht tien tellen. Echt.")), li(p(t("Zet hem aan", "bold"))));
+  const list = steps(li(p(piece("Zet hem uit.", "bold"), " Met de knop.")), li(p("Wacht tien tellen. Echt.")), li(p(piece("Zet hem aan", "bold"))));
   const how = page([list, p("Tussendoor."), steps(li(p("En kijk.")))], [1]);
   assert.match(how, /<li id="step-1" class="done"><button type="button" aria-pressed="true" class="name"><span class="sr-only">step 1<\/span> <span>Zet hem uit<\/span><\/button><p>Met de knop\.<\/p><\/li>/);
   assert.match(how, /<li id="step-2" class="current"><button type="button" aria-pressed="false" class="name whole"><span class="sr-only">step 2<\/span> <span>Wacht tien tellen<\/span><\/button><p>Wacht tien tellen\. Echt\.<\/p><\/li>/);
@@ -49,23 +49,23 @@ test("a step of a how-to: its name is a button on a line of its own, and what is
 
 test("where a link goes to, and what paper shows behind it", () => {
   const shows = (href: string, ...words: Inline[]) => page([p(...words.map((word) => ({ ...word, marks: [link(href), ...((word as { marks?: Mark[] }).marks ?? [])] }) as Inline))]);
-  assert.equal(shows("/handbook/12", t("de server")), '<p><a data-address="rond.example.com/handbook/12" href="/handbook/12" data-discover="true">de server</a></p>');
-  assert.equal(shows("https://example.com/a/", t("dit"), t(" hier", "bold")), '<p><a href="https://example.com/a/" target="_blank" rel="noopener noreferrer" data-address="example.com/a">dit<strong> hier</strong></a></p>');
-  assert.equal(shows("https://example.com/", t("example.com")), '<p><a href="https://example.com/" target="_blank" rel="noopener noreferrer">example.com</a></p>');
-  for (const href of ["javascript:alert(1)", "//example.com", "https://name:geheim@example.com/"]) assert.equal(shows(href, t("dit")), "<p>dit</p>", href);
+  assert.equal(shows("/handbook/12", piece("de server")), '<p><a data-address="rond.example.com/handbook/12" href="/handbook/12" data-discover="true">de server</a></p>');
+  assert.equal(shows("https://example.com/a/", piece("dit"), piece(" hier", "bold")), '<p><a href="https://example.com/a/" target="_blank" rel="noopener noreferrer" data-address="example.com/a">dit<strong> hier</strong></a></p>');
+  assert.equal(shows("https://example.com/", piece("example.com")), '<p><a href="https://example.com/" target="_blank" rel="noopener noreferrer">example.com</a></p>');
+  for (const href of ["javascript:alert(1)", "//example.com", "https://name:geheim@example.com/"]) assert.equal(shows(href, piece("dit")), "<p>dit</p>", href);
 });
 
 test("every character of the text is there, and nothing of it becomes HTML", () => {
   const text = 'rm  -rf "$DIR"/* && echo <b>ç</b> 👍🏽';
   const exact = text.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-  assert.equal(page([p(text, t(text, "code", "bold"))]), `<p>${exact}<strong><code>${exact}</code></strong></p>`);
+  assert.equal(page([p(text, piece(text, "code", "bold"))]), `<p>${exact}<strong><code>${exact}</code></strong></p>`);
   assert.ok(page([{ type: "codeBlock", content: [{ type: "text", text: `  ${text}\n` }] }]).includes(`<code>  ${exact}\n</code>`));
   assert.equal(page([p("a", { type: "hardBreak" }, "b")]), "<p>a<br/>b</p>");
-  assert.equal(page([p(t("https://example.com//a", "code"))]), "<p><code>https://<wbr/>example.com//<wbr/>a</code></p>");
+  assert.equal(page([p(piece("https://example.com//a", "code"))]), "<p><code>https://<wbr/>example.com//<wbr/>a</code></p>");
 });
 
 test("headings, boxes, tables, lists and pictures", () => {
-  assert.equal(page([p("Eerst."), { type: "heading", content: [t("Daarna")] }]), '<p>Eerst.</p><h2 id="part-1">Daarna</h2>');
+  assert.equal(page([p("Eerst."), { type: "heading", content: [piece("Daarna")] }]), '<p>Eerst.</p><h2 id="part-1">Daarna</h2>');
   assert.match(page([{ type: "callout", attrs: { kind: "need" }, content: [steps(li(p("Een"))), { type: "bulletList", content: [li(p("Twee"))] }] }]), /<ol><li><p>Een<\/p><\/li><\/ol><ul><li><p>Twee<\/p><\/li><\/ul>/);
   assert.equal(page([{ type: "callout", attrs: { kind: "careful" }, content: [p("Pas op.")] }]), '<div role="group" aria-label="careful" data-callout="careful"><p data-label="true">careful</p><p>Pas op.</p></div>');
   const row = (...cells: ["tableHeader" | "tableCell", string][]) => ({ type: "tableRow" as const, content: cells.map(([type, text]) => ({ type, content: [p(text)] })) });
@@ -90,7 +90,7 @@ test("a difference shows what went and what came, and how much stayed the same",
 
 test("a word that changed is shown in the kind of block that it is in", () => {
   const written = (block: Block): Written => ({ kind: "explanation", title: "Zender", alsoCalled: "", doc: doc(block) });
-  const shows = (of: (...words: Inline[]) => Block) => html(React.createElement(Changes, { before: written(of(t("Uit."))), after: written(of(t("Aan."))) })).replace(/^<div class="article changes"><div>|<\/div><\/div>$/g, "");
+  const shows = (of: (...words: Inline[]) => Block) => html(React.createElement(Changes, { before: written(of(piece("Uit."))), after: written(of(piece("Aan."))) })).replace(/^<div class="article changes"><div>|<\/div><\/div>$/g, "");
   const words = "<del>Uit</del><ins>Aan</ins><span>.</span>";
   assert.equal(shows((...content) => ({ type: "heading", content })), `<h2>${words}</h2>`);
   assert.equal(shows((...content) => ({ type: "bulletList", content: [li({ type: "paragraph", content })] })), `<ul><li>${words}</li></ul>`);
