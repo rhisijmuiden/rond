@@ -60,13 +60,15 @@ export class Mails {
 
   /** Only that it is there: from here on it cannot be forgotten. What a stranger sent is finished with this. Gives whether it is news. */
   writeDown(mail: ListedMail) {
+    // The same fifty come by every minute: those need no write, and no number.
+    if (this.db.prepare("SELECT 1 FROM mail_in WHERE graph_id = ? AND state != 'gone'").get(mail.id)) return false;
     const sender = senderOf(mail);
     const stranger = isStranger(sender, this.mailbox.domains);
-    const { changes } = this.db
+    this.db
       .prepare(
         `INSERT INTO mail_in (graph_id, message_id, sent_at, received_at, sender, sender_name, subject, state, reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (graph_id) DO UPDATE SET state = excluded.state, reason = excluded.reason, sender = excluded.sender, sender_name = excluded.sender_name,
-           subject = excluded.subject, tries = 0, next_try_at = NULL WHERE state = 'gone'`,
+           subject = excluded.subject, tries = 0, next_try_at = NULL`,
       )
       .run(
         mail.id,
@@ -79,7 +81,7 @@ export class Mails {
         stranger ? "quiet" : "new",
         stranger ? "outside" : null,
       );
-    return Number(changes) === 1;
+    return true;
   }
 
   /** The oldest that is due. */

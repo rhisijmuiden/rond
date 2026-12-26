@@ -238,7 +238,7 @@ test("away for three days: everything comes in, the oldest first, and a report s
   assert.deepEqual(tickets.map((ticket) => [ticket.title, Date.parse(ticket.mail!.at)]), days.map((at, n) => [`Day ${n + 1}`, Math.floor(at / 1000) * 1000]));
 });
 
-test("a minute without news is one question, and after a list that broke off Rond goes through all of it", async () => {
+test("a minute without news is one question and no work, and after a list that broke off Rond goes through all of it", async () => {
   await w.on();
   await w.look();
   const look = async () => {
@@ -260,7 +260,10 @@ test("a minute without news is one question, and after a list that broke off Ron
   assert.deepEqual([w.count("mail_in"), w.count("mail_in WHERE state = 'new'")], [50, 0]);
   await w.look();
   assert.equal(w.count("tickets"), 1);
+  const lastNumber = () => w.db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'mail_in'").get();
+  const before = lastNumber();
   assert.equal(await look(), 1);
+  assert.deepEqual(lastNumber(), before);
 });
 
 test("a mail that shows itself when there are more than fifty after it is found within a day", async (context) => {
