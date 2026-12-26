@@ -59,7 +59,7 @@ export function Toolbar({ editor, locked, open, onOpen, onFiles }: { editor: Edi
     go(to);
   };
   return (
-    <div ref={bar} role="toolbar" aria-label={t("articleText.bar.label")} onKeyDown={onKeyDown} className="flex min-w-0 flex-1 md:flex-none">
+    <div ref={bar} role="toolbar" aria-label={t("articleText.bar.label")} onKeyDown={onKeyDown} className="mr-auto flex flex-1 md:flex-none">
       {buttons.map(({ name, Icon, act, isOn, isOff }, i) => {
         const isOpen = name === "link" || name === "more" ? open === name : undefined;
         return (
@@ -75,7 +75,7 @@ export function Toolbar({ editor, locked, open, onOpen, onFiles }: { editor: Edi
             onFocus={() => setAt(i)}
             {...keepFocus}
             onClick={() => !isOff && act()}
-            className={cx("grid h-11 min-w-7 max-w-11 flex-1 place-items-center rounded-md transition-colors md:w-11 md:flex-none", isOff ? "cursor-default opacity-40" : "hover:bg-surface-2", (isOn || isOpen) && "bg-surface-2 text-link")}
+            className={cx("grid h-11 min-w-[28px] max-w-11 flex-1 place-items-center rounded-md transition-colors md:w-11 md:flex-none", isOff ? "cursor-default opacity-40" : "hover:bg-surface-2", (isOn || isOpen) && "bg-surface-2 text-link")}
           >
             <Icon className="size-5" strokeWidth={isOn ? 2.6 : 2} aria-hidden />
           </button>

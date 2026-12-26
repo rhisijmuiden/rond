@@ -91,7 +91,8 @@ export const blocks = [
     shouldAutoLink: (href) => safeHref(href) !== null,
     HTMLAttributes: { target: null, rel: null, class: null },
   }),
-  Table.extend({ ...top, renderHTML: () => ["div", { class: "wide" }, ["table", ["tbody", 0]]] }),
+  // Without the view of Tiptap, that has a class of its own instead of "wide".
+  Table.extend({ ...top, renderHTML: () => ["div", { class: "wide" }, ["table", ["tbody", 0]]], addNodeView: null }),
   TableRow,
   TableHeader.extend({ content: "plain+" }),
   TableCell.extend({ content: "plain+" }),
