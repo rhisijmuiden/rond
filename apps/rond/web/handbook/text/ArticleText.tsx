@@ -3,7 +3,7 @@ import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } fro
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router-dom";
 import { safeHref, type Block, type Doc, type Inline, type Item } from "../../../shared/handbook/format";
-import { inlineText, nameOf, toText } from "../../../shared/handbook/text";
+import { inlineText, nameOf } from "../../../shared/handbook/text";
 
 type Picture = Extract<Block, { type: "image" }>["attrs"];
 /** What happens when somebody clicks on a picture. */
@@ -96,6 +96,21 @@ function Image({ picture, onOpen }: { picture: Picture; onOpen?: Open }) {
   return onOpen ? <button {...same} type="button" aria-label={[t("articleText.enlarge"), alt].filter(Boolean).join(": ")} onClick={() => onOpen(picture)} /> : <div {...same} />;
 }
 
+/**
+ * What it says is the key, with a number for the second one that is the same. So what a colleague changed is replaced as
+ * a whole: React trips over a text that it has to change on a page that the browser translated. A list to tick off
+ * stays, and does the same with its lines: what is ticked and did not change keeps its tick.
+ */
+function keysOf(content: readonly { type: string }[]) {
+  const times = new Map<string, number>();
+  return content.map((part) => {
+    const says = part.type === "taskList" ? part.type : JSON.stringify(part);
+    const time = (times.get(says) ?? 0) + 1;
+    times.set(says, time);
+    return `${time} ${says}`;
+  });
+}
+
 function Part({ block, onOpen }: { block: Block; onOpen?: Open }) {
   const { t } = useTranslation();
   switch (block.type) {
@@ -124,14 +139,14 @@ function Part({ block, onOpen }: { block: Block; onOpen?: Open }) {
         </List>
       );
     }
-    case "taskList":
+    case "taskList": {
+      const keys = keysOf(block.content);
       return (
         <ul data-type="taskList">
           {block.content.map((item, i) => {
             const [first, ...more] = item.content;
             return (
-              // With its words in the key: when a colleague changes the list, no tick goes to another line.
-              <li key={`${i} ${toText(item)}`} data-type="taskItem">
+              <li key={keys[i]} data-type="taskItem">
                 <label>
                   <input type="checkbox" />
                   <span>{first?.type === "paragraph" && <Words content={first.content} />}</span>
@@ -142,6 +157,7 @@ function Part({ block, onOpen }: { block: Block; onOpen?: Open }) {
           })}
         </ul>
       );
+    }
     case "codeBlock":
       return <Command text={inlineText(block.content)} />;
     case "image":
@@ -249,23 +265,25 @@ export function ArticleText({
   let step = 0;
   let current = 1;
   while (steps?.done.has(current)) current++;
+  const keys = keysOf(doc.content);
   return (
     <div className={cx("article", steps && "howto")}>
       {doc.content.map((block, i) => {
         if (block.type === "heading") {
           return (
             // The same id as in headingsOf().
-            <h2 key={i} id={`part-${i}`}>
+            <h2 key={keys[i]} id={`part-${i}`}>
               <Words content={block.content} />
             </h2>
           );
         }
-        if (block.type !== "orderedList") return <Part key={i} block={block} onOpen={setOpen} />;
+        if (block.type !== "orderedList") return <Part key={keys[i]} block={block} onOpen={setOpen} />;
+        const items = keysOf(block.content);
         return (
-          <ol key={i}>
-            {block.content.map((item) => {
+          <ol key={step}>
+            {block.content.map((item, j) => {
               step++;
-              return <Step key={step} item={item} step={step} current={!!steps && step === current} steps={steps} onOpen={setOpen} />;
+              return <Step key={items[j]} item={item} step={step} current={!!steps && step === current} steps={steps} onOpen={setOpen} />;
             })}
           </ol>
         );

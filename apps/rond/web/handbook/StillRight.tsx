@@ -82,7 +82,7 @@ export function StillRight({ article, answer, said }: { article: Article; answer
   const isChanged = !!checked && version.at > checked.at;
   return (
     <section aria-label={t(`handbook.check.${kind}.title`)} className={cx("mt-11 flex flex-wrap items-center gap-x-4 gap-y-3 print:hidden", howto ? "rounded-lg bg-surface-2 px-6 py-5.5 max-md:-mx-1 max-md:p-5" : "border-t border-line pt-7")}>
-      <CheckRing size={44} since={isYes ? checked!.at : isChanged ? null : (checked?.at ?? null)} stroke={isYes ? "stroke-accent" : undefined} />
+      <CheckRing size={44} since={isChanged && !isYes ? null : (checked?.at ?? null)} stroke={isYes ? "stroke-accent" : undefined} />
       <div className="min-w-0 flex-[1_1_220px]">
         {howto && <h2 className="text-lg leading-snug tracking-tight">{t(isYes ? "handbook.check.round" : "handbook.check.howto.title")}</h2>}
         <p role="status" className="text-muted">
