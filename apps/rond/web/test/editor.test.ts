@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import { test } from "node:test";
 import { Editor, getSchema, type JSONContent } from "@tiptap/core";
 import { GapCursor } from "@tiptap/pm/gapcursor";
@@ -10,9 +11,18 @@ import { addressIn, addressOver } from "../handbook/text/addresses";
 import { blocks, kept } from "../handbook/text/blocks";
 import en from "../handbook/text/i18n/en.json";
 import nl from "../handbook/text/i18n/nl.json";
-import { makeUploads, type Sent } from "../handbook/text/pictures";
+import type { Sent, Uploads } from "../handbook/text/pictures";
 import { namesIn, nextStep, pictureBeside, placeOf, putPicture, putTable, selectionAt, toggleBox, toggleCommand, withoutLastLine } from "../handbook/text/places";
 import { hintsIn, partsIn, template } from "../handbook/text/templates";
+
+// Only what this needs of @rond/ui: the rest of it only works in a bundle.
+const UI = new URL("../../../../packages/ui/src/", import.meta.url);
+const NEEDED = `export * from "${UI}api.ts"; export * from "${UI}images.ts";`;
+registerHooks({
+  resolve: (specifier, context, next) => (specifier === "@rond/ui" ? { url: `data:text/javascript,${encodeURIComponent(NEEDED)}`, shortCircuit: true } : next(specifier, context)),
+});
+const { ApiError, UnreadableImage } = await import("@rond/ui");
+const { makeUploads } = await import("../handbook/text/pictures");
 
 Object.assign(globalThis, { location: { origin: "https://rond.example.com" } });
 const schema = getSchema(blocks);
@@ -300,46 +310,85 @@ test("the name of a step is marked while somebody writes, as on the page", () =>
   assert.deepEqual(namesIn(doc).map(({ from, to }) => doc.textBetween(from, to)), ["Zet hem uit."]);
 });
 
-test("pictures go one after the other, and one that fails does not stop the others", async () => {
-  let state = editorWith(p("een"));
+/** A text with pictures on their way. `goes` says how sending one ends. */
+function sending(...names: string[]) {
   const sent: string[] = [];
   const goes: Record<string, (result: Sent | Error) => void> = {};
-  const uploads = makeUploads(
+  const it = { state: editorWith(p("een")), sent, goes, uploads: null! as Uploads, keys: [] as string[] };
+  it.uploads = makeUploads(
     (file) => new Promise((done, fail) => ((goes[file.name] = (result) => (result instanceof Error ? fail(result) : done(result))), sent.push(file.name))),
-    () => state,
+    () => it.state,
     () => {
-      const tr = uploads.fill(state);
+      const tr = it.uploads.fill(it.state);
       if (!tr) return;
       assert.equal(tr.getMeta("addToHistory"), false, "undo does not take the picture out again");
-      state = state.apply(tr);
+      it.state = it.state.apply(tr);
     },
   );
-  const settled = () => new Promise((done) => setImmediate(done));
-  const keys = ["a", "b", "c"].map((name) => uploads.add(new File([], name)));
-  for (const key of keys) state = state.apply(putPicture(state.tr, key));
+  it.keys = names.map((name) => it.uploads.add(new File([], name)));
+  for (const key of it.keys) it.state = it.state.apply(putPicture(it.state.tr, key));
+  return it;
+}
+const settled = () => new Promise((done) => setImmediate(done));
+const arrived = { id: ID, width: 640, height: 480 };
+
+test("pictures go one after the other, and one that fails does not stop the others", async () => {
+  const it = sending("a", "b", "c");
+  const { sent, goes, uploads, keys } = it;
   // Somebody copied the first one, and took the second one out.
-  state = state.apply(state.tr.insert(state.doc.content.size, schema.nodeFromJSON(waiting(keys[0]!))));
-  const second = state.doc.child(2);
+  it.state = it.state.apply(it.state.tr.insert(it.state.doc.content.size, schema.nodeFromJSON(waiting(keys[0]!))));
+  const second = it.state.doc.child(2);
   assert.equal(second.attrs.waiting, keys[1]);
-  state = state.apply(state.tr.delete(5 + 1, 5 + 2));
+  it.state = it.state.apply(it.state.tr.delete(5 + 1, 5 + 2));
   void uploads.next();
   void uploads.next();
   assert.deepEqual(sent, ["a"]);
-  goes.a!(new Error("no line"));
+  goes.a!(new UnreadableImage());
   await settled();
   assert.deepEqual(sent, ["a", "c"], "not the one that is not in the text any more");
-  goes.c!({ id: ID, width: 640, height: 480 });
+  goes.c!(arrived);
   await settled();
+  assert.deepEqual(sent, ["a", "c"], "what cannot be read waits for somebody");
   uploads.retry(keys[0]!);
   goes.a!({ id: ID.replace("0", "f"), width: 10, height: 20 });
   await settled();
   const pictures: unknown[] = [];
-  state.doc.descendants(({ type, attrs }) => void (type.name === "image" && pictures.push([attrs.id?.[0], attrs.width, attrs.height, attrs.waiting])));
+  it.state.doc.descendants(({ type, attrs }) => void (type.name === "image" && pictures.push([attrs.id?.[0], attrs.width, attrs.height, attrs.waiting])));
   assert.deepEqual(pictures, [["f", 10, 20, null], ["0", 640, 480, null], ["f", 10, 20, null]]);
-  assert.equal(uploads.fill(state), null);
+  assert.equal(uploads.fill(it.state), null);
   // One that came in while it was taken out, and is back with "undo". And one that nobody knows.
-  state = state.apply(state.tr.insert(0, [waiting(keys[2]!), waiting("elders")].map((json) => schema.nodeFromJSON(json))));
+  it.state = it.state.apply(it.state.tr.insert(0, [waiting(keys[2]!), waiting("elders")].map((json) => schema.nodeFromJSON(json))));
   await uploads.next();
   assert.equal(sent.length, 3, "it does not go again");
-  assert.equal(uploads.fill(state)!.doc.firstChild!.attrs.id, ID);
+  assert.equal(uploads.fill(it.state)!.doc.firstChild!.attrs.id, ID);
+});
+
+test("without a connection pictures go again by themselves, but not one that was refused", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { sent, goes, uploads, keys } = sending("a", "b", "c");
+  void uploads.next();
+  goes.a!(new ApiError(413, "too_large", "too_large"));
+  await settled();
+  for (const name of ["b", "c"]) {
+    goes[name]!(new TypeError("no connection"));
+    await settled();
+  }
+  assert.deepEqual(sent.splice(0), ["a", "b", "c"]);
+  t.mock.timers.tick(9_999);
+  assert.deepEqual(sent, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(sent.splice(0), ["b"]);
+  assert.ok(uploads.get(keys[1]!)!.error, "until there is an answer it says why it is not in");
+  goes.b!(new ApiError(502, "http_502", "http_502"));
+  await settled();
+  t.mock.timers.tick(10_000);
+  assert.deepEqual(sent.splice(0), ["b"], "one at a time, for as long as nobody answers");
+  goes.b!(arrived);
+  await settled();
+  assert.deepEqual(sent.splice(0), ["c"], "and then the others at once");
+  assert.equal(uploads.get(keys[1]!)!.error, undefined);
+  goes.c!(arrived);
+  await settled();
+  t.mock.timers.tick(60_000);
+  assert.deepEqual(sent, []);
 });

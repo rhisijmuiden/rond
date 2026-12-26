@@ -203,7 +203,8 @@ function newWriting(userId: number, place: string, copy: Copy, start: Text | nul
     const number = articleId ?? (await insist(() => get<Handbook>(HANDBOOK))).articles.find(({ title }) => title === line(text.title))?.id;
     const article = number === undefined ? null : await insist(() => get<Article | Missing>(articleUrl(number))).catch((e: unknown) => (isNotFound(e) ? null : Promise.reject(e)));
     if (article && "version" in article && isSame(article, now().copy.text)) isOut(article);
-    else keep({ id: null, savedAt: null, server: null, sent: null });
+    // When it was a new article, this is a change of what came out there: two of them help nobody.
+    else keep({ id: null, articleId: article?.id ?? articleId, savedAt: null, server: null, sent: null });
     return true;
   };
 

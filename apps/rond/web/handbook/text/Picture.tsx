@@ -1,4 +1,4 @@
-import { Button, Field, Input, UnreadableImage, useErrorText } from "@rond/ui";
+import { Button, Field, Input, UnreadableImage, intoSight, useErrorText } from "@rond/ui";
 import type { Editor } from "@tiptap/core";
 import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -16,7 +16,7 @@ export interface Shown {
 }
 
 /** What stands on a picture while it is on its way, and below it while it is selected. */
-export function PictureTools({ editor, shown: { dom, at, alt, selected }, locked, upload, onRetry }: { editor: Editor; shown: Shown; locked: boolean; /** Only while it is not in yet. */ upload: Upload | undefined; onRetry(): void }) {
+export function PictureTools({ editor, shown: { dom, at, alt, selected }, locked, awaited, upload, onRetry }: { editor: Editor; shown: Shown; locked: boolean; /** Something waits for it, so why it does not come has to be seen. */ awaited: boolean; /** Only while it is not in yet. */ upload: Upload | undefined; onRetry(): void }) {
   const { t } = useTranslation();
   const errorText = useErrorText();
   const { view } = editor;
@@ -27,7 +27,7 @@ export function PictureTools({ editor, shown: { dom, at, alt, selected }, locked
   if (upload) {
     const isUnreadable = upload.error instanceof UnreadableImage;
     return (
-      <div data-tools role={upload.error ? "alert" : "status"} className="flex min-h-32 flex-col items-center justify-center gap-3 rounded-md border border-line p-4 text-center text-sm">
+      <div ref={awaited && upload.error ? intoSight : undefined} data-tools role={upload.error ? "alert" : "status"} className="flex min-h-32 scroll-mt-20 flex-col items-center justify-center gap-3 rounded-md border border-line p-4 text-center text-sm">
         {upload.error ? (
           <>
             <p>{isUnreadable ? t("screenshots.unreadable") : errorText(upload.error)}</p>

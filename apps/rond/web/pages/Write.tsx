@@ -1,4 +1,4 @@
-import { Alert, ApiError, At, Button, Card, ConfirmDialog, Dialog, Field, Input, LoadFailed, Loading, PageHeader, Pill, cx, get, post, refreshLive, unsaved, useErrorText, useKeepPlace, useLive, useSession } from "@rond/ui";
+import { Alert, ApiError, At, Button, Card, ConfirmDialog, Dialog, Field, Input, LoadFailed, Loading, PageHeader, Pill, cx, get, intoSight, post, refreshLive, unsaved, useErrorText, useKeepPlace, useLive, useSession } from "@rond/ui";
 import { Check, CloudOff, Loader2 } from "lucide-react";
 import { Suspense, lazy, useEffect, useRef, useState, useSyncExternalStore, type ComponentRef } from "react";
 import { useTranslation } from "react-i18next";
@@ -71,6 +71,7 @@ function Desk({ writing, article }: { writing: Writing; /** null: it is not ther
   const editor = useRef<ComponentRef<typeof Editor>>(null);
   const title = useRef<HTMLTextAreaElement>(null);
   const category = useRef<HTMLDivElement>(null);
+  const refusal = useRef<HTMLDivElement>(null);
   /** Pictures that are still on their way, and what waits for them. */
   const [waiting, setWaiting] = useState(0);
   const [then, setThen] = useState<"publish" | "leave" | null>(null);
@@ -87,6 +88,11 @@ function Desk({ writing, article }: { writing: Writing; /** null: it is not ther
   useEffect(() => {
     if (article === undefined && copy.articleId !== null) writing.loseArticle();
   }, [article, copy.articleId]);
+  // A new article that came out on another screen has a page of its own, and there it says what is different.
+  useEffect(() => {
+    const own = `/handbook/${copy.articleId}/edit`;
+    if (copy.articleId !== null && status === "saved" && location.pathname !== own) navigate(own, { replace: true, state: location.state });
+  }, [copy.articleId, status]);
   useEffect(() => {
     if (isBehind && writing.isUntouched()) writing.goOnFrom(newest, true);
   }, [isBehind]);
@@ -115,7 +121,7 @@ function Desk({ writing, article }: { writing: Writing; /** null: it is not ther
     else if (code === "validation_failed") {
       const path = (error as ApiError & { body: { issues?: { path: (string | number)[] }[] } }).body?.issues?.[0]?.path;
       if (path) editor.current?.show(path);
-    }
+    } else if (!document.activeElement?.matches(".ProseMirror, input, textarea")) intoSight(refusal.current); // or the page jumps away from the line that somebody is typing
   }, [error]);
 
   const needsCategory = copy.articleId === null || !newest;
@@ -177,7 +183,11 @@ function Desk({ writing, article }: { writing: Writing; /** null: it is not ther
               discard={discard}
             />
           )}
-          {!!error && !inPlace && <Alert tone="bad">{errorText(error)}</Alert>}
+          {!!error && !inPlace && (
+            <Alert ref={refusal} tone="bad">
+              {errorText(error)}
+            </Alert>
+          )}
           <Card className="max-md:-mx-4 max-md:rounded-none max-md:border-x-0 max-md:shadow-none max-md:first:-mt-[22px] max-md:first:border-t-0">
             <Suspense fallback={<Loading />}>
               <Editor
@@ -186,6 +196,7 @@ function Desk({ writing, article }: { writing: Writing; /** null: it is not ther
                 start={text.doc}
                 kind={text.kind}
                 locked={locked}
+                awaited={!!then}
                 onChange={(doc, waiting) => {
                   setWaiting(waiting);
                   writing.change({ doc });
@@ -206,7 +217,7 @@ function Desk({ writing, article }: { writing: Writing; /** null: it is not ther
                   <div className="pt-4 pb-6">
                     <Title field={title} value={text.title} locked={locked} error={code === "article_title_required" && t("handbook.write.needTitle")} onChange={(title) => writing.change({ title })} onEnter={() => editor.current?.focus()} />
                     <div className="mt-2 flex flex-wrap items-center gap-x-4.5 text-small text-muted">
-                      <p role="status" className={cx("flex min-w-0 items-center gap-2 py-1", isWaiting && "font-semibold text-warn")}>
+                      <p ref={publishing && isWaiting ? intoSight : undefined} role="status" className={cx("flex min-w-0 scroll-mt-20 items-center gap-2 py-1", isWaiting && "font-semibold text-warn")}>
                         <Icon className={cx("size-4 shrink-0", Icon === Loader2 && "animate-spin", Icon === Check && "text-ok")} aria-hidden />
                         <span>{words}</span>
                       </p>

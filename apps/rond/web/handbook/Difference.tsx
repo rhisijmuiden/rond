@@ -2,6 +2,7 @@ import { Alert, ApiError, At, Button, LoadFailed, Loading, useLive } from "@rond
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { Article, Version, Written } from "../../shared/handbook/contract";
+import { tidy } from "../../shared/handbook/text";
 import { HANDBOOK } from "./actions";
 import { Changes } from "./text/Changes";
 
@@ -21,7 +22,7 @@ export function Difference({ article, base, mine, name, onTaken, onPublish, disc
         <p>{t(goesOn ? "handbook.difference.take" : isGone ? "handbook.difference.mine" : "handbook.difference.theirs")}</p>
       </Alert>
       <div className="max-h-[50dvh] overflow-y-auto rounded-md border border-line p-4">
-        {before || isGone ? <Changes before={before ?? article} after={before ? article : mine} /> : error ? <LoadFailed onRetry={refresh} /> : <Loading />}
+        {before || isGone ? <Changes before={before ?? article} after={before ? article : { ...mine, doc: tidy(mine.doc) }} /> : error ? <LoadFailed onRetry={refresh} /> : <Loading />}
       </div>
       <div className="flex flex-wrap items-center gap-2.5">
         {goesOn ? (

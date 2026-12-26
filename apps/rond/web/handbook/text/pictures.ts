@@ -1,3 +1,4 @@
+import { ApiError, UnreadableImage } from "@rond/ui";
 import type { Node } from "@tiptap/pm/model";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 
@@ -13,6 +14,11 @@ export interface Upload {
   error?: unknown;
 }
 
+/** Without an answer it tries again after this long. */
+const AGAIN = 10_000;
+/** Nobody answered. It is not the picture, so the same again can work later. */
+const isPassing = (error: unknown) => !(error instanceof UnreadableImage) && (!(error instanceof ApiError) || error.status >= 500);
+
 /** The pictures in a text that are not in yet. One that somebody copied is there twice. */
 export function waitingIn(doc: Node) {
   const found: { key: string; at: number }[] = [];
@@ -27,6 +33,7 @@ export function waitingIn(doc: Node) {
 export function makeUploads(send: (file: File) => Promise<Sent>, textNow: () => EditorState, onArrived: () => void) {
   const all = new Map<string, Upload>();
   let isBusy = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const uploads = {
     get: (key: string) => all.get(key),
     add(file: File) {
@@ -34,21 +41,24 @@ export function makeUploads(send: (file: File) => Promise<Sent>, textNow: () => 
       all.set(key, { file });
       return key;
     },
-    /** Sends the first one that did not go yet. */
-    async next() {
+    /** Sends the first one that did not go yet. `again`: also one without an answer, and until there is one it keeps saying why. */
+    async next(again = false) {
       const upload = waitingIn(textNow().doc)
         .map(({ key }) => all.get(key))
-        .find((one) => one && !one.sent && !one.error);
+        .find((one) => one && !one.sent && (!one.error || (again && isPassing(one.error))));
       if (!upload || isBusy) return;
       isBusy = true;
+      clearTimeout(timer);
       try {
         upload.sent = await send(upload.file);
+        delete upload.error;
       } catch (err) {
         upload.error = err;
+        timer = setTimeout(() => uploads.next(true), AGAIN);
       }
       isBusy = false;
       onArrived();
-      void uploads.next();
+      void uploads.next(!!upload.sent); // there is a connection again, so the others can go too
     },
     retry(key: string) {
       delete all.get(key)!.error;

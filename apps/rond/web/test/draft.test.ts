@@ -621,6 +621,19 @@ test("a new article gets a number, and is found again under that", async () => {
   assert.deepEqual([page.get().published?.id, drafts.size], [200, 0], "published on another screen: not a second article");
 });
 
+test("a new article that came out on another screen: what somebody changes here after that is a change of it", async () => {
+  page = await openWriting(ME, null, null, NEW);
+  page.change({ title: "Mast 1" });
+  await wait(2);
+  drafts.clear();
+  publish(200, { ...NEW, title: "Mast 1", alsoCalled: "tower" });
+  page.change({ doc: says("one", "two") });
+  await wait(2);
+  assert.deepEqual([[...drafts.values()].map((d) => [d.articleId, d.baseVersionId]), page.get().copy.articleId, status(page)], [[[200, null]], 200, "saved"]);
+  await publishPage();
+  assert.deepEqual([(page.get().error as { code: string }).code, status(page)], ["article_changed", "saved"], "not over what stands there");
+});
+
 test("a new article that was thrown away on another screen can be begun again", async () => {
   page = await openWriting(ME, null, null, { ...NEW, title: "Tower" });
   page.change({ title: "Tower 1" });

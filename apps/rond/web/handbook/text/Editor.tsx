@@ -67,6 +67,7 @@ export default function Editor({
   start,
   kind,
   locked,
+  awaited,
   head,
   end,
   onChange,
@@ -81,6 +82,8 @@ export default function Editor({
   kind: Kind;
   /** While it is being published nobody can type. */
   locked: boolean;
+  /** Somebody wants to publish or to stop, and that waits for the pictures. */
+  awaited: boolean;
   /** Between the bar and the text: the title, and whether it is saved. */
   head: ReactNode;
   /** At the end of the bar: the button Publish. `warns`: something looks like a password. The button does not stand out then. */
@@ -348,7 +351,7 @@ export default function Editor({
       {writing &&
         [...pictures.values()].map((shown, i) =>
           createPortal(
-            <PictureTools editor={writing.editor} shown={shown} locked={locked} upload={shown.waiting ? writing.uploads.get(shown.waiting) : undefined} onRetry={() => (writing.uploads.retry(shown.waiting!), redraw())} />,
+            <PictureTools editor={writing.editor} shown={shown} locked={locked} awaited={awaited} upload={shown.waiting ? writing.uploads.get(shown.waiting) : undefined} onRetry={() => (writing.uploads.retry(shown.waiting!), redraw())} />,
             shown.dom,
             String(i),
           ),

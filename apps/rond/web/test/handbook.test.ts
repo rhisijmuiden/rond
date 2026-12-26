@@ -4,7 +4,7 @@ import { createRequire, registerHooks } from "node:module";
 import { mock, test } from "node:test";
 import type { ComponentType } from "react";
 import type { Article, ArticleRow, Handbook, Link, Links, Version } from "../../shared/handbook/contract";
-import type { Doc } from "../../shared/handbook/format";
+import type { Doc, Inline } from "../../shared/handbook/format";
 import handbookEn from "../handbook/i18n/en.json";
 import handbookNl from "../handbook/i18n/nl.json";
 import textEn from "../handbook/text/i18n/en.json";
@@ -38,6 +38,7 @@ const { MemoryRouter, Route, Routes } = await import("react-router-dom");
 const { initI18n } = await import("../../../../packages/ui/src/i18n/index");
 const { session, setLive } = await import("@rond/ui");
 const { dropTitle } = await import("../handbook/actions");
+const { Difference } = await import("../handbook/Difference");
 const { nextOf } = await import("../handbook/Progress");
 const { doneOf, keptOf } = await import("../handbook/steps");
 const { ArticlePage } = await import("../pages/Article");
@@ -87,9 +88,11 @@ const DOC: Doc = {
     { type: "orderedList", content: ["Pull out the plug.", "Wait a minute."].map((text) => ({ type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text }] }] })) },
   ],
 };
+const PUBLISHED = daysAgo(20);
+/** One version, and nobody said anything about it yet. */
 const ARTICLE: Article = {
-  ...{ ...BOOK.articles[1]!, alsoCalled: "", doc: DOC },
-  ...{ version: { id: 20, by: milan, at: daysAgo(20) }, checked: null, problems: [], links: [], related: [], writing: [], draftId: null },
+  ...{ ...BOOK.articles[1]!, alsoCalled: "", doc: DOC, lookedAt: PUBLISHED },
+  ...{ version: { id: 20, by: milan, at: PUBLISHED }, checked: null, problems: [], links: [], related: [], writing: [], draftId: null },
 };
 const link = (id: number, name: string, more: Partial<Link> = {}): Link => ({ id, categoryId: 1, name, url: `https://${name.toLowerCase().replace(/\W+/g, "-")}.example.com/`, purpose: "", alsoCalled: "", onlyHere: false, articleId: null, changed: null, ...more });
 const LINKS: Links = {
@@ -223,6 +226,7 @@ test("an article says what is wrong before it says anything else, and who said l
   inThisOrder(words, "Restarting the wifi 2 steps", "Written", "by Milan Not tried yet", "When nobody has wifi.", "Step 1. Pull out the plug", "Did it work?", "The newest one is at rond.example.com/handbook/2", "Earlier versions", "Put aside", "0/2 2 steps Pull out the plug Start");
   assert.equal(html.match(/<button[^>]*aria-pressed="false"/g)?.length, 2, "every step can be ticked");
   assert.doesNotMatch(words, /Delete|Goes with this/);
+  assert.match(show({ version: { id: 21, by: noor, at: daysAgo(2) } }).words, /Changed on \d+ \w+, by Noor Not tried yet/, "she did not write it");
   signIn("admin");
   assert.match(show({}).words, /Delete/);
   const problems = [{ id: 1, by: noor, at: daysAgo(3), text: "There is no plug." }];
@@ -294,6 +298,16 @@ test("earlier versions: who and when, with the newest on top", () => {
   setLive("/api/handbook/articles/2/versions", [{ id: 20, by: milan, at: daysAgo(20) }, { id: 12, by: null, at: daysAgo(30) }] satisfies Version[]);
   const { words } = wordsOn(VersionsPage, "/handbook/2/versions", "/handbook/:id/versions");
   inThisOrder(words, "Restarting the wifi", "Earlier versions", "Milan", "This is there now", "Somebody");
+});
+
+test("what is different in your own text leaves out the parts that you did not fill in", () => {
+  const props = { article: ARTICLE, base: null, name: "Milan", onTaken() {}, onPublish() {}, discard: null };
+  const show = (...under: Inline[]) => {
+    const mine = { ...ARTICLE, doc: { ...DOC, content: [...DOC.content, { type: "heading", content: [{ type: "text", text: "Where is it?" }] }, { type: "paragraph", ...(under.length && { content: under }) }] } } as Article;
+    return wordsOn(() => React.createElement(Difference, { ...props, mine }), "/").words;
+  };
+  assert.match(show(), /what is different in your text\. Nothing is different\./);
+  assert.match(show({ type: "text", text: "In the hall." }), /Where is it\? In the hall\./);
 });
 
 test("links stand by category and name, and say who changed them in the last two weeks", () => {

@@ -42,7 +42,7 @@ const watchWidth = (tell: () => void) => {
 /** How far somebody can trust it: who changed it last, and who said last that it is right. */
 function Trust({ article, said }: { article: Article; said: Sayings }) {
   const { t } = useTranslation();
-  const { kind, steps, version, checked } = article;
+  const { kind, steps, version, checked, lookedAt } = article;
   const isChanged = !!checked && version.at > checked.at;
   const isOne = checked?.by?.id === version.by?.id && !!checked && daysSince(checked.at) === daysSince(version.at);
   return (
@@ -56,7 +56,8 @@ function Trust({ article, said }: { article: Article; said: Sayings }) {
       {!isOne && (
         <span className="flex items-center gap-2">
           <Avatar id={version.by?.id ?? null} name={version.by?.name ?? ""} className="size-6 text-[0.625rem] print:hidden" />
-          <span>{said.when(checked ? "changed" : "written", version)}</span>
+          {/* As long as nobody said anything about it, that is when it was first published. */}
+          <span>{said.when(version.at === lookedAt ? "written" : "changed", version)}</span>
         </span>
       )}
       <span className="flex items-center gap-2">
