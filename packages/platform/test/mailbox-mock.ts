@@ -12,8 +12,6 @@ const MINUTE = 60_000;
 /** How Graph says no: the status, and the words that nobody may lean on. */
 const ERRORS = {
   BadRequest: [400, "Invalid request."],
-  InefficientFilter: [400, "The restriction or sort order is too complex for this operation."],
-  ErrorInvalidIdMalformed: [400, "Id is malformed."],
   ErrorAccessDenied: [403, "Access is denied. Check credentials and try again."],
   ErrorGroupIsUsedInNonGroupURI: [403, "Group Shard is used in non-Groups URI."],
   ErrorInvalidUser: [404, "The requested user 'x@example.com' is invalid."],
@@ -72,9 +70,8 @@ export interface Delivery {
   references?: string;
   /** Where Graph shows those two. Nobody ever saw which it is. */
   parentsIn?: "headers" | "properties" | "both";
-  /** When it came in, when the sender says that he sent it, and from when a list shows it. */
+  /** When it came in, and from when a list shows it. */
   at?: number;
-  sentAt?: number;
   visible?: number;
   files?: FileInMail[];
   folder?: string;
@@ -99,12 +96,12 @@ export class MailboxMock {
   mistakes: string[] = [];
   /** What still has to go wrong: see `play`. */
   plays: { when: RegExp; how: ErrorCode | "cut" | "line" | Answer; times: number }[] = [];
-  private known: { open: string[] | "all"; since: number; asked: number } | null = null;
+  private known: { open: string[] | "all"; asked: number } | null = null;
   private busy = new Set<ServerResponse>();
   private count = 0;
 
   /** A mail comes in: from a colleague, when nothing else is said. */
-  deliver({ from = "jan@example.com", name = "Jan Jansen", to = [this.address], cc = [], subject = "Geen geluid", text = "Er is geen geluid.", itemClass = "IPM.Note", headers = inside, messageId, answers, references = answers, parentsIn = "both", at = this.now(), sentAt = at, visible = at, files = [], folder = "inbox", fields }: Delivery = {}): Item {
+  deliver({ from = "jan@example.com", name = "Jan Jansen", to = [this.address], cc = [], subject = "Geen geluid", text = "Er is geen geluid.", itemClass = "IPM.Note", headers = inside, messageId, answers, references = answers, parentsIn = "both", at = this.now(), visible = at, files = [], folder = "inbox", fields }: Delivery = {}): Item {
     const n = ++this.count;
     const id = messageId ?? `<AM0PR00MB${n}@AM0PR00MB0001.EURPRD00.PROD.OUTLOOK.COM>`;
     const parents = [answers && `In-Reply-To: ${answers}`, references && `References: ${references}`].filter(Boolean).join("\n");
@@ -124,7 +121,7 @@ export class MailboxMock {
         toRecipients: to.map((one) => who(one)),
         ccRecipients: cc.map((one) => who(one)),
         receivedDateTime: seconds(at),
-        sentDateTime: seconds(sentAt),
+        sentDateTime: seconds(at),
         isDraft: false,
         ...(headers && { internetMessageHeaders: [...headers({ from, name, to: to[0], subject, messageId: id, at: new Date(at) }), ...(parents && parentsIn !== "properties" ? lines(parents) : [])] }),
         ...fields,
@@ -163,10 +160,10 @@ export class MailboxMock {
     this.plays.push({ when, how, times });
   }
 
-  /** What somebody set up in Exchange counts later: it remembers what an app may do until nobody asked for half an hour, or for two hours. */
+  /** Exchange remembers what an app may do until nobody asked for half an hour. So what somebody sets up there counts later. */
   private lets(address: string, token: string) {
     const now = this.now();
-    if (!this.known || now - this.known.asked >= 30 * MINUTE || now - this.known.since >= 120 * MINUTE) this.known = { open: structuredClone(this.open), since: now, asked: now };
+    if (!this.known || now - this.known.asked >= 30 * MINUTE) this.known = { open: structuredClone(this.open), asked: now };
     this.known.asked = now;
     return /"Mail\.Read/.test(Buffer.from(token.split(".")[1] ?? "", "base64url").toString()) || this.known.open === "all" || this.known.open.includes(address);
   }
@@ -184,7 +181,7 @@ export class MailboxMock {
       "that is not reading": req.method !== "GET",
       "ids that change when a mail moves": !prefer.includes('IdType="ImmutableId"'),
       "no client-request-id": !req.headers["client-request-id"],
-      "whole mails in a list": path.endsWith("/messages") && (!select || select.includes("body")),
+      "whole mails or files in a list": /\/(messages|attachments)$/.test(path) && (!select || select.includes("body")),
       "two questions at the same time": this.busy.size > 0,
     };
     for (const [what, wrong] of Object.entries(mistakes)) if (wrong) this.mistakes.push(`${what}: ${question}`);
@@ -219,11 +216,11 @@ export class MailboxMock {
     };
     const inbox = own ? this.items.filter((item) => item.folder === "inbox" && item.visible <= this.now()) : [];
 
-    if (path === "/mailFolders/inbox") return give(200, pick({ id: "AAMkAAAA", displayName: "Postvak IN", totalItemCount: inbox.length }, select));
+    if (path === "/mailFolders/inbox") return give(200, pick({ id: "AAMkAAAA", totalItemCount: inbox.length }, select));
     if (path === "/mailFolders/inbox/messages") {
       const order = url.searchParams.get("$orderby");
       const since = /^receivedDateTime ge (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)$/.exec(url.searchParams.get("$filter") ?? "")?.[1];
-      if (!since) return refuse(order ? "InefficientFilter" : "BadRequest");
+      if (!since) return refuse("BadRequest");
       if (strange(MESSAGE)) return;
       // Nobody promises an order to who does not ask for one, so then it is a strange one.
       inbox.sort(order === "receivedDateTime desc" ? byTime : (a, b) => a.id.slice(-4).localeCompare(b.id.slice(-4)));
@@ -237,7 +234,6 @@ export class MailboxMock {
     }
 
     const [, id = "", files, fileId, value] = /^\/messages\/([^/]+)(\/attachments(?:\/([^/]+)(\/\$value)?)?)?$/.exec(path) ?? [];
-    if (!/^[\w-]{72}$/.test(id)) return refuse("ErrorInvalidIdMalformed");
     const item = own && this.items.find((one) => one.id === id);
     if (!item) return refuse("ErrorItemNotFound");
     if (!files) {
@@ -254,7 +250,6 @@ export class MailboxMock {
       contentType: file.contentType ?? null,
       size: file.size ?? (file.bytes?.length ?? 1000) + 260,
       isInline: file.isInline ?? false,
-      ...(!select && { contentBytes: file.bytes?.toString("base64") }), // so whoever does not say what he wants gets all of it
     });
     if (!fileId) return strange(ATTACHMENT) ? undefined : give(200, { value: item.files.map((file, n) => pick(about(file, n), select)) });
     const file = item.files.find((one, n) => about(one, n).id === fileId);

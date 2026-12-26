@@ -92,7 +92,7 @@ const SECRET_FIELDS = [
 ] as const;
 
 export class MailService {
-  private waiting: (() => void)[] = [];
+  private whenRepaired: (() => void)[] = [];
   /** Goes up with every save, so an open connection knows when it is outdated. */
   private saves = 0;
   /** The access token of the last sign-in with OAuth 2.0. One is good for about an hour. */
@@ -101,11 +101,11 @@ export class MailService {
 
   /** For who has mail waiting, or reads what comes in: it may work now. */
   onRepaired(callback: () => void) {
-    this.waiting.push(callback);
+    this.whenRepaired.push(callback);
   }
   /** Somebody saved other settings, here or for Microsoft, or a test mail arrived. */
   repaired() {
-    for (const callback of this.waiting) callback();
+    for (const callback of this.whenRepaired) callback();
   }
 
   get isEnabled() {

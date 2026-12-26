@@ -31,22 +31,6 @@ export type GraphMessage = ListedMail & {
 };
 export type ListedFile = { "@odata.type"?: string; id: string; name?: string | null; contentType?: string | null; size?: number; isInline?: boolean };
 
-export interface ReadsMail {
-  /** Is it a mailbox, and may Rond read it? */
-  inbox(mailbox: string): Promise<{ total: number }>;
-  /** Page by page, newest first, from this moment on. */
-  list(mailbox: string, since: string, pageSize: number): AsyncIterable<ListedMail[]>;
-  /** null: it is not there any more. */
-  read(mailbox: string, id: string): Promise<GraphMessage | null>;
-  files(mailbox: string, id: string): Promise<ListedFile[]>;
-  /** null: larger than `atMost`, whatever Graph said about the size. */
-  file(mailbox: string, id: string, fileId: string, atMost: number): Promise<Buffer | null>;
-  /** The permissions in the token that open the mail of everybody. Empty too when the token cannot be read. */
-  opensAll(): Promise<string[]>;
-  /** Only for the mailbox of who turned reading on. null: Microsoft knows no mailbox with this address, so nobody can tell. */
-  opens(address: string): Promise<boolean | null>;
-}
-
 /** Microsoft, the line or the settings: whoever reads stops for now. Anything else that is thrown is about the one mail. */
 export class MailboxTrouble extends HttpError {
   declare code: "mailbox_denied" | "mailbox_missing" | "mailbox_unreachable" | "mail_needs_app" | "mail_app_secret" | "mail_app_unknown" | "mail_app_failed";
@@ -110,7 +94,8 @@ function about(status: number, code = "") {
   if (NO_MAILBOX.test(code)) return "missing";
   // Without a single permission it is a 401.
   if (code === "NoPermissionsInAccessToken" || (status === 403 && code !== "ErrorQuotaExceeded")) return "denied";
-  return status === 404 ? "missing" : null;
+  // Exchange says ErrorItemNotFound for something in a mailbox. In a list that can be one damaged mail.
+  return status === 404 && code !== "ErrorItemNotFound" ? "missing" : null;
 }
 
 /** Why Graph did not take a mail. For `mailFailure`, a refusal of this one mail or its address is the same as from a mail server. */
@@ -179,15 +164,14 @@ function trouble({ status, code, said, retryAfterS }: Answer, counts = false) {
 /** What it means for one mail or file. When it is about that one alone it is an ordinary error, and the next one can still work. A 200 is one that is too large. */
 function fault(got: Answer) {
   const { status, code = "", said } = got;
-  const itself = [200, 400, 405, 500].includes(status) || code === "ErrorItemNotFound";
+  // Also a refusal that we do not know. The list did come, and a mail that stops everything would do so for ever.
+  const itself = [200, 400, 405, 500].includes(status) || ([403, 404].includes(status) && /^Error(?!AccessDenied$)/.test(code));
   return itself && !NO_MAILBOX.test(code) ? new Error(said) : trouble(got, status !== 429);
 }
 
-export class GraphMail implements ReadsMail {
+export class GraphMail {
   private access: Access | null = null;
   private last: Promise<unknown> = Promise.resolve();
-  /** Until the next start, once Microsoft has refused them. The header lines have the same, if they are there. */
-  private withProperties = true;
   constructor(private sso: SsoService) {}
 
   /** With the sign-in settings as they are now, so a new secret counts at once. */
@@ -289,11 +273,11 @@ export class GraphMail implements ReadsMail {
       throw err instanceof HttpError ? noToken(err) : new MailboxTrouble(502, "mailbox_unreachable", { cause: new Error(reason(err as Error)), counts: true });
     }
   }
-  /** A list, page by page. `end`: how the address of every page ends. `failed`: what it means when there is no answer. */
-  private async *pages<T extends { id: string }>(url: string, end: string, failed: (got: Answer) => Error): AsyncGenerator<T[]> {
+  /** A list, page by page. `end`: how the address of every page ends. `toError`: what another answer means. */
+  private async *pages<T extends { id: string }>(url: string, end: string, toError: (got: Answer) => Error): AsyncGenerator<T[]> {
     for (let next = url, left = 1000; ; left--) {
       const got = await this.question(next);
-      if (got.status !== 200 || !got.body) throw failed(got);
+      if (got.status !== 200 || !got.body) throw toError(got);
       const { value, "@odata.nextLink": link } = parsed(got.body) ?? {};
       if (!Array.isArray(value) || value.some((one) => typeof one?.id !== "string")) throw trouble(got, true);
       yield value;
@@ -305,6 +289,7 @@ export class GraphMail implements ReadsMail {
     }
   }
 
+  /** Is it a mailbox, and may Rond read it? */
   async inbox(mailbox: string) {
     const got = await this.question(`${box(mailbox)}/mailFolders/inbox?$select=id,totalItemCount`);
     const total = parsed(got.body)?.totalItemCount;
@@ -312,20 +297,20 @@ export class GraphMail implements ReadsMail {
     return { total };
   }
 
+  /** Page by page, newest first, from this moment on. */
   list(mailbox: string, since: string, pageSize: number) {
     const from = `${since.slice(0, 19)}Z`; // the moments of Exchange are whole seconds
     // The field to sort by has to be in the filter too, or it is a 400.
     return this.pages<ListedMail>(`${box(mailbox)}/mailFolders/inbox/messages?$filter=receivedDateTime%20ge%20${from}&$orderby=receivedDateTime%20desc&$select=${IN_A_LIST}&$top=${pageSize}`, "/messages", trouble);
   }
 
+  /** null: it is not there any more. */
   async read(mailbox: string, id: string): Promise<GraphMessage | null> {
     const url = `${box(mailbox)}/messages/${encodeURIComponent(id)}?$select=${OF_ONE_MAIL}`;
     const how = { text: true, atMost: 20 * MB };
-    let got = await this.question(this.withProperties ? url + PROPERTIES : url, how);
-    if (got.status === 400 && this.withProperties) {
-      got = await this.question(url, how);
-      this.withProperties = got.status !== 200;
-    }
+    let got = await this.question(url + PROPERTIES, how);
+    // Nobody saw yet that an app gets all three. The header lines say the same, as far as they are there.
+    if (got.status === 400) got = await this.question(url, how);
     if (got.status === 404 && got.code === "ErrorItemNotFound") return null;
     if (got.status !== 200 || !got.body) throw fault(got);
     const mail = parsed(got.body);
@@ -341,13 +326,14 @@ export class GraphMail implements ReadsMail {
     return all;
   }
 
+  /** null: larger than `atMost`, whatever Graph said about the size. */
   async file(mailbox: string, id: string, fileId: string, atMost: number) {
     const got = await this.question(`${box(mailbox)}/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(fileId)}/$value`, { atMost, minutes: 10 });
     if (got.status !== 200) throw fault(got);
     return got.body;
   }
 
-  /** What somebody allowed in Entra. For that Exchange cannot say which mailboxes. */
+  /** The permissions to read that somebody gave in Entra: those are for the mail of everybody. None too when the token cannot be read. */
   async opensAll() {
     try {
       const { roles } = claims(await this.signIn().token);
@@ -357,6 +343,7 @@ export class GraphMail implements ReadsMail {
     }
   }
 
+  /** Only for the mailbox of who turned reading on. null: Microsoft knows no mailbox with this address, so nobody can tell. */
   async opens(address: string) {
     const got = await this.question(`${box(address)}/mailFolders/inbox?$select=id`);
     if (got.status === 200) return true;
