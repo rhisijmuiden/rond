@@ -4,8 +4,6 @@ import { test, type TestContext } from "node:test";
 import { inside, outside, put } from "../../../packages/platform/test/mail-lines.ts";
 import { received } from "../../../packages/platform/test/mailbox-mock.ts";
 import { smtpMockConfig, startSmtpMock } from "../../../packages/platform/test/smtp-mock.ts";
-import { Mails } from "../server/mailbox/mails.ts";
-import { Mailbox } from "../server/mailbox/state.ts";
 import { ok, refused, report, type Somebody } from "./helpers.ts";
 import { BOX, MailWorld, type Page } from "./mailbox-world.ts";
 
@@ -98,9 +96,11 @@ test("Microsoft does not let Rond in yet: it waits, and the first look that work
   const page = await w.on();
   assert.deepEqual([page.state, page.error, page.off, page.inbox, page.othersClosed, minutesTo(page.nextAt)], ["waiting", "mailbox_denied", null, null, null, 1]);
   assert.equal((await ok<{ mailbox: string | null }>(jan("GET", "/api/categories"))).mailbox, null, "nobody is told to mail yet");
+  for (const minutes of [1, 35, 35]) {
+    go(minutes);
+    assert.equal(minutesTo((await w.look()).nextAt), 35, "Exchange remembers it for as long as somebody keeps asking");
+  }
   w.box.open = [BOX];
-  go(1);
-  assert.equal(minutesTo((await w.look()).nextAt), 35, "Exchange remembers it for as long as somebody keeps asking");
   w.box.deliver();
   w.box.asked = [];
   go(35);
@@ -153,6 +153,7 @@ test("Microsoft does not answer: Rond waits longer every time, and administrator
   assert.deepEqual(seen, [[1, "ok", 0], [2, "ok", 0], [5, "ok", 0], [10, "ok", 0], [15, "failing", 0], [15, "failing", 0], [15, "failing", 0], [15, "failing", 1], [15, "failing", 1]]);
   const page = await w.look();
   assert.deepEqual([page.state, page.error, page.failingSince, minutesTo(page.nextAt)], ["ok", null, null, 1]);
+  await w.look();
   const [down, up] = alerts();
   assert.deepEqual([down!.subject, up!.subject, alerts().length], ["[Rond] Rond cannot read the mailbox / Rond kan de mailbox niet lezen", "[Rond] Rond can read the mailbox again / Rond kan de mailbox weer lezen", 2]);
   for (const part of ["Nothing gets lost", "Er gaat niets verloren", "https://rond.example.com/settings/mailbox", BOX]) assert.ok(down!.text.includes(part), part);
@@ -172,6 +173,9 @@ test("how long Rond waits: what Microsoft asks for counts, but never more than a
   assert.deepEqual(await after(LIST, "ErrorAccessDenied"), ["mailbox_denied", 1]);
   assert.deepEqual(await after(LIST, "ErrorAccessDenied"), ["mailbox_denied", 35]);
   assert.deepEqual(await after(LIST, "ErrorAccessDenied"), ["mailbox_denied", 35]);
+  w.box.asked = [];
+  w.t.p.mail.repaired();
+  assert.deepEqual([await w.page().then(() => w.box.asked), w.box.plays.some((one) => one.times > 0)], [[], false], "or Exchange begins to count again");
   assert.deepEqual(await after(LIST, [502]), ["mailbox_unreachable", 1]);
   noDomain();
   w.box.asked = [];
@@ -236,6 +240,9 @@ test("a minute without news is one question, and after a list that broke off Ron
     return w.box.asked.length;
   };
   assert.equal(await look(), 1);
+  w.box.asked = [];
+  await Promise.all([w.look(), w.look()]);
+  assert.equal(w.box.asked.length, 1, "never two at once");
   // One of a colleague, below a page full of strangers.
   w.box.deliver({ at: Date.now() - 60_000, visible: 0, subject: "Old" });
   w.db.prepare("UPDATE settings SET value = json_set(value, '$.startAt', '2020-01-01T00:00:00.000Z') WHERE key = 'mailIn'").run();
@@ -247,6 +254,61 @@ test("a minute without news is one question, and after a list that broke off Ron
   await w.look();
   assert.equal(w.count("tickets"), 1);
   assert.equal(await look(), 1);
+});
+
+test("a mail that shows itself when there are more than fifty after it is found within a day", async (context) => {
+  const go = clock(context);
+  await w.on();
+  w.box.deliver({ visible: Date.now() + 60_000 });
+  for (let n = 0; n < 60; n++) w.box.deliver({ from: `spam${n}@example.net`, headers: outside, at: Date.now() + 1000, visible: 0 });
+  await w.look();
+  go(2);
+  await w.look();
+  assert.equal(w.count("tickets"), 0);
+  go(24 * 60);
+  await w.look();
+  assert.equal(w.count("tickets"), 1);
+});
+
+test("somebody changes something while Microsoft is thinking", async ({ mock }) => {
+  const { graph } = w.t.p.mail;
+  const meanwhile = (what: () => unknown) =>
+    mock.method(graph, "inbox", async () => {
+      what();
+      return { total: 0 };
+    }, { times: 1 });
+  meanwhile(() => w.t.p.mail.saveConfig({ mailbox: "rond@example.com" }));
+  await refused(turnOn(), 409, "mailbox_needs_microsoft");
+  w.t.p.mail.saveConfig({ mailbox: BOX });
+  meanwhile(() => w.db.prepare("UPDATE categories SET archived = 1 WHERE id = 1").run());
+  await refused(turnOn(), 400, "category_unknown");
+  assert.equal((await w.page()).off, "never");
+
+  // Turned off while Rond reads a mail: it stays in the mailbox.
+  await w.on({ categoryId: 2 });
+  await w.look();
+  const read = graph.read.bind(graph);
+  mock.method(graph, "read", async (mailbox: string, id: string) => {
+    const mail = await read(mailbox, id);
+    await turnOff();
+    return mail;
+  }, { times: 1 });
+  w.box.deliver();
+  w.box.deliver();
+  await w.look();
+  assert.deepEqual([w.count("tickets"), w.count("mail_in WHERE state != 'quiet'"), (await w.page()).off], [0, 0, "byHand"]);
+});
+
+test("Rond stops while it is reading: it finishes what it is busy with, and the rest comes after the start", async () => {
+  await w.on();
+  for (let n = 0; n < 5; n++) w.box.deliver({ subject: `Mail ${n}`, files: [{ name: "a.pdf", bytes: Buffer.from("a") }] });
+  w.t.p.mail.repaired();
+  void w.admin("POST", "/api/settings/mailbox/look");
+  await w.until(() => w.count("tickets") > 0);
+  await w.restart();
+  assert.ok(w.count("tickets") < 5);
+  await w.look();
+  assert.deepEqual([w.count("tickets"), w.count("attachments"), w.count("attachments WHERE ticket_id IS NULL"), w.count("mail_in WHERE state = 'ticket'")], [5, 5, 0, 5]);
 });
 
 test("a restart: what waits goes on, the moment of the next look stays, and nothing comes in twice", async (context) => {
@@ -289,6 +351,11 @@ test("Rond looks by itself, once a minute, and asks nothing while it is off", as
   assert.deepEqual(w.box.asked, []);
   await pass(10);
   await w.until(() => w.became()[0] === "ticket #1");
+  // The clock of the server was years ahead when Rond wrote down the next moment.
+  w.db.prepare("UPDATE settings SET value = json_set(value, '$.nextAt', '2999-01-01T00:00:00.000Z') WHERE key = 'mailInState'").run();
+  w.box.deliver();
+  await pass(5);
+  await w.until(() => w.became()[1] === "ticket #2");
   await turnOff();
   w.box.asked = [];
   await pass(600);
@@ -382,6 +449,20 @@ test("a backup is put back: reading is off, and goes on where that backup was", 
   assert.ok((await w.on()).startAt! > startAt!);
 });
 
+test("a backup is put back, and by now Rond sends from another mailbox: that begins from now on", async (context) => {
+  const go = clock(context);
+  await w.on();
+  w.box.play(MAIL, "ErrorInternalServerError");
+  await w.mail();
+  const { startAt } = await w.page();
+  w.db.exec("UPDATE settings SET value = json_set(value, '$.on', json('false'), '$.restoredAt', '2026-12-26T12:00:00Z') WHERE key = 'mailIn'"); // as the platform does it
+  Object.assign(w.box, { address: "rond@example.com", open: ["rond@example.com"], known: null });
+  w.t.p.mail.saveConfig({ mailbox: "rond@example.com" });
+  go(5);
+  assert.notEqual((await w.on()).startAt, startAt);
+  assert.deepEqual(w.became(), ["quiet"], "that one is in the other mailbox");
+});
+
 test("something waits for an administrator: a number in the menu, and one mail about it a day without a word of who mailed", async (context) => {
   const go = clock(context);
   const counts = async (who: Somebody) => (await ok<{ mailCheck?: number }>(who("GET", "/api/tickets/counts"))).mailCheck;
@@ -395,6 +476,8 @@ test("something waits for an administrator: a number in the menu, and one mail a
   assert.equal(alert!.subject, "[Rond] Mail is waiting for an administrator / Er wacht mail op een beheerder");
   assert.doesNotMatch(alert!.text, /Evil|Click|example\.net|jan@/);
   await w.mail(waits);
+  await turnOff();
+  await w.on();
   go(60);
   await w.mail(waits);
   assert.equal(alerts().length, 1);
@@ -460,15 +543,15 @@ test("after thirty days nobody can read it any more, but the mail does not come 
   await w.mail({ headers: null });
   await w.mail({ from: "spam@example.net", headers: outside });
   await w.mail();
-  const mails = new Mails(w.t.p, new Mailbox(w.t.p));
+  await turnOff();
   const words = () => w.count("mail_in WHERE subject IS NOT NULL OR text IS NOT NULL OR sender_name IS NOT NULL OR detail IS NOT NULL");
   go(30 * 24 * 60 - 1);
-  mails.cleanUp();
+  await w.restart(); // it cleans up at the start, and then once an hour
   assert.deepEqual([words(), (await w.page()).check, (await w.page()).other], [2, 1, 1]);
   go(2);
-  mails.cleanUp();
+  await w.restart();
   assert.deepEqual([words(), (await w.page()).check, (await w.page()).other, w.count("mail_in WHERE sender IS NOT NULL")], [0, 0, 0, 1]);
-  await w.restart(); // so the whole list comes along
+  w.db.exec("UPDATE settings SET value = json_set(value, '$.on', json('true')) WHERE key = 'mailIn'"); // as if it was never off
   await w.look();
   assert.deepEqual([w.count("mail_in"), w.count("tickets")], [3, 1]);
 });

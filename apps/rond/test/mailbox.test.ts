@@ -49,6 +49,9 @@ test("a mail of a colleague becomes a ticket: they get the number, and the fixer
   await w.look();
   await w.look();
   assert.deepEqual([w.count("tickets"), w.graph.mails.length], [1, 2]);
+  // The same words in another mail are another report: he sent it twice.
+  await w.mail({ subject: "RE: FW: Geen geluid", text: "Microfoon 2 doet niets." });
+  assert.equal(w.count("tickets"), 2);
 });
 
 test("the confirmation: one, as an answer to the mail, that says what did not come along", async () => {
@@ -188,9 +191,18 @@ test("the text: only the words, a safe link becomes the real one, and what is to
   assert.deepEqual([body.length, mail!.cut], [20_000, true]);
   assert.match(lastTo(jan).text, /Het einde van je tekst kon niet mee[^]*\r\nDe rest staat in Rond\./);
   assert.ok(lastTo(fixer).text.length < 6000, "nobody needs all of it in a mail");
+  // The page shows the beginning, without signs that turn the reading direction. By hand all of it comes along.
+  await w.mail({ to: ["studio@example.com"], subject: "Lang", text: `\u202E${long}` });
+  const { id, text } = (await w.piles()).check[0]!;
+  assert.equal(text, long.slice(0, 2000));
+  assert.deepEqual((await w.page()).lastMail, { at: w.box.items[2]!.fields.receivedDateTime, ticketId: null });
+  const kees = w.person("kees");
+  const { ticketId } = await ok<{ ticketId: number }>(w.admin("POST", `/api/settings/mailbox/mails/${id}/ticket`, { personId: kees.id }));
+  const taken = await w.ticket(ticketId);
+  assert.deepEqual([taken.body.length, taken.reporter, taken.mail!.takenInBy], [20_000, kees.person, w.admin.person], "somebody else than who mailed");
   // HTML is never shown, not even when Microsoft gives it in spite of the question.
   await w.mail({ subject: "HTML", fields: { body: { contentType: "html", content: "<b>Hallo</b>" } } });
-  assert.equal(w.became()[2], "waiting unreadable");
+  assert.equal(w.became()[3], "waiting unreadable");
   assert.equal((await w.piles()).check[0]!.text, null);
 });
 
@@ -592,6 +604,31 @@ test("another address of the mailbox: what waited because it was not for us is l
   await w.look();
   assert.deepEqual(w.became(), ["ticket #1", "waiting notForUs"]);
   assert.equal((await w.piles()).check[0]!.text, "Voor de kantine");
+
+  // Meanwhile somebody deleted that one: it waits again, with the words that Rond has. And so it does when reading goes off first.
+  const own = (address: string) => ok(w.admin("PATCH", "/api/settings/mailbox", { own: [address] }));
+  w.box.remove(w.box.items[1]!);
+  await own("kantine@example.com");
+  await w.look();
+  assert.deepEqual([w.became()[1], (await w.piles()).check[0]!.text], ["waiting notForUs", "Voor de kantine"]);
+  w.box.play(/\/messages\?/, [503], 2);
+  await own("kantine@example.com");
+  await w.look();
+  assert.equal(w.became()[1], "new notForUs");
+  await ok(w.admin("POST", "/api/settings/mailbox/off"));
+  assert.equal(w.became()[1], "waiting notForUs");
+  await own("studio@example.com");
+  assert.equal(w.became()[1], "waiting notForUs", "nobody would look at it while it is off");
+});
+
+test("two mails that each say that they answer the other do not wait for each other for ever", async ({ mock }) => {
+  const [one, two] = ["<one@example.com>", "<two@example.com>"];
+  for (const mail of [{ messageId: one, answers: two }, { messageId: two, answers: one, ...later(5) }]) w.box.play(new RegExp(w.box.deliver({ subject: "RE: Geen geluid", ...mail }).id), "ErrorInternalServerError");
+  await w.look();
+  assert.deepEqual(w.became(), ["new", "new"]);
+  mock.timers.enable({ apis: ["Date"], now: Date.now() + 61_000 });
+  await w.look();
+  assert.deepEqual(w.became(), ["ticket #1", "answer #1"]);
 });
 
 test("once more: after somebody changed the domains of the sign-in, a colleague of the other one gets in", async () => {

@@ -109,7 +109,7 @@ export class Mailbox {
   /** For every mail that goes out: whether an answer to it gets anywhere. Also when it fails for a while: nothing gets lost. */
   forMail() {
     const { on, mailbox } = this.choice;
-    return { address: mailbox ?? "", reads: on && this.address !== null && this.progress.lastOkAt !== null };
+    return { address: mailbox ?? "", reads: on && this.progress.lastOkAt !== null };
   }
 
   /** `by`: the address of who asks. */
@@ -160,10 +160,8 @@ export class Mailbox {
   }
   /** With another address, what waits because it was not for us can be for us after all. */
   setOwn(own: string[]) {
-    const { on, own: before, mailbox } = this.choice;
-    const next = [...new Set(own)].filter((address) => address !== mailbox);
-    if (next.join() === before.join()) return;
-    this.choose({ own: next });
+    const { on, mailbox } = this.choice;
+    this.choose({ own: [...new Set(own)].filter((address) => address !== mailbox) });
     if (on) this.db.prepare("UPDATE mail_in SET state = 'new', tries = 0, next_try_at = NULL WHERE state = 'waiting' AND reason = 'notForUs'").run();
   }
   private mustBeOpenCategory(id: number | null) {
@@ -189,7 +187,7 @@ export class Mailbox {
     if (opens === (await this.graph.opensAll()).join(" ")) return true;
     const { tooWide, ...others } = await this.others(by);
     if (!tooWide) this.note(others);
-    else if (this.choice.on) {
+    else {
       this.turnOff("tooWide");
       await this.alert("tooWide");
     }
