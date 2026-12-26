@@ -102,7 +102,7 @@ export function ArticleRows({ articles, nameOf, q = "" }: { articles: (ArticleRo
               <Marked text={article.title} q={q} />
               {article.found && (
                 <Below>
-                  {article.found.in === "alsoCalled" && <span>{t("handbook.alsoCalled")}: </span>}
+                  {article.found.in === "alsoCalled" && <span>{`${t("handbook.alsoCalled")}: `}</span>}
                   <Marked text={article.found.line} q={q} />
                 </Below>
               )}

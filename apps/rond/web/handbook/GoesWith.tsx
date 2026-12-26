@@ -33,7 +33,7 @@ export function GoesWith({ article }: { article: Article }) {
                   <ExternalLink className="mt-0.5 size-5 shrink-0 text-link" strokeWidth={1.8} aria-hidden />
                   <span className="min-w-0 [overflow-wrap:anywhere]">
                     <span>{link.name}</span>
-                    <Mono className="block font-normal text-muted">{shortUrl(link.url)}</Mono>
+                    <Mono className="line-clamp-2 font-normal text-muted print:line-clamp-none">{shortUrl(link.url)}</Mono>
                     {link.onlyHere && <span className="block text-small font-normal text-muted">{t("links.onlyHere")}</span>}
                   </span>
                 </a>

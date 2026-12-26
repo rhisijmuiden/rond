@@ -44,13 +44,14 @@ function Row({ link, q, isNew, changed, onEdit }: { link: Link; /** What to mark
         )}
         {wordsOf(q).some((word) => fold(link.alsoCalled).includes(word)) && (
           <p className="text-small text-muted">
-            {t("handbook.alsoCalled")}: <Marked text={link.alsoCalled} q={q} />
+            <span>{`${t("handbook.alsoCalled")}: `}</span>
+            <Marked text={link.alsoCalled} q={q} />
           </p>
         )}
         {changed && <p className="text-small text-muted">{changed}</p>}
       </div>
       <div className="flex min-w-0 flex-wrap gap-x-3.5 gap-y-0.5 max-md:pt-1 md:flex-col">
-        <p ref={address} className="min-w-0 font-mono text-[0.8125rem] [overflow-wrap:anywhere]">
+        <p ref={address} className="line-clamp-2 min-w-0 font-mono text-[0.8125rem] [overflow-wrap:anywhere]">
           <Marked text={shortUrl(link.url)} q={q} />
         </p>
         {link.onlyHere && (

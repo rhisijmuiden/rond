@@ -31,7 +31,7 @@ Object.assign(globalThis, {
 Object.assign(createRequire(import.meta.url)("react"), { useSyncExternalStore: (_: unknown, now: () => unknown) => now() });
 const React = await import("react");
 Object.assign(globalThis, { React }); // what tsx makes of JSX in another package
-const { renderToStaticMarkup } = await import("react-dom/server");
+const { renderToString } = await import("react-dom/server");
 const { getI18n } = await import("react-i18next");
 const { MemoryRouter, Route, Routes } = await import("react-router-dom");
 const { initI18n } = await import("../../../../packages/ui/src/i18n/index");
@@ -50,7 +50,10 @@ await getI18n().changeLanguage("en");
 const signIn = (...roles: ("admin" | "lead" | "fixer")[]) => session.set({ ...session.get(), user: { id: 1, username: "sanne", displayName: "Sanne", email: null, roles, authProvider: "local" } } as never);
 /** What stands on a page, without its elements. */
 function wordsOn(page: ComponentType, address: string, path = address.split("?")[0]!) {
-  const html = renderToStaticMarkup(React.createElement(MemoryRouter, { initialEntries: [address] }, React.createElement(Routes, null, React.createElement(Route, { path, element: React.createElement(page) }))));
+  const made = renderToString(React.createElement(MemoryRouter, { initialEntries: [address] }, React.createElement(Routes, null, React.createElement(Route, { path, element: React.createElement(page) }))));
+  // Here React shows where two texts stand side by side. When a browser translated the page and one of them has to go, the whole page breaks.
+  assert.doesNotMatch(made, /.{0,80}<!-- -->(?! <\/label>).{0,40}/);
+  const html = made.replaceAll("<!-- -->", "");
   return { html, words: html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() };
 }
 const inThisOrder = (words: string, ...parts: string[]) => assert.deepEqual([...parts].sort((a, b) => words.indexOf(a) - words.indexOf(b)), parts, words) ?? parts.forEach((part) => assert.ok(words.includes(part), `${part} in ${words}`));
@@ -176,13 +179,14 @@ test("the start page: what there is, what is wrong with it, and what is still mi
 test("searching shows the line with the word, and Links as the last group", () => {
   signIn("fixer");
   setLive("/api/handbook", BOOK);
-  const found = { ...BOOK.articles[3]!, found: { in: "text" as const, line: "The wifi of the intercom" } };
-  setLive("/api/handbook/search?q=wifi", { articles: [BOOK.articles[1]!, found], links: [LINKS.links[0]!], loose: false });
+  const [router, wifi, , intercom] = BOOK.articles;
+  const found = [{ ...router!, found: { in: "alsoCalled" as const, line: "wifi box" } }, wifi!, { ...intercom!, found: { in: "text" as const, line: "The wifi of the intercom" } }];
+  setLive("/api/handbook/search?q=wifi", { articles: found, links: [LINKS.links[0]!], loose: false });
   const { words } = wordsOn(HandbookPage, "/handbook?q=wifi");
-  inThisOrder(words, "2 articles and 1 link found.", "Network", "Restarting the wifi", "Studio", "The intercom The wifi of the intercom", "Links", "Router Who is connected");
+  inThisOrder(words, "3 articles and 1 link found.", "Network", "The router Also known as: wifi box", "Restarting the wifi", "Studio", "The intercom The wifi of the intercom", "Links", "Router Who is connected");
   assert.doesNotMatch(words, /Have a look|Put aside/, "only what was found");
   assert.doesNotMatch(wordsOn(HandbookPage, "/handbook?q=wifi&kind=howto").words, /The intercom|Router/);
-  setLive("/api/handbook/search?q=ruoter", { articles: [BOOK.articles[0]!], links: [], loose: true });
+  setLive("/api/handbook/search?q=ruoter", { articles: [router!], links: [], loose: true });
   inThisOrder(wordsOn(HandbookPage, "/handbook?q=ruoter").words, "Nothing has these words. Did you mean one of these?", "The router");
   setLive("/api/handbook/search?q=xyzzy", { articles: [], links: [], loose: false });
   inThisOrder(wordsOn(HandbookPage, "/handbook?q=xyzzy").words, "Nothing found for “xyzzy”", "Write this article", "Ask your question", "Put it on the list");
