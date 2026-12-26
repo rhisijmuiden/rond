@@ -85,11 +85,11 @@ function Command({ text }: { text: string }) {
   );
 }
 
-/** A picture, and when `onOpen` is there it is a button. Not lazy: somebody who walks to a cellar without reception needs them all, and so does paper. */
+/** A picture, and when `onOpen` is there it is a button. Not lazy: somebody who walks to a cellar without reception needs them all, and so does paper. By `data-id` the editor knows it when somebody copies it. */
 function Image({ picture, onOpen }: { picture: Picture; onOpen?: Open }) {
   const { t } = useTranslation();
   const { id, alt, width, height } = picture;
-  const same = { className: "picture", style: { "--ratio": width / height } as CSSProperties, children: <img src={pictureUrl(id)} alt={alt} width={width} height={height} /> };
+  const same = { className: "picture", style: { "--ratio": width / height } as CSSProperties, children: <img src={pictureUrl(id)} alt={alt} width={width} height={height} data-id={id} /> };
   return onOpen ? <button {...same} type="button" aria-label={[t("articleText.enlarge"), alt].filter(Boolean).join(": ")} onClick={() => onOpen(picture)} /> : <div {...same} />;
 }
 

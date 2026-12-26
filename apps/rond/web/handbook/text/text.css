@@ -45,8 +45,10 @@
 
   .article pre { display: flex; align-items: flex-start; gap: 1rem; padding: 0.25rem 1rem; border-radius: 10px; background: var(--brand-surface-2); }
   .article pre code { flex: 1; min-width: 0; padding: 0.625rem 0; font-size: 0.9375rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .article pre button { min-height: 44px; font: 600 0.875rem/1.5 var(--brand-font-sans); color: var(--ui-link); -webkit-user-select: none; user-select: none; }
+  .article pre button { min-height: 44px; font: 600 0.875rem/1.5 var(--brand-font-sans); color: var(--ui-link); }
   .article pre button:hover { text-decoration: underline 1px; text-underline-offset: 3px; }
+  /* What is not a part of the text does not go along when somebody copies it. */
+  .article pre button, .article button.whole, .article .sr-only { -webkit-user-select: none; user-select: none; }
 
   .article .wide { overflow-x: auto; }
   .article table { width: 100%; font-size: 0.9375rem; --line: 1.5; line-height: var(--line); }
@@ -83,7 +85,7 @@
   .article p.name { padding: 1px 0 3px; }
   .article .name + * { margin-top: 0; }
   /* The circle and the name are one button. */
-  .article button.name { position: relative; display: block; width: calc(100% + var(--step)); min-height: 46px; margin: -9px 0 0 calc(var(--step) * -1); padding: 10px 0 8px var(--step); border-radius: 23px 8px 8px 23px; text-align: left; white-space: normal; }
+  .article button.name { position: relative; display: block; width: calc(100% + var(--step)); min-height: 46px; margin: -9px 0 0 calc(var(--step) * -1); padding: 10px 0 8px var(--step); border-radius: 23px 8px 8px 23px; text-align: left; white-space: normal; -webkit-user-select: text; user-select: text; }
   .article > ol > li:has(> button.name:hover)::before { border-color: var(--brand-primary-light); }
 
   /* The difference between two versions. */
@@ -141,7 +143,7 @@
 
 /* Only in the editor: what ProseMirror wants to have, and what is not in the text itself. */
 @layer components {
-  .ProseMirror { position: relative; outline: 0; white-space: break-spaces; font-variant-ligatures: none; }
+  .ProseMirror { position: relative; min-height: 10rem; outline: 0; white-space: break-spaces; font-variant-ligatures: none; }
   .ProseMirror [contenteditable="false"] { white-space: normal; }
   .ProseMirror-separator { display: inline !important; width: 0 !important; height: 0 !important; margin: 0 !important; border: 0 !important; }
   .ProseMirror-hideselection { caret-color: transparent; }
@@ -149,8 +151,9 @@
   .ProseMirror-gapcursor { position: absolute; display: none; pointer-events: none; }
   .ProseMirror-focused .ProseMirror-gapcursor { display: block; }
   .ProseMirror-gapcursor::after { content: ""; position: absolute; top: -2px; display: block; width: 24px; border-top: 2px solid var(--brand-text); }
-  .ProseMirror-selectednode { border-radius: 12px; outline: 3px solid var(--ui-focus); outline-offset: 2px; }
-  .ProseMirror .selectedCell { background: var(--ui-brand-soft); }
+  .ProseMirror .shot { position: relative; }
+  .ProseMirror-selectednode:not(.shot), .ProseMirror-selectednode > :first-child { border-radius: 12px; outline: 3px solid var(--ui-focus); outline-offset: 2px; }
+  .ProseMirror .selectedCell, .ProseMirror .linking { background: var(--ui-brand-soft); }
   .ProseMirror th, .ProseMirror td { min-width: 90px; height: 44px; }
 
   .ProseMirror [data-callout][data-label]::before { content: attr(data-label); display: block; }
