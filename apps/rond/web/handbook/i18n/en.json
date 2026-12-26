@@ -1,0 +1,17 @@
+{
+  "errors": {
+    "draft_changed": "You went on writing somewhere else in the meantime. Nothing was saved here.",
+    "article_changed": "Somebody else changed this article in the meantime. First see what they did.",
+    "article_title_required": "Give the article a title.",
+    "article_empty": "There is nothing in this article yet.",
+    "article_linked": "There is a link to this title in another article. Take that link out first.",
+    "article_unknown": "This article is gone. Pick another one.",
+    "main_category_name_taken": "There already is a main category with this name.",
+    "main_category_in_use": "There still is an article or a link in this category, maybe one that was put aside. Move those first.",
+    "address_invalid": "This address does not work here. It begins with https:// or http:// and has no password in it.",
+    "too_long": "This text is too long for one article. Make two of it.",
+    "too_deep": "There are too many lists inside each other here. Take out a few levels.",
+    "table_too_large": "This table is too large. 20 columns and 200 rows fit.",
+    "link_not_allowed": "This link cannot be in an article. It begins with https://, http://, mailto: or tel:, and has no password in it."
+  }
+}

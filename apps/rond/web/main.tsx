@@ -1,6 +1,11 @@
 import "@rond/ui/styles.css";
 import { lazyPage, mountPlatformApp } from "@rond/ui";
 import { CircleDot, Inbox, Plus, Tags, UsersRound } from "lucide-react";
+import handbookEn from "./handbook/i18n/en.json";
+import handbookNl from "./handbook/i18n/nl.json";
+import textEn from "./handbook/text/i18n/en.json";
+import textNl from "./handbook/text/i18n/nl.json";
+import "./handbook/text/text.css"; // only here: a test in Node cannot load a part that brings a stylesheet along
 import en from "./i18n/en.json";
 import nl from "./i18n/nl.json";
 import { ReportPage } from "./pages/Report";
@@ -12,6 +17,9 @@ const TicketsPage = lazyPage(() => import("./pages/Tickets"), "TicketsPage");
 const TeamPage = lazyPage(() => import("./pages/Team"), "TeamPage");
 const CategoriesPage = lazyPage(() => import("./pages/Categories"), "CategoriesPage");
 const MailboxPage = lazyPage(() => import("./pages/Mailbox"), "MailboxPage");
+
+/** Every part has groups of its own, but shares `errors`. */
+const join = (app: typeof en, handbook: typeof handbookEn, text: typeof textEn) => ({ ...app, ...handbook, ...text, errors: { ...app.errors, ...handbook.errors } });
 
 mountPlatformApp({
   appName: "Rond",
@@ -38,5 +46,5 @@ mountPlatformApp({
     { path: "/settings/categories", element: <CategoriesPage />, role: "admin" },
     { path: "/settings/mailbox", element: <MailboxPage />, role: "admin" },
   ],
-  translations: { en, nl },
+  translations: { en: join(en, handbookEn, textEn), nl: join(nl, handbookNl, textNl) },
 });
