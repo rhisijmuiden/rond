@@ -7,7 +7,7 @@ import en from "./texts/en.json";
 import nl from "./texts/nl.json";
 
 /** Which mail it is: each has its texts. To whom and when: see the table under "Mail" in docs/api-contract.md. */
-export type MailKind = Exclude<keyof typeof en, "someone" | "open" | "footer" | "wrote" | "picture" | "pictures">;
+export type MailKind = { [K in keyof typeof en]: (typeof en)[K] extends { heading: string } ? K : never }[keyof typeof en];
 
 const TEXTS = { en, nl };
 /** These come with the report itself when there is no message to show. */

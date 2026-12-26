@@ -917,6 +917,6 @@ test("texts: the same in both languages, with the same values, and nothing empty
   for (const [key, text] of english) {
     assert.ok(text.trim() && dutch.get(key)!.trim(), key);
     assert.deepEqual(values(dutch.get(key)!), values(text), key);
-    for (const v of values(text)) assert.ok(["{{actor}}", "{{person}}", "{{category}}", "{{count}}"].includes(v), `${key}: ${v}`);
+    for (const v of values(text)) assert.ok(["{{actor}}", "{{person}}", "{{category}}", "{{count}}", "{{name}}"].includes(v), `${key}: ${v}`);
   }
 });

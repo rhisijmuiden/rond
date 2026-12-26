@@ -5,6 +5,22 @@
   "wrote": "Je krijgt deze mail omdat je hier zelf iets schreef.",
   "picture": "Er hoort een afbeelding bij. Die zie je in Rond.",
   "pictures": "Er horen {{count}} afbeeldingen bij. Die zie je in Rond.",
+  "file": "Er hoort een bestand bij. Dat vind je in Rond.",
+  "files": "Er horen {{count}} bestanden bij. Die vind je in Rond.",
+  "rest": "De rest staat in Rond.",
+  "youCanAnswer": "Je kunt gewoon antwoorden op deze mail.",
+  "answerOnClosed": "Deze melding is al rond. Is het toch niet opgelost? Zet hem dan weer open.",
+  "line": {
+    "type": "Rond: typ je antwoord boven deze regel.",
+    "reply": "De melder krijgt het.",
+    "note": "Alleen Rondmakers lezen het."
+  },
+  "byMail": {
+    "untitled": "Mail van {{name}}",
+    "onlySubject": "(alleen een onderwerp)",
+    "onlyPicture": "(alleen een afbeelding)",
+    "onlyFile": "(alleen een bestand)"
+  },
   "new": {
     "heading": "Nieuwe melding: {{category}}",
     "text": "{{actor}} heeft iets gemeld. Pak jij het op?",
