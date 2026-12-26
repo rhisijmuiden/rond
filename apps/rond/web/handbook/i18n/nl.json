@@ -1,6 +1,91 @@
 {
   "handbook": {
+    "title": "Handboek",
+    "intro": "Hoe alles bij ons in elkaar zit, en hoe je ermee werkt.",
+    "new": "Nieuw artikel",
+    "search": "Zoek een artikel of link",
+    "clear": "Wis de zoekopdracht",
+    "kind": "Soort artikel",
+    "kinds": { "explanation": "Uitleg", "howto": "How-to" },
+    "filters": { "all": "Alles", "explanation": "Uitleg", "howto": "How-to’s" },
+    "link": "Link",
+    "untitled": "Zonder titel",
+    "onlyYou": "Concept, alleen jij ziet het.",
+    "goOn": "Verder schrijven",
+    "alsoCalled": "Heet ook wel",
+    "wrong": "Er klopt iets niet, zegt {{name}}",
+    "wrongSomebody": "Iemand zegt dat er iets niet klopt",
+    "old": "{{count}} maanden niet nagekeken",
+    "aside": { "title": "Opzij gezet ({{count}})", "short": "Opzij gezet" },
+    "articles_one": "{{count}} artikel",
+    "articles_other": "{{count}} artikelen",
+    "links_one": "{{count}} link",
+    "links_other": "{{count}} links",
+    "found": "{{what}} gevonden.",
+    "didYouMean": "Niets gevonden met deze woorden. Bedoelde je een van deze?",
+    "enterOpens": "Met Enter open je het eerste.",
+    "none": {
+      "title": "Niets gevonden voor “{{q}}”",
+      "text": "Weet jij hoe het zit? Schrijf het op, dan vindt de volgende het wel. Weet je het niet, stel dan je vraag.",
+      "write": "Schrijf dit artikel",
+      "ask": "Stel je vraag",
+      "everything": "Zoek in alles",
+      "list": "Zet het op de lijst",
+      "listed": "Het staat op de lijst. Iedereen ziet het in het handboek, bij Nog te schrijven."
+    },
+    "empty": "Er staat nog niets in het handboek. Schrijf op wat nu alleen jij weet.",
+    "complete": "Zo rond is het handboek",
+    "ring_one": "{{count}} van de {{total}} artikelen is het laatste jaar nagekeken",
+    "ring_other": "{{count}} van de {{total}} artikelen zijn het laatste jaar nagekeken",
+    "ofTotal": "van de {{total}}",
+    "checked": "nagekeken",
+    "all": "Toon alle {{count}}",
+    "look": {
+      "title": "Nakijken",
+      "text": "Een jaar niet bekeken. Weet jij of het nog klopt?",
+      "none": "Alles is het laatste jaar nagekeken. De ring is dicht."
+    },
+    "toWrite": {
+      "title": "Nog te schrijven",
+      "text": "Dit stond er nog niet toen iemand het nodig had.",
+      "by": "{{name}} miste dit {{ago}}",
+      "bySomebody": "Iemand miste dit {{ago}}",
+      "remove": "Haal ‘{{title}}’ van de lijst",
+      "what": "Wat mis je?",
+      "add": "Zet op de lijst"
+    },
+    "on": "op {{day}}",
+    "by": "{{text}}, door {{name}}",
+    "when": { "changed": "Gewijzigd {{when}}", "written": "Geschreven {{when}}", "worked": "Laatst gelukt {{when}}", "checked": "Nagekeken {{when}}" },
+    "first": {
+      "title": "Eerst de hoofdcategorieën",
+      "text": "Elk artikel en elke link staat in een van die categorieën. Deze zes passen bij de meeste teams, en je kunt ze later veranderen.",
+      "take": "Neem deze over",
+      "own": "Maak ze zelf",
+      "wait": "Een beheerder maakt eerst de hoofdcategorieën."
+    },
+    "suggested": {
+      "broadcast": "Uitzending en streaming",
+      "studio": "Studio",
+      "network": "Netwerk en servers",
+      "website": "Website en app",
+      "accounts": "Accounts en kantoor",
+      "building": "Gebouw"
+    },
+    "begin": {
+      "what": "Waar begin je mee?",
+      "start": "Begin met schrijven",
+      "same": "Er is al een artikel met deze titel:",
+      "explanation": { "name": "Uitleg", "text": "Hoe iets in elkaar zit" },
+      "howto": { "name": "How-to", "text": "Stappen om iets te doen" },
+      "empty": { "name": "Leeg", "text": "Een wit vel" }
+    },
     "write": {
+      "title": "Titel",
+      "titlePlaceholder": "Bijv. De intercom in studio 1",
+      "category": "Staat bij",
+      "pickCategory": "Kies een categorie",
+      "needCategory": "Kies eerst een categorie.",
       "notSaved": "Iets wat je in het handboek schreef, is niet opgeslagen.",
       "notOut": "Een artikel dat je schreef, is niet geplaatst.",
       "isOut": "Geplaatst. Het staat nu in het handboek.",
@@ -8,6 +93,7 @@
       "view": "Bekijk het artikel"
     }
   },
+  "links": { "title": "Links" },
   "errors": {
     "draft_changed": "Je hebt ondertussen ergens anders verder geschreven. Hier is niets opgeslagen.",
     "article_changed": "Iemand anders heeft dit artikel ondertussen veranderd. Kijk eerst wat er anders is.",

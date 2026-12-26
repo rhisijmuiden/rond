@@ -1,6 +1,91 @@
 {
   "handbook": {
+    "title": "Handbook",
+    "intro": "How everything here fits together, and how to work with it.",
+    "new": "New article",
+    "search": "Find an article or a link",
+    "clear": "Clear the search",
+    "kind": "Kind of article",
+    "kinds": { "explanation": "Explanation", "howto": "How-to" },
+    "filters": { "all": "All", "explanation": "Explanation", "howto": "How-tos" },
+    "link": "Link",
+    "untitled": "Untitled",
+    "onlyYou": "Draft, only you can see it.",
+    "goOn": "Go on writing",
+    "alsoCalled": "Also known as",
+    "wrong": "Something is wrong, says {{name}}",
+    "wrongSomebody": "Somebody says that something is wrong",
+    "old": "{{count}} months without a check",
+    "aside": { "title": "Put aside ({{count}})", "short": "Put aside" },
+    "articles_one": "{{count}} article",
+    "articles_other": "{{count}} articles",
+    "links_one": "{{count}} link",
+    "links_other": "{{count}} links",
+    "found": "{{what}} found.",
+    "didYouMean": "Nothing has these words. Did you mean one of these?",
+    "enterOpens": "Press Enter to open the first.",
+    "none": {
+      "title": "Nothing found for “{{q}}”",
+      "text": "Do you know how it works? Write it down, so the next person does find it. If you do not know, ask your question.",
+      "write": "Write this article",
+      "ask": "Ask your question",
+      "everything": "Search in everything",
+      "list": "Put it on the list",
+      "listed": "It is on the list. Everybody sees it in the handbook, at Still to be written."
+    },
+    "empty": "There is nothing in the handbook yet. Write down what only you know now.",
+    "complete": "How complete the handbook is",
+    "ring_one": "{{count}} of {{total}} articles was checked in the last year",
+    "ring_other": "{{count}} of {{total}} articles were checked in the last year",
+    "ofTotal": "of {{total}}",
+    "checked": "checked",
+    "all": "Show all {{count}}",
+    "look": {
+      "title": "Have a look",
+      "text": "Not looked at for a year. Do you know if it is still right?",
+      "none": "Everything was checked in the last year. The ring is closed."
+    },
+    "toWrite": {
+      "title": "Still to be written",
+      "text": "These were not here yet when somebody needed them.",
+      "by": "{{name}} missed this {{ago}}",
+      "bySomebody": "Somebody missed this {{ago}}",
+      "remove": "Take ‘{{title}}’ off the list",
+      "what": "What do you miss?",
+      "add": "Put it on the list"
+    },
+    "on": "on {{day}}",
+    "by": "{{text}}, by {{name}}",
+    "when": { "changed": "Changed {{when}}", "written": "Written {{when}}", "worked": "Last worked {{when}}", "checked": "Checked {{when}}" },
+    "first": {
+      "title": "First the main categories",
+      "text": "Every article and every link stands in one of them. These six fit most teams, and you can change them later.",
+      "take": "Take these over",
+      "own": "Make my own",
+      "wait": "An administrator makes the main categories first."
+    },
+    "suggested": {
+      "broadcast": "Broadcast and streaming",
+      "studio": "Studio",
+      "network": "Network and servers",
+      "website": "Website and app",
+      "accounts": "Accounts and office",
+      "building": "Building"
+    },
+    "begin": {
+      "what": "What do you start with?",
+      "start": "Start writing",
+      "same": "There is an article with this title already:",
+      "explanation": { "name": "Explanation", "text": "How something fits together" },
+      "howto": { "name": "How-to", "text": "Steps to do something" },
+      "empty": { "name": "Blank", "text": "A white sheet" }
+    },
     "write": {
+      "title": "Title",
+      "titlePlaceholder": "E.g. The intercom in studio 1",
+      "category": "Filed under",
+      "pickCategory": "Choose a category",
+      "needCategory": "Choose a category first.",
       "notSaved": "Something you wrote in the handbook was not saved.",
       "notOut": "An article you wrote was not published.",
       "isOut": "Published. It is in the handbook now.",
@@ -8,6 +93,7 @@
       "view": "View the article"
     }
   },
+  "links": { "title": "Links" },
   "errors": {
     "draft_changed": "You went on writing somewhere else in the meantime. Nothing was saved here.",
     "article_changed": "Somebody else changed this article in the meantime. First see what they did.",
