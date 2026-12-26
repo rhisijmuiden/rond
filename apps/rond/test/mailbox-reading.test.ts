@@ -665,7 +665,7 @@ test("after thirty days nobody can read it any more, but the mail does not come 
   go(30 * 24 * 60 - 1);
   await w.restart(); // it cleans up at the start, and then once an hour
   assert.deepEqual([words(), (await w.page()).check, (await w.page()).other], [2, 1, 1]);
-  go(2);
+  go(3);
   w.db.prepare("UPDATE users SET username = 'jan' WHERE id = ?").run(jan.id); // not everybody signs in with an address
   await w.restart();
   assert.deepEqual([words(), (await w.page()).check, (await w.page()).other, w.count("mail_in WHERE sender IS NOT NULL")], [0, 0, 0, 1]);
@@ -675,6 +675,16 @@ test("after thirty days nobody can read it any more, but the mail does not come 
   w.db.exec("UPDATE settings SET value = json_set(value, '$.on', json('true')) WHERE key = 'mailIn'"); // as if it was never off
   await w.look();
   assert.deepEqual([w.count("mail_in"), w.count("tickets")], [3, 1]);
+});
+
+test("a mail that Rond sees after more than thirty days stays on the list as long as any other", async (context) => {
+  const go = clock(context);
+  await w.on();
+  const at = Date.now();
+  go(32 * 24 * 60); // the server was off
+  await w.mail({ headers: null, at });
+  await w.restart(); // it cleans up at the start
+  assert.equal((await w.page()).check, 1);
 });
 
 test("whether you can answer a mail is decided when it goes out, not when it is made", async () => {

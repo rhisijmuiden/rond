@@ -137,10 +137,10 @@ export class Mails {
     for (const row of rows) this.end(row, { state: "quiet", reason: "notNeeded" });
   }
 
-  /** Once an hour, also when reading is off: nobody needs these words any more. The row itself stays for good. */
+  /** Once an hour, also when reading is off: nobody needs these words any more. The row itself stays for good. It counts from when Rond took the mail up, because it can have been away for weeks. */
   cleanUp() {
     this.db
-      .prepare("UPDATE mail_in SET state = 'quiet', reason = NULL, sender = NULL, sender_name = NULL, subject = NULL, text = NULL, detail = NULL WHERE state IN ('waiting', 'quiet') AND received_at < ? AND (state = 'waiting' OR reason IS NOT NULL)")
+      .prepare("UPDATE mail_in SET state = 'quiet', reason = NULL, sender = NULL, sender_name = NULL, subject = NULL, text = NULL, detail = NULL WHERE state IN ('waiting', 'quiet') AND COALESCE(next_try_at, received_at) < ? AND (state = 'waiting' OR reason IS NOT NULL)")
       .run(at(-DAYS_ON_THE_LIST * 24 * 60));
     // An address that is nobody's any more: that account was deleted.
     this.db
