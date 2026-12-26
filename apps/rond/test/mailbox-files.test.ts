@@ -137,8 +137,10 @@ test("a photo loses its location and keeps the way that it is turned", () => {
   const parts = [part(0xe0, jfif), part(0xe2, Buffer.from("ICC_PROFILE\0 colours")), part(0xee, Buffer.from("Adobe colours")), part(0xe2, Buffer.from("MPF\0 another picture"))];
   const { data } = cleanPhoto(Buffer.concat([Buffer.from([0xff, 0xd8]), ...parts, jpeg().subarray(2)]))!;
   assert.deepEqual(["JFIF", "tiny", "ICC_PROFILE\0 colours", "Adobe colours", "MPF"].map((what) => data.includes(what)), [true, false, true, true, false]);
+  assert.deepEqual(cleanPhoto(data)!.data, data, "it is still a whole photo");
   assert.equal(cleanPhoto(Buffer.from("ffd8ffe1", "hex")), null);
   assert.equal(cleanPhoto(png()), null);
+  assert.equal(cleanPhoto(Buffer.concat([Buffer.from("ff"), jpeg().subarray(2)])), null);
 });
 
 test("a photo that lies on its side has the size that people see", async () => {

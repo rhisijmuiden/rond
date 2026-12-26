@@ -152,6 +152,7 @@ test("a link that Defender rewrote becomes the real one, and one that stands the
     [`zie ${wrap(page).replaceAll("&", "&amp;")} hier`, `zie ${page} hier`],
     [`zie<${wrap(page).slice(0, 120)}`, `zie<${page}`],
     ["mail jan@example.com<mailto:jan@example.com>.", "mail jan@example.com."],
+    [`eerst ${page} ${page} en dan`, `eerst ${page} ${page} en dan`],
     [`https://bank.example.com<${wrap("https://evil.example.net/")}>`, "https://bank.example.com<https://evil.example.net/>"],
     [`zie<${script}>`, `zie<${script}>`],
     ["a < b > c <d> </> <mailto:> x<https://>\r\n  *   text", "a < b > c <d> </> <mailto:> x<https://>\r\n  *   text"],

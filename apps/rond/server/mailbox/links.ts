@@ -5,8 +5,8 @@ function unwrap(word: string) {
   const at = word.search(SAFE);
   if (at < 0) return word;
   const end = word.indexOf("reserved=0", at);
-  const [before, link, behind] = [word.slice(0, at), word.slice(at, end < 0 ? undefined : end + 10), end < 0 ? "" : word.slice(end + 10)];
-  let inner = link.replaceAll("&amp;", "&");
+  const [before, behind] = [word.slice(0, at), end < 0 ? "" : word.slice(end + 10)];
+  let inner = word.slice(at, end < 0 ? undefined : end + 10);
   for (let n = 0; n < 3 && SAFE.test(inner); n++) inner = URL.canParse(inner) ? (new URL(inner).searchParams.get("url") ?? "") : "";
   return /^https?:\/\/[^\s<>"]+$/i.test(inner) ? before + inner + behind : word;
 }
