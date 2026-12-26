@@ -1,4 +1,13 @@
 {
+  "handbook": {
+    "write": {
+      "notSaved": "Iets wat je in het handboek schreef, is niet opgeslagen.",
+      "notOut": "Een artikel dat je schreef, is niet geplaatst.",
+      "isOut": "Geplaatst. Het staat nu in het handboek.",
+      "back": "Terug naar je tekst",
+      "view": "Bekijk het artikel"
+    }
+  },
   "errors": {
     "draft_changed": "Je hebt ondertussen ergens anders verder geschreven. Hier is niets opgeslagen.",
     "article_changed": "Iemand anders heeft dit artikel ondertussen veranderd. Kijk eerst wat er anders is.",

@@ -1,4 +1,13 @@
 {
+  "handbook": {
+    "write": {
+      "notSaved": "Something you wrote in the handbook was not saved.",
+      "notOut": "An article you wrote was not published.",
+      "isOut": "Published. It is in the handbook now.",
+      "back": "Back to your text",
+      "view": "View the article"
+    }
+  },
   "errors": {
     "draft_changed": "You went on writing somewhere else in the meantime. Nothing was saved here.",
     "article_changed": "Somebody else changed this article in the meantime. First see what they did.",
