@@ -105,9 +105,9 @@ type Status = "new" | "busy" | "waiting" | "done"; // Nieuw, Mee bezig, Wacht op
 type Attachment = { id: string; name: string; type: "image/png" | "image/jpeg" | "image/webp"; size: number; width: number; height: number };
 type MailFile = { id: string; name: string; size: number };   // came along with a mail, only to download
 type ByMail = {                 // it came by mail (see Mailbox)
-  sentAt: string;               // when the sender sent it
+  at: string;                   // when Exchange got it. Not when the sender sent it: the clock of a phone can be wrong
   // Files that did not come along. kind: Rond does not take these, or it is a link or another mail. count: there were too many.
-  // failed: Microsoft did not give it. An empty name: Rond could not find out which files there were.
+  // failed: Microsoft did not give it, or the disk is full. An empty name: Rond could not find out which files there were.
   leftOut?: { name: string; why: "kind" | "size" | "count" | "failed" }[];
   small?: number;               // how many small pictures were left out
   cut?: true;                   // the text was too long: the rest is in the mailbox
@@ -222,7 +222,7 @@ Only when outgoing mail is turned on. In the language of the reader, with a link
 
 Assignees and helpers without a role do not count: a closed ticket can still have them. One change gives nobody more than one mail. When staff reopens a ticket, the reporter gets the text as a reply, unless that reply was in already. Mail goes to the address of the account, or else to the user name when that is an address.
 
-Every mail has a plain text and an HTML version (`apps/rond/server/mail/layout.ts`), and the headers `Auto-Submitted: auto-generated` and `X-Auto-Response-Suppress: OOF, AutoReply` against holiday replies. Microsoft 365 takes out the first one when Rond sends through it. The second one is not `All`, because then Exchange does not report either that a mail did not arrive. A mail has no pictures or files: when they belong to what it shows, it says how many there are in Rond. Of a text it shows at most 5000 characters. The link is `<public address>/tickets/<id>`, with the public address from the settings and never from the request. The subject is `[#12] Title`.
+Every mail has a plain text and an HTML version (`apps/rond/server/mail/layout.ts`), and the headers `Auto-Submitted: auto-generated` (`auto-replied` when it answers a mail) and `X-Auto-Response-Suppress: OOF, AutoReply` against holiday replies. Microsoft 365 takes out the first one when Rond sends through it. The second one is not `All`, because then Exchange does not report either that a mail did not arrive. A mail has no pictures or files: when they belong to what it shows, it says how many there are in Rond. Of a text it shows at most 5000 characters. The link is `<public address>/tickets/<id>`, with the public address from the settings and never from the request. The subject is `[#12] Title`.
 
 While Rond reads the [mailbox](#mailbox), a mail begins with a line that says "type your answer above this line" and who will read it. Otherwise it says that answers belong in Rond, because nobody reads them. Which of the two is decided when it goes out.
 
@@ -246,11 +246,11 @@ Mail waits in the database until the mail server takes it: tried again after 1, 
 ## Mailbox
 People can also mail. Rond reads the mailbox that it sends from, so only with `via: "microsoft"`, and only after an administrator turned it on. It only reads: nothing changes in the mailbox, and a mail stays unread. It looks in the Inbox, so not at junk mail, and it does not see what Microsoft holds back.
 
-What becomes of a mail? The first line that fits. The "own domains" are the `allowedDomains` of the Microsoft sign-in.
+What becomes of a mail? The first line that fits. The "own domains" are the `allowedDomains` of the Microsoft sign-in. Without one everybody is a stranger, so then Rond does not look, and says why (`mailbox_needs_domain`).
 
 | | The mail | What Rond does |
 |---|---|---|
-| 1 | Its sender is not in an own domain, and it is not Exchange itself | Pile `other`, `outside`. The mail itself is not even fetched |
+| 1 | Its sender has an address outside the own domains, and is not Exchange itself | Pile `other`, `outside`. The mail itself is not even fetched |
 | 2 | Rond sent it | Nothing |
 | 3 | It says that a mail of Rond did not arrive | Who that was for gets `mailRefused`. Nobody knows who that is: pile `check`, `bounce` |
 | 4 | The same one again, and the first became a ticket or an answer | Nothing |
@@ -264,26 +264,26 @@ What becomes of a mail? The first line that fits. The "own domains" are the `all
 
 - What Exchange says is in the lines that Exchange Online itself puts on a mail, `X-MS-Exchange-Organization-AuthAs` above all. It takes such lines off mail from outside. Results of SPF, DKIM and DMARC say nothing here: mail between colleagues has none.
 - Nobody outside the organisation ever gets a mail, whatever they send. Nobody is added from To or Cc, and a mail holds no commands.
-- **The sender** is the one Microsoft account that has the address as user name or as `email`. Local accounts do not count: anybody can put any address in there. Nobody has it: then Rond makes the account, without a role and in the language that most people have. It only does that when everybody who has signed in with Microsoft has the same user name and address. If not, this person would get a second account at the first sign-in.
+- **The sender** is the one Microsoft account that has the address as user name or as `email`. Local accounts do not count: anybody can put any address in there. Nobody has it: then Rond makes the account for a new ticket, without a role and in the language that most people have. It only does that when everybody who has signed in with Microsoft has the same user name and address. If not, this person would get a second account at the first sign-in.
 - **A new ticket** goes in the category that was picked for mail. The title is the subject without `RE:`, `FW:` and the like. Shorter than 3 characters: the first line of the text, or else "Mail from ...". Longer than 120: cut, with all of the subject on top of the text.
-- **Which ticket an answer is for** follows from the mails that it answers (`In-Reply-To`, `References`), or else from `[#12]` in the subject together with the title of ticket 12. When these say different things, or the ticket is gone: `whichReport`. An old mail that is answered with another subject becomes a new ticket. The sender must be allowed to see the ticket: if not, `notInReport`.
+- **Which ticket an answer is for** follows from the mails that it answers (`In-Reply-To`, `References`), or else from `[#12]` in the subject together with the title of ticket 12. When these say different things, or the ticket is gone: `whichReport`. An old mail that is answered with another subject becomes a new ticket. The sender must be allowed to see the ticket: if not, `notInReport`. Somebody without an account never is, also not when the account of the reporter was deleted. Rond keeps which mail it sent to whom, also while reading is off. So an answer to a mail from before that moment finds its ticket too.
 - **Who reads an answer:** what the reporter mails is a reply. For a colleague it is what the mail that they answer said (see [Mail](#mail)). When Rond does not know that, or somebody else is in To or Cc: a note. Somebody without a role who answers a mail that was for colleagues only: `forwardedNote`.
 - An answer does the same as `POST /api/tickets/:id/messages`, so a closed ticket stays closed.
 - **The text** is plain text, at most 20,000 characters. Of an answer only the new words are in it, not the mail below. Without words the text is "(only a picture)", "(only a file)" or, of a new ticket, "(only a subject)", in the language of the sender. Nothing in it at all, or encrypted: `empty`. An address that Microsoft Defender rewrote becomes the real one again.
-- **Files**: at most 20 and 35 MB for one mail. Pictures are those of [Screenshots](#screenshots), with the same limits. Small ones (a side under 32 pixels, or less than 20,000 pixels in all) are taken for a part of a signature, and stay out. Photos lose their location. Of other files, these come along as a `MailFile`: `pdf docx xlsx pptx odt ods odp doc xls txt csv log rtf zip mp3 wav m4a flac ogg mp4 mov heic`. What stays out is in `leftOut`, and in the mail to the reporter. It is still in the mailbox.
+- **Files**: at most 20 and 35 MB for one mail. Pictures are those of [Screenshots](#screenshots), with the same limits. Small ones (a side under 32 pixels, or less than 20,000 pixels in all) are taken for a part of a signature, and stay out, unless there is nothing else in the mail. Photos lose their location. Of other files, these come along as a `MailFile`: `pdf docx xlsx pptx odt ods odp doc xls txt csv log rtf zip mp3 wav m4a flac ogg mp4 mov heic`. What stays out is in `leftOut`, and in the mail to the reporter. It is still in the mailbox.
 - The limits of the web count: 20 reports an hour, and 60 messages for somebody without a role. The rest waits: `tooMany`.
 - When a mail cannot be read, Rond tries again after 1, 5 and 15 minutes. After that it is `unreadable`, or the ticket comes without the file that did not work. The other mails do not wait for it.
 - Rond remembers every mail that it saw for good, so a deleted ticket does not come back. Of a mail in one of the piles, the sender, subject and text go after 30 days, and then it is off the list.
 
 **When reading turns itself off.** After every restore of a backup: a second copy of Rond that reads along would give everybody two tickets. When Rond sends from another mailbox, or no longer through Microsoft 365. And when it turns out that the app can read other mailboxes too. An administrator turns it on again. After a restore it goes on where the backup was, so tickets that came by mail since then come in once more, under new numbers. In all other cases it begins with mail from the moment that it is turned on.
 
-**When it does not work.** Rond tries again after 1, 2, 5, 10 and then every 15 minutes, or later when Microsoft asks for that (at most an hour). When Microsoft refuses (`mailbox_denied`), it tries once more after a minute and from then on every 35 minutes: Exchange remembers a refusal for as long as somebody keeps asking. After 15 minutes the state is `failing`. After an hour the recipients of alerts get a mail, and another one when it works again. They also get a mail when something new waits in the pile `check`, at most once a day.
+**When it does not work.** Rond tries again after 1, 2, 5, 10 and then every 15 minutes, or later when Microsoft asks for that (at most an hour). When Microsoft refuses (`mailbox_denied`), it tries once more after a minute and from then on every 35 minutes: Exchange remembers a refusal for as long as somebody keeps asking. So when somebody has Rond look in between, those 35 minutes begin again. After 15 minutes the state is `failing`. After an hour the recipients of alerts get a mail, and another one when it works again. They also get a mail when something new waits in the pile `check`, at most once a day.
 
 - `GET /api/settings/mailbox` -> `Mailbox`. `PATCH { categoryId?, own? }` -> the same. A field that is not sent stays as it is. `own` are whole addresses. When they change, Rond looks again at what waits as `notForUs`.
-- `POST /api/settings/mailbox/on { categoryId?, own? }` -> `Mailbox`. Without a category, sent or saved: 400 `category_unknown`. Asks Microsoft whether it works, and whether other mailboxes stay closed. For that, Rond tries the one of the administrator who asks. Reading is on after this when all is right, or when Microsoft says "not yet" (`waiting`). Otherwise there is an error, and nothing has changed.
+- `POST /api/settings/mailbox/on { categoryId?, own? }` -> `Mailbox`. Without a category, sent or saved: 400 `category_unknown`. Asks Microsoft whether it works, and whether other mailboxes stay closed. For that, Rond tries the one of the administrator who asks. Reading is on after this when all is right, or when Microsoft says "not yet" (`waiting`). In that case Rond asks about the other mailboxes as soon as it gets in, before it takes the first mail. Otherwise there is an error, and nothing has changed.
 - `POST /api/settings/mailbox/off` -> `Mailbox`. `POST /api/settings/mailbox/look` -> `Mailbox`: looks now, and answers when Microsoft has answered.
 - `GET /api/settings/mailbox/mails` -> `{ check: MailInPile[], other: MailInPile[] }`, newest first: the last 100 of `check` and the last 50 of `other`. The numbers in `Mailbox` count them all.
-- `POST /api/settings/mailbox/mails/:id/ticket { personId? }` -> `{ ticketId }`: makes a ticket of it, reported by this person. Without `personId` by the sender, with a new account when there is none yet: 400 `person_needed` when the sender is not in an own domain, or when Rond cannot tell whose address it is. The reporter gets the same mail as always.
+- `POST /api/settings/mailbox/mails/:id/ticket { personId? }` -> `{ ticketId }`: makes a ticket of it, reported by this person. Without `personId` by the sender, with a new account when there is none yet: 400 `person_needed` when the sender is not in an own domain, or when Rond cannot tell whose address it is. The reporter gets a mail about it. Was the sender not checked (`unsure`, `bounce` and the pile `other`), or is the reporter somebody else, then that mail says that an administrator made the report, and it is not an answer to the mail.
 - `POST /api/settings/mailbox/mails/:id/add { ticketId, personId? }` -> `{ ticketId }`: adds it to a ticket, as a reply when that person reported it, else as a note. 404 `ticket_unknown`.
 - `POST /api/settings/mailbox/mails/:id/again` -> `{ check, other }`: Rond looks at the mail once more.
 - `POST /api/settings/mailbox/mails/done { ids }` -> `{ check, other }`: nothing needs to happen with these. What somebody else did with one meanwhile stays.
@@ -323,6 +323,7 @@ type MailInPile = {
 | Code | What |
 |---|---|
 | `mailbox_needs_microsoft` | 409: Rond does not send through Microsoft 365, or sending is off |
+| `mailbox_needs_domain` | 409: the Microsoft sign-in has no allowed domain, so Rond cannot tell who is a colleague |
 | `mailbox_denied` | The app may not read this mailbox, or not yet. Never as an answer to `on`: that is `waiting` |
 | `mailbox_missing` | 400: there is no mailbox with this address. It is a group or a list, or the account has none |
 | `mailbox_too_wide` | 400: the app can read other mailboxes too. `message` is where that comes from: `entra` or `exchange` |
