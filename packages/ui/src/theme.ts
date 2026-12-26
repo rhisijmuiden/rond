@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { watched } from "./watched";
 
 export type Theme = "light" | "dark";
 
@@ -16,15 +17,13 @@ function stored(): Theme | null {
 }
 
 /** Follows the system until someone picks a theme; after that the choice is kept in this browser. */
-let current: Theme = stored() ?? (media.matches ? "dark" : "light");
-const listeners = new Set<() => void>();
+const theme = watched<Theme>(stored() ?? (media.matches ? "dark" : "light"));
 
 function apply(next: Theme) {
-  current = next;
   document.documentElement.dataset.theme = next;
-  listeners.forEach((l) => l());
+  theme.set(next);
 }
-apply(current);
+apply(theme.get());
 media.addEventListener("change", (e) => {
   if (!stored()) apply(e.matches ? "dark" : "light");
 });
@@ -38,5 +37,4 @@ export function setTheme(next: Theme) {
   apply(next);
 }
 
-const subscribe = (l: () => void) => (listeners.add(l), () => listeners.delete(l));
-export const useTheme = () => useSyncExternalStore(subscribe, () => current);
+export const useTheme = () => useSyncExternalStore(theme.watch, theme.get);

@@ -5,7 +5,7 @@ import { rowIds } from "./input.js";
 import { staff, wantsMailAboutNew } from "./people.js";
 
 /** Who works here, what they are good at and how much they have to do. */
-export function registerTeam(server: FastifyInstance, { ctx: { db } }: Platform) {
+export function registerTeam(server: FastifyInstance, { ctx: { db }, mail }: Platform) {
   const counts = (sql: string) => new Map((db.prepare(sql).all() as { id: number; n: number }[]).map((r) => [r.id, r.n]));
 
   const overview = (myId: number) => {
@@ -25,6 +25,7 @@ export function registerTeam(server: FastifyInstance, { ctx: { db } }: Platform)
       // Who has no mail address is not given anything, so the others only see them when they have something already.
       people: people.filter((p) => p.reachable || p.id === myId || p.categoryIds.length + p.assigned + p.helping > 0),
       me: { mailNew: wantsMailAboutNew(db, myId) },
+      mailEnabled: mail.isEnabled,
     };
   };
 

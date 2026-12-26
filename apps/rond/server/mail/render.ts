@@ -7,14 +7,14 @@ import en from "./texts/en.json";
 import nl from "./texts/nl.json";
 
 /** Which mail it is: each has its texts. To whom and when: see the table under "Mail" in docs/api-contract.md. */
-export type MailKind = Exclude<keyof typeof en, "someone" | "open" | "footer">;
+export type MailKind = Exclude<keyof typeof en, "someone" | "open" | "footer" | "wrote" | "picture" | "pictures">;
 
 const TEXTS = { en, nl };
 /** These come with the report itself when there is no message to show. */
 const SHOWS_REPORT: MailKind[] = ["new", "moved", "returned", "assigned", "help"];
 
 const plainText = (p: MailParts) =>
-  [p.heading, ...p.paragraphs, p.quote?.replace(/^/gm, "> "), p.button && `${p.button.label}: ${p.button.url}`, `--\n${p.footer}`].filter(Boolean).join("\n\n") + "\n";
+  [p.heading, ...p.paragraphs, p.quote?.replace(/^/gm, "> "), p.pictures, p.button && `${p.button.label}: ${p.button.url}`, `--\n${p.footer}`].filter(Boolean).join("\n\n") + "\n";
 
 /** Makes a mail in the language of the reader, or null when there is nothing (left) to send to this person. */
 export function renderMail(db: Db, kind: MailKind, ids: { userId: number; ticketId: number; messageId: number | null }, publicUrl: string | null) {
@@ -29,6 +29,21 @@ export function renderMail(db: Db, kind: MailKind, ids: { userId: number; ticket
   const reader = { id: ids.userId, roles: parseRoles(user.roles) };
   if (!maySee(ticket, reader) || (message?.internal && !isStaff(reader))) return null;
 
+  const done = ticket.status === "done";
+  /** Nobody has it, although a colleague can be helping. */
+  const free = ticket.assigneeId === null && !done;
+  const worksOnIt = [ticket.assigneeId, ...helperIds(db, ticket.id)].includes(reader.id);
+  // Or somebody else took it, or it is done. Then this would be about something that is no longer so.
+  const past: Partial<Record<MailKind, boolean>> = {
+    new: !free,
+    moved: !free,
+    returned: !free,
+    assigned: ticket.assigneeId !== reader.id || done,
+    help: !worksOnIt || done,
+    taken: done,
+  };
+  if (past[kind]) return null;
+
   const language = user.language === "nl" ? "nl" : "en";
   const texts = TEXTS[language];
   const authorId = message ? message.author_id : ticket.reporterId;
@@ -41,24 +56,28 @@ export function renderMail(db: Db, kind: MailKind, ids: { userId: number; ticket
   };
   const fill = (text: string) => text.replace(/\{\{(\w+)\}\}/g, (_, key: string) => values[key] ?? "");
 
-  // When nobody works on it, an answer goes to who can take it. They do not have it, and have to hear that it is free.
-  const onIt = [ticket.assigneeId, ...helperIds(db, ticket.id)].filter((id) => id !== null);
-  const notTheirs = (kind === "answer" || kind === "reopened") && !onIt.includes(reader.id);
-  const free = notTheirs && onIt.length === 0 && ticket.status !== "done";
+  // While nobody has it, an answer also goes to who can take it. They do not work on it, and everybody has to hear that it is free.
+  const answered = kind === "answer" || kind === "reopened";
   // Or it is new here, and only comes to them because whoever gets this category reported it.
   const thisOnce = (kind === "new" || kind === "moved") && !goesTo(db)(event?.categoryId ?? ticket.categoryId).some((p) => p.id === reader.id);
+  const reason = thisOnce || (answered && !worksOnIt) ? "returned" : kind === "returned" && worksOnIt ? "note" : kind;
+  // Or this can be the answer to them.
+  const wrote =
+    (kind === "answer" || kind === "note") && !worksOnIt && !!db.prepare("SELECT 1 FROM ticket_messages WHERE ticket_id = ? AND author_id = ? AND kind != 'event' AND id < ?").get(ticket.id, reader.id, ids.messageId);
 
   const heading = fill(texts[kind].heading);
   const text = fill(texts[kind].text);
   const quote = message?.body || (SHOWS_REPORT.includes(kind) ? ticket.body : undefined);
+  const { n } = db.prepare("SELECT COUNT(*) AS n FROM attachments WHERE ticket_id = ? AND message_id IS ?").get(ticket.id, message?.body ? ids.messageId : null) as { n: number };
   const parts: MailParts = {
     language,
     preview: `${heading}. ${(quote ?? text).replace(/\s+/g, " ").slice(0, 120)}`,
     heading,
-    paragraphs: free ? [texts.returned.text, text] : [text],
+    paragraphs: answered && free ? [texts.returned.text, text] : [text],
     quote,
+    pictures: quote && n > 0 ? texts[n === 1 ? "picture" : "pictures"].replace("{{count}}", String(n)) : undefined,
     button: publicUrl ? { label: texts.open, url: `${publicUrl}/tickets/${ticket.id}` } : undefined,
-    footer: `${texts[notTheirs || thisOnce ? "returned" : kind].why} ${texts.footer}`,
+    footer: `${wrote ? texts.wrote : texts[reason].why} ${texts.footer}`,
   };
   // The moment it happened, also when the mail goes out later.
   const date = new Date(message?.created_at ?? ticket.createdAt);

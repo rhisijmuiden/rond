@@ -62,6 +62,9 @@ export type BackupSources = Record<string, string>;
 
 const PENDING = "restore-pending.json";
 
+/** Enough for 200,000 files. Anyone who can write to the location can make a larger one, and it is read as a whole. */
+const MAX_DESCRIPTION = 64 * 1024 * 1024;
+
 /** The end of the name that `backUp` gives an archive or its description, while the upload is not complete. */
 const HALF = /^\d{8}T\d{6}Z_(full|incr)_[\da-f]{8}\.tar\.gz(\.json)?\.part$/;
 
@@ -324,6 +327,13 @@ export class BackupEngine {
       .all(limit);
   }
 
+  /** When the last backup to one of these locations failed. null: the last one to each of them is there. */
+  failedAt(targetIds: number[]): string | null {
+    const last = this.ctx.db.prepare("SELECT status, started_at FROM backup_runs WHERE target_id = ? AND status <> 'running' ORDER BY started_at DESC LIMIT 1");
+    const failed = targetIds.flatMap((id) => (last.all(id) as { status: string; started_at: string }[]).filter((run) => run.status === "failed"));
+    return failed.map((run) => run.started_at).sort().at(-1) ?? null;
+  }
+
   // ---- remote catalogue & retention ---------------------------------------
 
   async listRemote(targetId: number): Promise<Omit<BackupMeta, "manifest">[]> {
@@ -332,11 +342,15 @@ export class BackupEngine {
     const names = new Set(files.map((f) => f.name));
     const metas: Omit<BackupMeta, "manifest">[] = [];
     const tmp = await mkdtemp(join(this.ctx.config.dataDir, ".catalog-"));
+    const local = join(tmp, "description.json"); // the same for all of them, because together they can be large
     try {
       for (const f of files) {
         const archive = f.name.slice(0, -5);
         if (!f.name.endsWith(".tar.gz.json") || !safeArchiveName(archive) || !names.has(archive)) continue;
-        const local = join(tmp, f.name);
+        if (f.size > MAX_DESCRIPTION) {
+          this.ctx.log.warn({ file: f.name, size: f.size }, "backup metadata skipped, it is too large");
+          continue;
+        }
         await reach(target.download(f.name, local));
         try {
           const meta = metaSchema.parse(JSON.parse(readFileSync(local, "utf8")));
@@ -413,15 +427,16 @@ export class BackupEngine {
 
   private async unpack(targetId: number, backupId: string, chain: Omit<BackupMeta, "manifest">[], dir: string, tree: string) {
     const target = this.target(this.getTarget(targetId));
+    const sizes = new Map((await reach(target.list())).map((f) => [f.name, f.size]));
     const tar = await import("tar");
-    const filter = onlyFiles(this.ctx.config.dataDir);
     let finalMeta: BackupMeta | undefined;
     for (const m of chain) {
       // The metadata comes from the backup location; never let it point outside the restore folder.
       if (!safeArchiveName(m.archive) || !Array.isArray(m.deleted) || !m.deleted.every(safeRelPath)) throw damaged(`Backup metadata of ${m.id} is not valid`);
       const file = join(dir, m.archive);
+      if (sizes.get(m.archive)! > roomFor(dir)) throw damaged(NO_ROOM);
       await reach(target.download(m.archive, file));
-      await tar.extract({ file, cwd: tree, strict: true, filter }).catch((err: Error) => Promise.reject(damaged(err.message)));
+      await tar.extract({ file, cwd: tree, strict: true, filter: onlyFiles(dir) }).catch((err: Error) => Promise.reject(damaged(err.message)));
       rmSync(file);
       finalMeta = JSON.parse(readFileSync(join(tree, "rond-backup.json"), "utf8")) as BackupMeta;
       for (const p of m.deleted) rmSync(join(tree, p), { force: true });
@@ -433,7 +448,7 @@ export class BackupEngine {
     }
     if (!existsSync(dbFile(join(tree, "db")))) throw damaged("Restored backup has no database");
     if (!existsSync(join(tree, "conf", "secret.key"))) throw damaged("Restored backup has no secret key");
-    cleanSnapshot(join(tree, "db"));
+    cleanSnapshot(join(tree, "db"), this.ctx.db);
     writeFileSync(
       join(this.ctx.config.dataDir, PENDING),
       JSON.stringify({ tree, backupId, createdAt: finalMeta!.createdAt, sources: this.sources(), requestedAt: new Date().toISOString() }),
@@ -442,23 +457,29 @@ export class BackupEngine {
   }
 }
 
+const NO_ROOM = "Not enough free disk space for this backup";
+/** What may be added to a disk. Never all of it, because Rond has to write as well. */
+function roomFor(dir: string) {
+  const disk = statfsSync(dir);
+  return disk.bavail * disk.bsize * 0.9;
+}
+
 /**
  * For unpacking an archive that anyone with access to the location can have made: files and folders only (a link could
  * lead out of the restore folder; our own archives have none) and no more than the disk can hold.
  */
-function onlyFiles(dataDir: string) {
-  const disk = statfsSync(dataDir);
-  let room = disk.bavail * disk.bsize * 0.9;
+function onlyFiles(dir: string) {
+  let room = roomFor(dir);
   return (path: string, entry: unknown) => {
     const { type, size } = entry as ReadEntry;
     if (type !== "File" && type !== "Directory") throw new Error(`${path} is not a file or folder`);
-    if ((room -= size) < 0) throw new Error("Not enough free disk space for this backup");
+    if ((room -= size) < 0) throw new Error(NO_ROOM);
     return true;
   };
 }
 
 /** Makes the database of a backup ready for use. Fails on a damaged file, while the current data is still in place. */
-function cleanSnapshot(dir: string) {
+function cleanSnapshot(dir: string, now: Db) {
   let db: Db | undefined;
   try {
     db = openDb(dir);
@@ -466,6 +487,12 @@ function cleanSnapshot(dir: string) {
     // The run that made this backup was still "running" in its own copy.
     // And the next backup is a full one: retention can have removed what it would build on since then.
     db.exec("DELETE FROM sessions; DELETE FROM backup_runs WHERE status = 'running'; UPDATE backup_runs SET manifest = NULL");
+    // A number that was given out since then never comes back: a link in a mail, or an answer that still waits in a
+    // browser, would end up at another ticket or person.
+    for (const { name, seq } of now.prepare("SELECT name, seq FROM sqlite_sequence").all() as { name: string; seq: number }[]) {
+      const { changes } = db.prepare("UPDATE sqlite_sequence SET seq = max(seq, ?) WHERE name = ?").run(seq, name);
+      if (!changes) db.prepare("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)").run(name, seq);
+    }
   } catch (err) {
     throw damaged((err as Error).message);
   } finally {

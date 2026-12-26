@@ -1,11 +1,11 @@
 /**
  * Changelog shown on the "What's new" page (Info window) and used for the
  * GitHub release notes. Pure: no Vite or React here, so tests and
- * scripts/changelog-notes.ts can use it too.
+ * scripts/changelog-notes.mts can use it too.
  *
- * Data lives in `changelog/<version>/` at the repo root (see CONTRIBUTING.md):
+ * Data lives in `changelog/<version>/` at the repo root:
  *   release.json      { "date"?: "YYYY-MM-DD", "summary"?: { "en", "nl" } }  (no date = not released yet)
- *   <feature>.json    { "apps": [...], "pr"?: [number], "changes": [{ "kind", "en", "nl" }] }
+ *   <feature>.json    { "apps": [...], "changes": [{ "kind", "en", "nl" }] }
  * One file per feature keeps parallel branches free of merge conflicts.
  */
 
@@ -21,7 +21,6 @@ export interface Localized {
 export interface Change extends Localized {
   kind: ChangeKind;
   apps: ChangeApp[];
-  pr: number[];
   /** Feature file name without .json. */
   feature: string;
 }
@@ -87,17 +86,16 @@ export function buildChangelog(files: Record<string, unknown>): Release[] {
     const apps = data.apps;
     if (!Array.isArray(apps) || !apps.length || apps.some((a) => !CHANGE_APPS.includes(a as ChangeApp)))
       throw new Error(`${path}: "apps" must list one or more of ${CHANGE_APPS.join(", ")}`);
-    const pr = data.pr ?? [];
-    if (!Array.isArray(pr) || pr.some((n) => !Number.isInteger(n) || n <= 0)) throw new Error(`${path}: "pr" must be a list of PR numbers`);
     const changes = data.changes;
     if (!Array.isArray(changes) || !changes.length) throw new Error(`${path}: "changes" must have at least one entry`);
     changes.forEach((c: { kind?: unknown }, i) => {
       if (!CHANGE_KINDS.includes(c?.kind as ChangeKind)) throw new Error(`${path} change ${i + 1}: kind must be one of ${CHANGE_KINDS.join(", ")}`);
-      release.changes.push({ ...localized(c, `${path} change ${i + 1}`), kind: c.kind as ChangeKind, apps: apps as ChangeApp[], pr: pr as number[], feature: name });
+      release.changes.push({ ...localized(c, `${path} change ${i + 1}`), kind: c.kind as ChangeKind, apps: apps as ChangeApp[], feature: name });
     });
   }
-  const first = (c: Change) => c.pr[0] ?? Number.MAX_SAFE_INTEGER;
-  for (const r of releases.values()) r.changes.sort((a, b) => first(a) - first(b) || a.feature.localeCompare(b.feature));
+  // What everybody uses comes first, what only administrators see comes last.
+  const place = ({ apps }: Change) => (apps.includes("rond") ? apps.length : CHANGE_APPS.length + 1);
+  for (const r of releases.values()) r.changes.sort((a, b) => place(a) - place(b) || a.feature.localeCompare(b.feature));
   return [...releases.values()].filter((r) => r.changes.length || r.summary).sort((a, b) => compareSemver(b.version, a.version));
 }
 
@@ -121,7 +119,7 @@ export function releaseMarkdown(release: Release, lang: "en" | "nl" = "en") {
   if (release.summary) out.push(release.summary[lang], "");
   for (const g of changesByKind(release.changes)) {
     out.push(`### ${HEADINGS[lang][g.kind]}`, "");
-    for (const c of g.changes) out.push(`- ${c[lang]}${c.pr.length ? ` (${c.pr.map((n) => `#${n}`).join(", ")})` : ""}`);
+    for (const c of g.changes) out.push(`- ${c[lang]}`);
     out.push("");
   }
   return out.join("\n").trim() + "\n";

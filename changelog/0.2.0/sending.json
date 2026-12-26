@@ -1,0 +1,7 @@
+{
+  "apps": ["rond", "platform"],
+  "changes": [
+    { "kind": "added", "en": "No need to wait for a photo: walk on to another page while your report or reply is being sent. You hear when it is in, or why it did not work.", "nl": "Niet wachten op een foto: ga gerust naar een andere pagina terwijl je melding of antwoord wordt verstuurd. Je hoort wanneer het gelukt is, of waarom niet." },
+    { "kind": "improved", "en": "On a shared computer: signing out counts for every tab, also when the connection is gone, and what you type never arrives in the name of somebody else. When something is still being sent, you hear that before you sign out.", "nl": "Op een gedeelde computer: uitloggen geldt voor alle tabbladen, ook als de verbinding weg is, en wat jij typt komt nooit onder de naam van iemand anders binnen. Wordt er nog iets verstuurd, dan hoor je dat voordat je uitlogt." }
+  ]
+}

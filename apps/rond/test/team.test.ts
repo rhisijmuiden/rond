@@ -17,6 +17,7 @@ interface Settings {
 interface Team {
   people: { id: number; name: string; roles: Role[]; reachable: boolean; categoryIds: number[]; assigned: number; helping: number }[];
   me: { mailNew: boolean };
+  mailEnabled: boolean;
 }
 
 let t: TestPlatform;
@@ -150,7 +151,7 @@ test("one category stays open", async () => {
 
 test("team: what everybody is good at and has to do", async () => {
   const [fixer, helper] = [somebody(t, "fixer", ["fixer"]), somebody(t, "helper", ["fixer", "lead"])];
-  const [a, b, c] = [await report(jan), await report(jan), await report(jan)];
+  const [a, b, c] = [await report(jan), await report(jan, { title: "No light" }), await report(jan, { title: "No picture" })];
   for (const id of [a, b, c]) await ok(fixer("POST", `/api/tickets/${id}/take`));
   for (const id of [b, c]) await ok(fixer("POST", `/api/tickets/${id}/helpers`, { userId: helper.id }));
   await ok(fixer("POST", `/api/tickets/${c}/close`));
@@ -163,9 +164,12 @@ test("team: what everybody is good at and has to do", async () => {
       { ...helper.person, roles: ["fixer", "lead"], reachable: true, categoryIds: [], assigned: 0, helping: 1 },
     ],
     me: { mailNew: true },
+    mailEnabled: false,
   });
+  t.p.mail.saveConfig({ enabled: true, host: "mail.example.com", fromAddress: "rond@example.com" });
   team = await ok<Team>(fixer("PUT", "/api/team/me", { mailNew: false }));
   assert.deepEqual([team.me.mailNew, team.people[1]!.categoryIds], [false, [1, 4]], "what is not sent stays");
+  assert.equal(team.mailEnabled, true, "so the page does not promise mail that nobody sends");
   assert.equal((await ok<Team>(helper("GET", "/api/team"))).me.mailNew, true);
   assert.equal((await ok<Team>(fixer("PUT", "/api/team/me", { mailNew: true }))).me.mailNew, true);
 
@@ -209,7 +213,7 @@ test("without a mail address: not on the team page, until there is something to 
 for (const how of ["loses the last role", "is deleted", "lost the role while Rond was not running"]) {
   test(`somebody who ${how}: the work is free again`, async () => {
     const [fixer, helper] = [somebody(t, "fixer", ["fixer", "lead"]), somebody(t, "helper", ["fixer"])];
-    const [open, done, helping] = [await report(jan), await report(jan), await report(jan)];
+    const [open, done, helping] = [await report(jan), await report(jan, { title: "No light" }), await report(jan, { title: "No picture" })];
     for (const id of [open, done]) await ok(fixer("POST", `/api/tickets/${id}/take`));
     await ok(fixer("POST", `/api/tickets/${done}/close`));
     await ok(helper("POST", `/api/tickets/${helping}/take`));

@@ -2,20 +2,23 @@
   "someone": "Someone",
   "open": "Open in Rond",
   "footer": "Please answer in Rond: nobody reads replies to this mail.",
+  "wrote": "You get this mail because you wrote something here yourself.",
+  "picture": "There is a picture with it. You can see it in Rond.",
+  "pictures": "There are {{count}} pictures with it. You can see them in Rond.",
   "new": {
     "heading": "New report: {{category}}",
     "text": "{{actor}} reported something. Can you take it?",
-    "why": "You get this mail because new reports in this category come to you. You can turn that off in Rond."
+    "why": "You get this mail because new reports in this category come to you. You can turn that off in Rond, under Team."
   },
   "moved": {
     "heading": "{{actor}} moved this report to {{category}}",
     "text": "Nobody is working on it yet. Can you take it?",
-    "why": "You get this mail because new reports in this category come to you. You can turn that off in Rond."
+    "why": "You get this mail because new reports in this category come to you. You can turn that off in Rond, under Team."
   },
   "returned": {
     "heading": "This report is free again",
-    "text": "Nobody is working on it now. Can you take it?",
-    "why": "You get this mail because you can take this report. You can turn off mail about new reports in Rond."
+    "text": "Nobody has it now. Can you take it?",
+    "why": "You get this mail because you can take this report. You can turn off mail about new reports in Rond, under Team."
   },
   "assigned": {
     "heading": "{{actor}} gave you this report",
@@ -65,12 +68,12 @@
   "answer": {
     "heading": "{{actor}} replied",
     "text": "There is a new message from the person who reported this:",
-    "why": "You get this mail because this report is with you."
+    "why": "You get this mail because you are working on this report."
   },
   "reopened": {
     "heading": "This report is open again",
     "text": "It is not solved yet, says {{actor}}:",
-    "why": "You get this mail because this report is with you."
+    "why": "You get this mail because you are working on this report."
   },
   "closedByReporter": {
     "heading": "{{actor}} closed this report",

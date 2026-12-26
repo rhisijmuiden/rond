@@ -2,8 +2,8 @@
   "apps": ["rond", "platform"],
   "changes": [
     { "kind": "added", "en": "Sign in with your Microsoft account. Only people of your own organisation get in.", "nl": "Inloggen met je Microsoft-account. Alleen mensen van je eigen organisatie kunnen erin." },
-    { "kind": "added", "en": "Four kinds of people: customer, fixer, project lead and administrator. Someone can have more than one role.", "nl": "Vier soorten mensen: klant, rondmaker, projectleiding en beheerder. Iemand kan meer dan één rol hebben." },
-    { "kind": "added", "en": "Administrators can add people before they sign in for the first time, with the right roles.", "nl": "Beheerders kunnen mensen alvast toevoegen voordat ze voor het eerst inloggen, met de juiste rollen." },
+    { "kind": "added", "en": "Four kinds of people: customer, fixer, project lead and admin. Someone can have more than one role.", "nl": "Vier soorten mensen: klant, Rondmaker, projectleiding en beheerder. Iemand kan meer dan één rol hebben." },
+    { "kind": "added", "en": "Admins can add people before they sign in for the first time, with the right roles.", "nl": "Beheerders kunnen mensen alvast toevoegen voordat ze voor het eerst inloggen, met de juiste rollen." },
     { "kind": "added", "en": "Send mail through your own mail server.", "nl": "Mail versturen via je eigen mailserver." },
     { "kind": "added", "en": "Scheduled backups to a NAS, FTP or SSH server, or OneDrive, and restoring them.", "nl": "Geplande back-ups naar een NAS, FTP- of SSH-server of OneDrive, en het terugzetten ervan." },
     { "kind": "added", "en": "Updates from within the app, with a production and a test channel.", "nl": "Bijwerken vanuit de app zelf, met een productie- en een testkanaal." }

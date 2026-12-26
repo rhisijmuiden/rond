@@ -112,4 +112,6 @@ export const MIGRATIONS: string[] = [
      attempts INTEGER NOT NULL DEFAULT 0,
      next_at TEXT NOT NULL
    );`,
+  // For the order in which mail goes out (outbox.ts): is there something older about this ticket for this person?
+  `CREATE INDEX mail_outbox_reader ON mail_outbox(user_id, ticket_id);`,
 ];

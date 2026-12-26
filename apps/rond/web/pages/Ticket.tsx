@@ -1,24 +1,42 @@
-import { ApiError, LoadFailed, Loading, Mono, PageHeader, Ring, buttonClass, hasRole, refreshLive, useLive, useSession } from "@rond/ui";
+import { ApiError, Card, LoadFailed, Loading, Mono, PageHeader, Ring, buttonClass, hasRole, refreshLive, useLive, useSending, useSession } from "@rond/ui";
 import { ChevronLeft } from "lucide-react";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import type { Ticket } from "../contract";
+import { pictures } from "../screenshots/pictures";
 import { ticketUrl } from "../tickets/actions";
+import { EMPTY, HELP } from "../tickets/answer";
 import { Composer } from "../tickets/Composer";
 import { Manage } from "../tickets/Manage";
 import { UrgentChip, useNameOf } from "../tickets/parts";
 import { StatusCard } from "../tickets/StatusCard";
 import { Thread } from "../tickets/Thread";
 
+/** What somebody still wanted to send to a ticket that is gone: to read, and to copy. */
+function Unsent({ id }: { id: string }) {
+  const { t } = useTranslation();
+  const answers = ["reply", "close", "reopen"].map((form) => useSending(`${form}.${id}`, EMPTY, pictures));
+  const question = useSending(`help.${id}`, HELP, pictures);
+  const words = [...answers, question].map(({ draft }) => draft.body.trim()).filter(Boolean);
+  if (words.length === 0) return null;
+  return (
+    <Card className="mb-6 w-full max-w-xl space-y-2 p-5 text-left">
+      <p className="font-semibold">{t("ticket.unsent")}</p>
+      <p className="[overflow-wrap:anywhere] whitespace-pre-wrap">{words.join("\n\n")}</p>
+    </Card>
+  );
+}
+
 /** A number that does not exist, was deleted, or belongs to somebody else: the server does not say which. */
-function Missing() {
+function Missing({ id }: { id: string }) {
   const { t } = useTranslation();
   return (
     <div className="flex min-h-[50dvh] flex-col items-center justify-center text-center">
       <Ring value={0.5} size={96} className="mb-6 rotate-45" />
       <PageHeader title={t("ticket.missing")} description={t("ticket.missingText")} />
-      <Link to="/" className={buttonClass()}>
+      <Unsent id={id} />
+      <Link to="/#mine" className={buttonClass()}>
         {t("ticket.toMine")}
       </Link>
     </div>
@@ -28,11 +46,16 @@ function Missing() {
 function Back() {
   const { t } = useTranslation();
   const { user } = useSession();
+  const from = (useLocation().state as { from?: string } | null)?.from;
   const staff = hasRole(user, "staff");
+  const list = staff ? "/tickets" : "/";
+  // With the filter that was on, or what somebody was looking for.
+  const to = from?.split("?")[0] === list ? from : list;
+  const title = !staff ? "mine.title" : to.includes("show=done") ? "tickets.doneTitle" : "tickets.title";
   return (
-    <Link to={staff ? "/tickets" : "/"} className="-ml-1.5 mb-2 inline-flex min-h-11 items-center gap-1 rounded-md pr-2 font-semibold text-link hover:underline">
+    <Link to={staff ? to : `${to}#mine`} className="-ml-1.5 mb-2 inline-flex min-h-11 items-center gap-1 self-start rounded-md pr-2 font-semibold text-link hover:underline">
       <ChevronLeft className="size-5" aria-hidden />
-      {t(staff ? "tickets.title" : "mine.title")}
+      {t(title)}
     </Link>
   );
 }
@@ -49,8 +72,8 @@ function View({ id }: { id: string }) {
     if (url && lastRead !== undefined) void refreshLive("/api/tickets", url);
   }, [url, lastRead]);
 
-  if (!url || (error instanceof ApiError && (error.status === 404 || error.status === 403))) return <Missing />;
-  if (!ticket) return error ? <LoadFailed onRetry={() => void refresh()} /> : <Loading />;
+  if (!url || (error instanceof ApiError && (error.status === 404 || error.status === 403))) return <Missing id={id} />;
+  if (!ticket) return error ? <LoadFailed onRetry={refresh} /> : <Loading />;
   return (
     <>
       <Back />
@@ -58,7 +81,7 @@ function View({ id }: { id: string }) {
         title={ticket.title}
         description={
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-            <Mono className="text-[13px]!">{ticket.id}</Mono>
+            <Mono className="text-small!">{ticket.id}</Mono>
             <span>{nameOf(ticket.category.name)}</span>
             {ticket.reporter?.id !== user!.id && <span>{ticket.reporter ? t("ticket.reportedBy", { name: ticket.reporter.name }) : t("ticket.reporterGone")}</span>}
             {ticket.urgent && <UrgentChip />}

@@ -10,27 +10,57 @@ export class ApiError extends Error {
   }
 }
 
+let onScreen: number | undefined;
+/** Who is on the screen. That goes along with every call, and the server refuses it when somebody else is in by now. */
+export const showsPerson = (userId?: number) => void (onScreen = userId);
+/** For work that waits for its turn: somebody else can be on the screen by then. */
+export const personShown = () => onScreen;
+const sender = (): Record<string, string> => (onScreen === undefined ? {} : { "X-Rond-User": String(onScreen) });
+
+declare const __ROND_VERSION__: string | undefined;
+/** The version that this page came with. Only a release has one (apps/rond/vite.config.ts). */
+const ours = typeof __ROND_VERSION__ === "string" ? __ROND_VERSION__ : null;
+/** The version that the server says it is. */
+let theirs = ours;
+/** Rond was updated while this page stayed open. */
+export const isOld = () => theirs !== ours;
+
+/** How many changes have no answer yet. */
+let changes = 0;
+export const isChanging = () => changes > 0;
+
 /** What the server said, or an ApiError. A proxy in between may answer with a page instead of JSON. */
 function read<T>(url: string, status: number, statusText: string, text: string): T {
   if (status >= 200 && status < 300) return (text ? JSON.parse(text) : null) as T;
-  if (status === 401 && !url.startsWith("/api/auth/")) window.dispatchEvent(new Event("rond:unauthorized"));
   let data: { error?: string; message?: string } | null = null;
   try {
     data = JSON.parse(text);
   } catch {
     /* not from our server */
   }
-  throw new ApiError(status, data?.error ?? (status === 413 ? "too_large" : "error"), data?.message ?? data?.error ?? statusText, data);
+  let code = data?.error ?? (status === 413 ? "too_large" : "error");
+  // Our own codes are in small letters. Without one, this is a proxy in front of a server that starts again, or a server that stops.
+  if (status >= 502 && status <= 504 && !(data?.error && /^[a-z_]+$/.test(data.error))) code = "offline";
+  if (status === 401 && (!url.startsWith("/api/auth/") || code === "other_person")) window.dispatchEvent(new Event("rond:unauthorized"));
+  throw new ApiError(status, code, data?.message ?? data?.error ?? statusText, data);
 }
 
 export async function api<T = unknown>(method: string, url: string, body?: unknown): Promise<T> {
-  const res = await fetch(url, {
-    method,
-    credentials: "same-origin",
-    headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
-  return read<T>(url, res.status, res.statusText, await res.text());
+  const change = method === "GET" ? 0 : 1;
+  changes += change;
+  try {
+    const res = await fetch(url, {
+      method,
+      credentials: "same-origin",
+      headers: { ...sender(), ...(body !== undefined && { "Content-Type": "application/json" }) },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    const version = res.headers.get("X-Rond-Version"); // a proxy that answers by itself has none
+    if (ours && version) theirs = version;
+    return read<T>(url, res.status, res.statusText, await res.text());
+  } finally {
+    changes -= change;
+  }
 }
 
 export const get = <T>(url: string) => api<T>("GET", url);
@@ -45,7 +75,7 @@ export function upload<T>(url: string, file: Blob, onProgress: (part: number) =>
     signal?.throwIfAborted(); // whoever changed their mind before it started
     const xhr = new XMLHttpRequest();
     xhr.open("POST", url);
-    xhr.setRequestHeader("Content-Type", file.type);
+    for (const [name, value] of Object.entries({ ...sender(), "Content-Type": file.type })) xhr.setRequestHeader(name, value);
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
     xhr.onload = () => {
       try {

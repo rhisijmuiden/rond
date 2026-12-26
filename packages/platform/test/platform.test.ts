@@ -5,7 +5,9 @@
  * OneDrive always runs, against an in-process Microsoft Graph mock.
  */
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -64,14 +66,53 @@ test("mail: secrets are encrypted at rest and masked in the API", async () => {
   const raw = p.ctx.db.prepare("SELECT value FROM settings WHERE key = 'mail'").get() as { value: string };
   assert.ok(!raw.value.includes("s3cret-pass"));
   // Saving the mask again keeps the stored secret.
-  await api("PUT", "/api/settings/mail", { ...saved.body, host: "smtp2.example.com" });
+  await api("PUT", "/api/settings/mail", { ...saved.body, fromName: "Support" });
   assert.equal(p.mail.getConfig().auth.password, "s3cret-pass");
+});
+
+test("mail: a stored secret only goes to the server that it was saved for", async () => {
+  const save = async (config: object) => (await api("PUT", "/api/settings/mail", config)).body;
+  const refused = async (config: object) => {
+    const before = p.mail.getConfig();
+    for (const [method, url, body] of [["PUT", "", config], ["POST", "/verify", { config }], ["POST", "/test", { config, to: "boss@example.com" }]] as const) {
+      const res = await api(method, `/api/settings/mail${url}`, body);
+      assert.deepEqual([res.status, res.body.error], [400, "secret_needed"], `${url} ${JSON.stringify(config)}`);
+    }
+    assert.deepEqual(p.mail.getConfig(), before);
+  };
+  const secrets = { password: "s3cret-pass", oauth2ClientSecret: "client-secret", oauth2RefreshToken: "refresh" };
+  const config = { host: "smtp.example.com", auth: { username: "u@example.com", oauth2TokenUrl: "https://login.example.com/token", ...secrets }, dkim: { privateKey: "dkim-key" } };
+  const saved = await save(config);
+  for (const method of ["password", "oauth2"]) {
+    for (const change of [{ host: "smtp.example.net" }, { port: 25 }, { security: "none" }]) await refused({ ...saved, auth: { ...saved.auth, method }, ...change });
+  }
+  // Each of the two is enough to be refused.
+  for (const known of ["oauth2ClientSecret", "oauth2RefreshToken"]) {
+    await refused({ ...saved, auth: { ...saved.auth, method: "oauth2", oauth2TokenUrl: "https://login.example.net/token", [known]: "a new one" } });
+  }
+
+  // What is not in use stays behind, or somebody could use it after the move. The key for DKIM never leaves.
+  for (const unused of [{ auth: { ...saved.auth, method: "none" } }, { via: "microsoft", mailbox: "support@example.com" }]) {
+    await save(config);
+    await save({ ...saved, host: "smtp.example.net", ...unused });
+    const { auth, dkim } = p.mail.getConfig();
+    assert.deepEqual([auth.password, auth.oauth2ClientSecret, auth.oauth2RefreshToken, dkim.privateKey], ["", "", "", "dkim-key"]);
+  }
 });
 
 test("mail: checking a server that is not there gives its error", async () => {
   const res = await api("POST", "/api/settings/mail/verify", { config: { host: "127.0.0.1", port: 1, security: "none", auth: { method: "none" } } });
   assert.equal(res.body.ok, false);
   assert.match(res.body.error, /ECONNREFUSED/);
+});
+
+test("mail: a server that says far too much is cut off", async () => {
+  const server = createServer((socket) => void socket.on("error", () => undefined).end(`220 ${"x".repeat(20_000)}`)).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = server.address() as AddressInfo;
+  const res = await api("POST", "/api/settings/mail/verify", { config: { host: "127.0.0.1", port, security: "none", auth: { method: "none" } } });
+  server.close();
+  assert.deepEqual(res.body, { ok: false, error: "Server response exceeds maximum allowed size" });
 });
 
 test("mail: a wrong field is said the same way by both buttons as when saving", async () => {

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { allRoutes, browser, startTestPlatform } from "../../../packages/platform/test/helpers.ts";
 import { refusal } from "../server/ticket-rules.ts";
-import { ok, png, refused, somebody, startRond, upload, type Somebody, type TestPlatform } from "./helpers.ts";
+import { jpeg, ok, png, refused, somebody, startRond, upload, type Somebody, type TestPlatform } from "./helpers.ts";
 
 /** customer reported the ticket, assignee has it, helper was asked for help; other and fixer have nothing to do with it. */
 const WHO = ["visitor", "customer", "other", "fixer", "helper", "assignee", "lead", "admin"] as const;
@@ -76,12 +76,16 @@ const CASES: Case[] = [
   { route: "PUT /api/settings/categories/order", expect: ADMIN, body: () => ({ ids: allCategories() }) },
   { route: "PUT /api/settings/categories/:id", expect: ADMIN, url: () => `/api/settings/categories/${newCategory()}`, body: () => ({ name: { en: `Name ${Math.random()}` }, fixerIds: [], archived: true }) },
   { route: "DELETE /api/settings/categories/:id", expect: ADMIN, url: () => `/api/settings/categories/${newCategory()}` },
+  { route: "GET /api/settings/mail/waiting", expect: ADMIN },
   { route: "GET /api/team", expect: STAFF },
   { route: "PUT /api/team/me", expect: STAFF, body: () => ({ mailNew: true }) },
 
   { route: "POST /api/attachments", expect: EVERYBODY.replaceAll("200", "201"), body: () => png() },
   { route: "GET /api/attachments/:id", expect: READER, url: () => `/api/attachments/${pictures.report}` },
   { route: "GET /api/attachments/:id", expect: TICKET_STAFF.replace("403", "404"), url: () => `/api/attachments/${pictures.note}` },
+  { route: "GET /api/attachments/:id/small", expect: READER, url: () => `/api/attachments/${pictures.report}/small` },
+  { route: "GET /api/attachments/:id/small", expect: TICKET_STAFF.replace("403", "404"), url: () => `/api/attachments/${pictures.note}/small` },
+  { route: "PUT /api/attachments/:id/small", expect: READER.replaceAll("200", "403"), url: () => `/api/attachments/${pictures.report}/small`, body: () => jpeg() },
   { route: "DELETE /api/attachments/:id", expect: READER.replaceAll("200", "403"), url: () => `/api/attachments/${pictures.report}` },
 
   { route: "POST /api/tickets", expect: EVERYBODY.replaceAll("200", "201"), body: () => ({ categoryId: 1, title: "New one", ...text }) },

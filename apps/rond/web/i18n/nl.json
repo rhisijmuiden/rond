@@ -8,7 +8,9 @@
     "categories": "Categorieën",
     "open": "{{count}} open",
     "answers_one": "{{count}} melding met nieuws",
-    "answers_other": "{{count}} meldingen met nieuws"
+    "answers_other": "{{count}} meldingen met nieuws",
+    "news_one": "{{count}} ticket met nieuws",
+    "news_other": "{{count}} tickets met nieuws"
   },
   "status": {
     "new": "Nieuw",
@@ -45,11 +47,15 @@
     "needTitle": "Zeg in een paar woorden wat er is.",
     "needBody": "Vertel wat er gebeurt.",
     "tooLong": "Dit is te lang: {{length}} tekens, er passen er {{max}}.",
+    "calledOff": "Nog niet verstuurd, want je veranderde iets. Druk nog een keer op de knop.",
+    "notSent": "Je melding ‘{{title}}’ is niet verstuurd.",
+    "back": "Terug naar je melding",
     "sent": {
       "title": "We hebben hem",
       "text": "Melding {{id}} komt bij {{names}}.",
       "next": "Zodra iemand hem oppakt, zie je dat bij Mijn meldingen.",
-      "view": "Bekijk je melding"
+      "view": "Bekijk je melding",
+      "short": "Je melding is verstuurd."
     }
   },
   "screenshots": {
@@ -58,15 +64,15 @@
     "drop": "Laat maar los",
     "choose": "Kies een foto",
     "photo": "Maak een foto",
-    "added": "Toegevoegde screenshots",
+    "added": "Toegevoegde afbeeldingen",
     "sending": "{{name}} wordt verstuurd",
     "enlarge": "{{name}} groot bekijken",
     "remove": "{{name}} weghalen",
     "retry": "{{name}} opnieuw versturen",
-    "tooMany": "Er passen hooguit {{max}} screenshots bij.",
+    "tooMany": "Er passen hooguit {{max}} afbeeldingen bij.",
     "onlyImages": "Alleen afbeeldingen kunnen mee, zoals een PNG of JPEG.",
-    "unreadable": "Deze afbeelding kunnen we niet openen. Bewaar hem als PNG of JPEG en probeer het opnieuw.",
-    "failed": "Een van de screenshots is niet gelukt. Probeer die opnieuw of haal hem weg."
+    "gif": "Van een bewegend plaatje komt alleen het eerste beeld mee.",
+    "unreadable": "Deze afbeelding kunnen we niet openen. Sla hem op als PNG of JPEG en probeer het opnieuw."
   },
   "mine": {
     "title": "Mijn meldingen",
@@ -79,6 +85,16 @@
       "waiting": "Wacht op jouw antwoord",
       "done": "Rond"
     }
+  },
+  "mailWaiting": {
+    "title_one": "{{count}} mail is nog niet verstuurd. Rond blijft het proberen.",
+    "title_other": "{{count}} mails zijn nog niet verstuurd. Rond blijft het proberen.",
+    "gaveUp": "Mail versturen lukt al dagen niet. Mails van meer dan drie dagen geleden zijn vervallen.",
+    "look": "Bekijk de pagina Mail"
+  },
+  "backupFailed": {
+    "title": "De back-up van {{time}} is mislukt.",
+    "look": "Bekijk de pagina Back-up"
   },
   "setup": {
     "title": "Rond klaarzetten",
@@ -123,7 +139,6 @@
     "somebody": "Deze Rondmaker",
     "arrived_one": "Nieuw ticket: {{title}}",
     "arrived_other": "Er zijn {{count}} tickets bij gekomen.",
-    "stale": "Bijwerken lukt nu niet. Je ziet hoe het eerder was.",
     "empty": {
       "all": "Alles is rond.",
       "free": "Alles is opgepakt.",
@@ -148,6 +163,7 @@
     "reporterGone": "De melder heeft geen account meer",
     "missing": "Deze melding is er niet",
     "missingText": "Misschien is hij verwijderd, of is hij van iemand anders.",
+    "unsent": "Dit had je nog geschreven, maar het is niet verstuurd:",
     "toMine": "Naar mijn meldingen",
     "story": {
       "free": "Nog niemand heeft dit opgepakt.",
@@ -168,12 +184,18 @@
     "close": "Maak rond",
     "closeIntro": "{{name}} ziet dat het klaar is.",
     "closeWord": "Wil je er nog iets bij zeggen?",
+    "closed": "‘{{title}}’ is rond.",
+    "notClosed": "‘{{title}}’ rond maken is niet gelukt.",
+    "pictureAlone": "Schrijf er iets bij. Alleen een afbeelding kan niet.",
     "solved": "Het is opgelost",
     "solvedIntro": "Fijn. We maken je melding rond.",
     "reopen": "Toch niet opgelost",
     "reopenIntro": "Dan gaat hij weer open.",
     "reopenWord": "Wat gaat er nog mis?",
     "reopenSend": "Zet weer open",
+    "reopened": "‘{{title}}’ staat weer open.",
+    "notReopened": "‘{{title}}’ weer openzetten is niet gelukt.",
+    "notDone": "Wat je net deed bij ‘{{title}}’ is niet gelukt.",
     "release": "Geef terug",
     "help": "Vraag hulp",
     "helpIntro": "Jullie werken er dan samen aan. Wie nu met het ticket bezig is, houdt de regie.",
@@ -182,6 +204,8 @@
     "helpWhat": "Waar heb je hulp bij nodig?",
     "helpWhatHint": "Alleen Rondmakers zien dit.",
     "helpSend": "Vraag hulp",
+    "helpAsked": "Je hebt hulp gevraagd bij ‘{{title}}’.",
+    "helpFailed": "Hulp vragen bij ‘{{title}}’ is niet gelukt.",
     "pickPerson": "Kies iemand",
     "knowsAbout": "Weet iets van {{category}}",
     "otherPeople": "Anderen",
@@ -196,8 +220,13 @@
     "urgentHint": "Komt bovenaan in de lijst.",
     "delete": "Verwijder ticket",
     "deleteTitle": "Ticket {{id}} verwijderen",
-    "deleteText": "Alle berichten en screenshots gaan ook weg. Dit kan niet ongedaan worden gemaakt.",
+    "deleteText": "Alle berichten en afbeeldingen gaan ook weg. Dit kan niet ongedaan worden gemaakt.",
+    "deleteUntold": "{{name}} krijgt hier geen bericht van.",
+    "closeInstead": "Is het opgelost of dubbel? Kies dan Maak rond.",
     "thread": "Gesprek",
+    "new": "Nieuw",
+    "newMessages_one": "{{count}} nieuw bericht",
+    "newMessages_other": "{{count}} nieuwe berichten",
     "staffOnly": "Alleen voor Rondmakers",
     "events": {
       "taken": "{{who}} heeft dit opgepakt",
@@ -227,10 +256,13 @@
     "notePlaceholder": "Schrijf iets voor je collega’s",
     "asks": "Ik vraag iets",
     "asksHint": "Het ticket wacht dan op {{name}}.",
+    "noAddress": "Rond heeft geen werkend e-mailadres van {{name}}. Die ziet je vraag dus pas bij een volgend bezoek.",
     "sendTo": "Stuur naar {{name}}",
-    "saveNote": "Bewaar notitie",
-    "sent": "Je antwoord is naar {{name}}.",
-    "saved": "Je notitie is bewaard.",
+    "saveNote": "Sla notitie op",
+    "sent": "Je antwoord is verstuurd naar {{name}}.",
+    "sentShort": "Je antwoord bij ‘{{title}}’ is verstuurd.",
+    "saved": "Je notitie is opgeslagen.",
+    "savedShort": "Je notitie bij ‘{{title}}’ is opgeslagen.",
     "emptyReply": "Schrijf eerst je antwoord.",
     "emptyNote": "Schrijf eerst je notitie.",
     "closedHint": "Dit blijft rond als je antwoordt. Werkt het toch niet? Kies dan Toch niet opgelost."
@@ -248,6 +280,7 @@
     "noSkills": "Nog geen categorie gekozen.",
     "mail": "Mail bij nieuwe meldingen",
     "mailHint": "Over jouw categorieën, en over categorieën waar nog niemand bij staat. Mail over je eigen tickets krijg je altijd.",
+    "mailOff": "Rond verstuurt nu geen mail. Kijk zelf af en toe bij Tickets.",
     "noAddress": "Je account heeft geen e-mailadres. Daarom krijg je geen mail, en kan niemand je een ticket geven. Vul het in bij",
     "alone": "Er zijn nog geen andere Rondmakers met een e-mailadres."
   },
@@ -279,12 +312,12 @@
     "category_in_use": "Deze categorie is gebruikt en kan daarom niet weg. Archiveer hem, dan kan niemand hem meer kiezen.",
     "category_unknown": "Deze categorie bestaat niet meer. Kies een andere.",
     "attachment_too_large": "Deze afbeelding is te groot. Er past 10 MB.",
-    "attachment_type": "Dit is geen PNG, JPEG of WebP. Bewaar de afbeelding zo en probeer het opnieuw.",
+    "attachment_type": "Dit is geen PNG, JPEG of WebP. Sla de afbeelding zo op en probeer het opnieuw.",
     "attachment_dimensions": "Deze afbeelding heeft te veel pixels. Maak hem kleiner en probeer het opnieuw.",
     "attachment_incomplete": "Deze afbeelding is niet helemaal aangekomen. Probeer het opnieuw.",
-    "attachment_unknown": "Een van de screenshots is er niet meer. Haal hem weg en voeg hem opnieuw toe.",
-    "too_many_uploads": "Je hebt te veel screenshots klaarstaan die nog niet verstuurd zijn. Haal er een paar weg, of probeer het morgen opnieuw.",
-    "disk_full": "Er is nu geen ruimte voor afbeeldingen. Haal hem weg, verstuur je bericht zonder en geef het door aan een beheerder.",
+    "attachment_unknown": "Een van de afbeeldingen is er niet meer. Haal hem weg en voeg hem opnieuw toe.",
+    "too_many_uploads": "Je hebt te veel afbeeldingen klaarstaan die nog niet verstuurd zijn. Haal er een paar weg, of probeer het morgen opnieuw.",
+    "disk_full": "Er is nu geen ruimte voor afbeeldingen. Haal weg wat niet lukte, verstuur je bericht zonder en geef het door aan een beheerder.",
     "too_many_tickets": "Je hebt het afgelopen uur al veel gemeld. Je tekst blijft staan: probeer het straks opnieuw.",
     "too_many_messages": "Je hebt het afgelopen uur al veel geschreven. Je tekst blijft staan: probeer het straks opnieuw.",
     "already_taken": "Iemand anders was je net voor.",

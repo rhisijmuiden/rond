@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { SESSION_COOKIE } from "@rond/platform";
 import { AttachmentStore, type Attachment } from "../server/attachments.ts";
-import { jpeg, ok, png, refused, report, somebody, startRond, upload, webpLossless, type Somebody, type TestPlatform } from "./helpers.ts";
+import { jpeg, ok, png, refused, report, somebody, startRond, upload, uploadSmall, webpLossless, type Somebody, type TestPlatform } from "./helpers.ts";
 
 let t: TestPlatform;
 let [jan, other, fixer] = [] as unknown as Somebody[];
@@ -94,7 +94,9 @@ test("pictures leave 500 MB of the disk free; everything else goes on", async (c
   disk.bavail = (500 * 1024 * 1024) / disk.bsize - 1;
   await refused(send(jan, png()), 507, "disk_full");
   disk.bavail++;
-  await ok(send(jan, png()), 201);
+  const { id: picture } = await ok<Attachment>(send(jan, png()), 201);
+  disk.bavail--;
+  await refused(uploadSmall(jan, picture), 507, "disk_full");
 });
 
 test("names are safe to show and to save under", async () => {
@@ -126,6 +128,67 @@ test("a picture is served as what it is, and a page in it could do nothing", asy
   assert.equal(policies.length, 2, "the usual one and an extra one");
   assert.match(policies[0]!, /frame-ancestors 'none'/);
   assert.equal(policies[1], "sandbox; default-src 'none'");
+});
+
+test("HEAD tells about a picture without reading it", async (ctx) => {
+  const data = jpeg(600, 400);
+  const id = await upload(jan, data);
+  const read = ctx.mock.method(fs.ReadStream.prototype, "_read");
+  const head = (who: typeof jan) => t.p.server.inject({ method: "HEAD", url: `/api/attachments/${id}`, headers: { cookie: `${SESSION_COOKIE}=${who.cookies.get(SESSION_COOKIE)}` } });
+  const res = await head(jan);
+  assert.deepEqual([res.statusCode, res.headers["content-type"], res.headers["content-length"], res.rawPayload.length], [200, "image/jpeg", String(data.length), 0]);
+  assert.match(String(res.headers["content-security-policy"]), /, sandbox; default-src 'none'$/);
+  assert.equal(read.mock.callCount(), 0);
+  assert.equal((await head(other)).statusCode, 404, "who may see it is the same");
+});
+
+test("a small version next to it, for the tiles", async () => {
+  const id = await upload(jan, png(), "screen 1.png");
+  const get = async (url: string) => {
+    const { statusCode, headers, rawPayload } = await t.p.server.inject({ method: "GET", url, headers: { cookie: `${SESSION_COOKIE}=${jan.cookies.get(SESSION_COOKIE)}` } });
+    return [statusCode, headers["content-type"], headers["content-length"], /filename="(.*?)"/.exec(String(headers["content-disposition"]))?.[1], String(headers["content-security-policy"]).split(", ")[1], rawPayload.toString("hex")];
+  };
+  const large = [200, "image/png", String(png().length), "screen_1.png", "sandbox; default-src 'none'", png().toString("hex")];
+  assert.deepEqual(await get(`/api/attachments/${id}/small`), large, "without one you get the large one");
+
+  await refused(uploadSmall(jan, id, png(384, 288)), 415, "attachment_type");
+  await refused(uploadSmall(jan, id, Buffer.alloc(0)), 415, "attachment_type");
+  await refused(uploadSmall(jan, id, jpeg(1001, 288)), 400, "attachment_dimensions");
+  await refused(uploadSmall(jan, id, jpeg(0, 288)), 400, "attachment_dimensions");
+  await refused(uploadSmall(jan, id, Buffer.concat([jpeg(384, 288), Buffer.alloc(100_000)])), 413, "attachment_too_large");
+  assert.deepEqual(readdirSync(folder()), [id], "nothing is left of what was refused");
+
+  const small = Buffer.concat([jpeg(1000, 500), Buffer.alloc(100_000 - jpeg().length)]);
+  assert.deepEqual(await ok(uploadSmall(jan, id, small)), { ok: true });
+  await ok(uploadSmall(jan, id)); // the first one stays
+  assert.deepEqual(await get(`/api/attachments/${id}/small`), [200, "image/jpeg", "100000", "screen_1.jpg", "sandbox; default-src 'none'", small.toString("hex")]);
+  assert.deepEqual(await get(`/api/attachments/${id}`), large);
+  assert.deepEqual(readdirSync(folder()).sort(), [id, `${id}.small`]);
+  assert.deepEqual(readdirSync(t.p.ctx.config.dataDir).filter((name) => name.startsWith(".attachment-")), []);
+});
+
+test("the small version comes from who uploaded the picture, and before it is in a ticket", async () => {
+  const id = await upload(jan);
+  for (const who of [other, fixer]) await refused(uploadSmall(who, id), 404, "not_found");
+  await refused(uploadSmall(jan, "nope"), 404, "not_found");
+
+  // The report is sent while the small one is still coming in.
+  await t.p.server.listen({ port: 0, host: "127.0.0.1" });
+  const { port } = t.p.server.server.address() as AddressInfo;
+  const headers = { cookie: `${SESSION_COOKIE}=${jan.cookies.get(SESSION_COOKIE)}`, "content-type": "image/jpeg", "content-length": jpeg().length };
+  let send!: () => void;
+  const status = new Promise<number | undefined>((resolve, reject) => {
+    const req = request({ port, host: "127.0.0.1", method: "PUT", path: `/api/attachments/${id}/small`, headers }, (res) => (res.resume(), resolve(res.statusCode)));
+    req.on("error", reject);
+    req.write(jpeg().subarray(0, 20));
+    send = () => req.end(jpeg().subarray(20));
+  });
+  await new Promise((resolve) => t.p.server.server.once("request", resolve));
+  await report(jan, { attachmentIds: [id] });
+  send();
+  assert.equal(await status, 403);
+  await refused(uploadSmall(jan, id), 403, "forbidden");
+  assert.deepEqual(readdirSync(folder()), [id]);
 });
 
 test("an upload is only for the person who made it, until it is in a ticket", async () => {
@@ -175,25 +238,28 @@ test("20 uploads that are not used yet, also when they come at the same time", a
 test("clearing up: what nobody used for a day, and files that no row knows about", async () => {
   const store = new AttachmentStore(t.p);
   const [used, old, fresh] = [await upload(jan), await upload(jan), await upload(jan)];
+  for (const id of [used, old]) await ok(uploadSmall(jan, id));
   await report(jan, { attachmentIds: [used] });
   t.p.ctx.db.prepare("UPDATE attachments SET created_at = ? WHERE id != ?").run(new Date(Date.now() - 24.1 * 3600_000).toISOString(), fresh);
-  writeFileSync(join(folder(), "left-behind"), "x");
+  for (const name of ["left-behind", "also.small"]) writeFileSync(join(folder(), name), "x");
   const running = t.p.backup as unknown as { running: boolean };
   running.running = true;
   store.cleanUp();
-  assert.equal(readdirSync(folder()).length, 4, "a backup that is busy counts on the files it saw");
+  assert.equal(readdirSync(folder()).length, 7, "a backup that is busy counts on the files it saw");
   running.running = false;
   store.cleanUp();
-  assert.deepEqual(readdirSync(folder()).sort(), [used, fresh].sort());
+  assert.deepEqual(readdirSync(folder()).sort(), [used, `${used}.small`, fresh].sort());
   await refused(jan("GET", `/api/attachments/${old}`), 404, "not_found");
 });
 
 test("deleting a ticket for good deletes its pictures", async () => {
   const admin = somebody(t, "boss", ["admin"]);
-  const id = await report(jan, { attachmentIds: [await upload(jan)] });
+  const picture = await upload(jan);
+  await ok(uploadSmall(jan, picture));
+  const id = await report(jan, { attachmentIds: [picture] });
   await ok(fixer("POST", `/api/tickets/${id}/messages`, { body: "For us", note: true, attachmentIds: [await upload(fixer)] }));
   const other = await upload(jan);
-  assert.equal(readdirSync(folder()).length, 3);
+  assert.equal(readdirSync(folder()).length, 4);
   assert.deepEqual(await ok(admin("DELETE", `/api/tickets/${id}`)), { ok: true });
   assert.deepEqual([readdirSync(folder()), rows()], [[other], 1]);
   assert.ok(existsSync(join(folder(), other)));

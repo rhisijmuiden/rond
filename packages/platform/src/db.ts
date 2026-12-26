@@ -93,6 +93,8 @@ export const MIGRATIONS: string[] = [
      manifest TEXT
    );
    CREATE INDEX backup_runs_started ON backup_runs(started_at);`,
+  // users.mail_refused: the address that the mail server refused, until a mail to this person goes out.
+  `ALTER TABLE users ADD COLUMN mail_refused TEXT;`,
 ];
 
 export const dbFile = (dataDir: string) => join(dataDir, "app.db");

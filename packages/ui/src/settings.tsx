@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { get, put } from "./api";
+import { get } from "./api";
 import { Alert, Button, LoadFailed, Loading, cx, type Tone } from "./components/ui";
+import { editsIn, saveEdits } from "./edits";
 import { useErrorText } from "./errors";
+import { unsaved } from "./sending";
+import { takesRoom } from "./takesRoom";
 
 export interface Result {
   tone: Tone;
@@ -12,11 +15,13 @@ export interface Result {
 interface FormOptions<T> {
   /** Drops what the server only sends. */
   toPayload?: (draft: T) => object;
+  /** Fields that say one thing, such as a server and its password: see `editsIn`. */
+  together?: (keyof T)[];
   onSaved?: () => unknown;
 }
 
 /** Loads a settings object, keeps the edited copy and stores it. */
-export function useSettingsForm<T extends object>(url: string, { toPayload = (d) => d, onSaved }: FormOptions<T> = {}) {
+export function useSettingsForm<T extends object>(url: string, { toPayload = (d) => d, together, onSaved }: FormOptions<T> = {}) {
   const { t } = useTranslation();
   const errorText = useErrorText();
   const [saved, setSaved] = useState<T | null>(null);
@@ -30,7 +35,7 @@ export function useSettingsForm<T extends object>(url: string, { toPayload = (d)
     get<T>(url).then(
       (data) => {
         setSaved(data);
-        setDraft(data);
+        setDraft({ ...data, ...unsaved.get(url) });
       },
       () => setFailed(true),
     );
@@ -49,11 +54,13 @@ export function useSettingsForm<T extends object>(url: string, { toPayload = (d)
       setBusy(null);
     }
   };
+  const edits = saved && draft ? editsIn(saved, draft, together) : {};
+  const dirty = Object.keys(edits).length > 0;
   const save = () =>
     run("save", async () => {
-      const data = await put<T>(url, toPayload(draft!));
+      const data = await saveEdits(url, edits, toPayload);
       setSaved(data);
-      setDraft(data);
+      setDraft((now) => ({ ...data, ...editsIn(draft!, now!) })); // somebody can be typing again already
       onSaved?.();
       return { tone: "ok", text: t("common.saved") };
     });
@@ -61,29 +68,23 @@ export function useSettingsForm<T extends object>(url: string, { toPayload = (d)
     setDraft((d) => d && { ...d, ...patch });
     setResult(null);
   };
-  const dirty = JSON.stringify(saved) !== JSON.stringify(draft);
+  // Whoever walks to another page to look something up finds it back.
+  useEffect(() => {
+    if (dirty) unsaved.set(url, edits);
+    else if (saved) unsaved.delete(url);
+  }, [saved, draft]);
   const placeholder: ReactNode = failed ? <LoadFailed onRetry={load} /> : <Loading />;
   return { saved, draft, change, dirty, busy, result, run, save, payload: () => toPayload(draft!), placeholder };
 }
+
+const room = takesRoom("--save-bar", 24);
 
 /** Stays at the bottom of the window, so Save and what came of it are always in sight. */
 export function SaveBar({ form, children }: { form: Pick<ReturnType<typeof useSettingsForm>, "dirty" | "busy" | "result" | "save">; /** Other buttons, e.g. a test. */ children?: ReactNode }) {
   const { t } = useTranslation();
   const { dirty, busy, result, save } = form;
-  const ref = useRef<HTMLDivElement>(null);
-  // The browser scrolls the field with the focus into sight. Without the height of the bar, that field can end up behind it.
-  useEffect(() => {
-    const bar = ref.current!;
-    const page = document.documentElement.style;
-    const observer = new ResizeObserver(() => page.setProperty("--save-bar", `${bar.offsetHeight + 24}px`)); // and the space around it
-    observer.observe(bar);
-    return () => {
-      observer.disconnect();
-      page.removeProperty("--save-bar");
-    };
-  }, []);
   return (
-    <div ref={ref} className="sticky bottom-3 z-10 mt-5 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg border border-line bg-surface p-3 shadow-[0_8px_30px_rgb(14_9_17/0.18)] md:pl-5">
+    <div ref={room} className="sticky bottom-3 z-10 order-last mt-5 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg border border-line bg-surface p-3 shadow-float md:pl-5">
       <div className={cx("min-w-0 flex-1 max-md:basis-full", !dirty && !result && "max-md:hidden")} aria-live="polite">
         {result && (
           <Alert tone={result.tone} className="py-2">

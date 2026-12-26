@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-const scrypt = promisify(scryptCb) as (pw: string, salt: Buffer, len: number, opts: object) => Promise<Buffer>;
+const runScrypt = promisify(scryptCb) as (pw: string, salt: Buffer, len: number, opts: object) => Promise<Buffer>;
 /** The cost OWASP advises in its variant with 32 MB per sign-in. Stored with every hash, so it can go up later. */
 const COST = { N: 2 ** 15, r: 8, p: 3 };
 const MAX_MEMORY = 64 * 1024 * 1024;
@@ -32,6 +32,17 @@ export class SecretBox {
     return Buffer.concat([d.update(raw.subarray(28)), d.final()]).toString("utf8");
   }
 }
+
+/**
+ * Two at a time, the others wait for their turn. A hash keeps a thread busy for a fifth of a second, and Node has only four:
+ * pages, pictures and host names need those as well. Strangers who try passwords must not get them all.
+ */
+const lanes: Promise<unknown>[] = [Promise.resolve(), Promise.resolve()];
+const scrypt: typeof runScrypt = (...args) => {
+  const hash = lanes.shift()!.then(() => runScrypt(...args));
+  lanes.push(hash.catch(() => undefined));
+  return hash;
+};
 
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16);

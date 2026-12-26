@@ -1,4 +1,4 @@
-import type { FastifyBaseLogger } from "fastify";
+import type { FastifyBaseLogger, FastifyRequest } from "fastify";
 import type { RuntimeConfig } from "./config.js";
 import type { SecretBox } from "./crypto.js";
 import type { Db, Settings } from "./db.js";
@@ -34,6 +34,13 @@ export function requestPaths(req: { url: string; routeOptions?: { url?: string }
   }
   return { route: req.routeOptions?.url ?? null, decoded };
 }
+
+/**
+ * With https the name of a cookie starts with `__Host-`. Browsers then only take it from this very address: not from another
+ * name under our domain, and not from a page without https. Such a page could sign somebody in as somebody else otherwise.
+ * Without https browsers refuse a cookie with that name.
+ */
+export const cookieName = (req: FastifyRequest, name: string) => (req.protocol === "https" ? `__Host-${name}` : name);
 
 /** True when a request goes to a route under `prefix` (e.g. "/api/"), however its path was written. */
 export function isUnder(req: { url: string; routeOptions?: { url?: string } }, prefix: string) {

@@ -1,16 +1,18 @@
 import { Pencil, Search, Trash2, UserRoundPlus } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { del, get, post, put } from "../api";
+import { del, post, put } from "../api";
 import { Avatar } from "../components/Avatar";
-import { ConfirmDialog, Dialog } from "../components/Dialog";
+import { ConfirmDialog, Dialog, intoSight } from "../components/Dialog";
 import { RoleChips } from "../components/RoleChips";
 import { Alert, Button, Card, Chip, Field, IconButton, Input, LoadFailed, Loading, PageHeader, Pill, Tick, cx } from "../components/ui";
 import { useErrorText } from "../errors";
 import { currentLanguage, formatDateTime } from "../i18n";
+import { useLive } from "../live";
 import { ROLES, type Role } from "../roles";
 import { useSession } from "../session";
+import { useSaving } from "../useSaving";
 
 interface Person {
   id: number;
@@ -22,17 +24,19 @@ interface Person {
   /** Microsoft account that signed in at least once. */
   linked: boolean;
   lastSeenAt: string | null;
+  /** The mail server refuses their address. */
+  mailRefused: boolean;
 }
 
 /** Someone's roles as large tick boxes, each with what it allows. */
-function RolePicker({ value, onChange }: { value: Role[]; onChange: (roles: Role[]) => void }) {
+function RolePicker({ value, onChange }: { value: Role[]; onChange: (role: Role, on: boolean) => void }) {
   const { t } = useTranslation();
   return (
     <fieldset>
       <legend className="mb-1.5 font-semibold">{t("people.roles")}</legend>
       <div className="grid gap-2">
         {ROLES.map((r) => (
-          <Tick key={r} checked={value.includes(r)} onChange={(on) => onChange(ROLES.filter((x) => (x === r ? on : value.includes(x))))} label={t(`roles.${r}.name`)} description={t(`roles.${r}.hint`)} />
+          <Tick key={r} checked={value.includes(r)} onChange={(on) => onChange(r, on)} label={t(`roles.${r}.name`)} description={t(`roles.${r}.hint`)} />
         ))}
       </div>
       <p className="mt-1.5 text-small text-muted">{t("people.rolesHint")}</p>
@@ -40,42 +44,40 @@ function RolePicker({ value, onChange }: { value: Role[]; onChange: (roles: Role
   );
 }
 
-function PersonDialog({ person, onClose, onSaved }: { /** null: add someone. */ person: Person | null; onClose: () => void; onSaved: () => void }) {
+function PersonDialog({ person, onClose, onSent }: { /** null: add someone. */ person: Person | null; onClose: () => void; /** Also when it failed: only the answer can have got lost. */ onSent: () => void }) {
   const { t } = useTranslation();
   const errorText = useErrorText();
   const { sso } = useSession();
+  const name = person && (person.displayName || person.username);
+  const { busy, error, save } = useSaving({ title: t(person ? "people.edit" : "people.add", { name }), text: "sending.notDone" });
   const [local, setLocal] = useState(person?.authProvider === "local");
   const [username, setUsername] = useState(person?.username ?? "");
-  const [displayName, setDisplayName] = useState(person?.displayName ?? "");
-  const [email, setEmail] = useState(person?.email ?? "");
-  const [roles, setRoles] = useState<Role[]>(person?.roles ?? []);
+  /** What was typed and ticked here, and only that is sent. The rest follows the list: others can change it while this is open. */
+  const [typed, setTyped] = useState<{ displayName?: string; email?: string }>({});
+  const [ticked, setTicked] = useState<Partial<Record<Role, boolean>>>({});
+  const roles = ROLES.filter((r) => ticked[r] ?? person?.roles.includes(r));
   const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
-  const save = async () => {
-    setBusy(true);
-    setError(null);
-    // Microsoft knows the name and address of its own accounts; both are filled in at every sign-in.
-    const details = local ? { displayName: displayName.trim() || null, email: email.trim() || null, password: password || undefined } : {};
-    try {
-      if (person) await put(`/api/users/${person.id}`, { roles, ...details });
-      else await post("/api/users", { username: username.trim(), authProvider: local ? "local" : "entra", roles, language: currentLanguage(), ...details });
-      onSaved();
-    } catch (e) {
-      setError(errorText(e));
-      setBusy(false);
-    }
-  };
+  const submit = () =>
+    save(async () => {
+      // Microsoft knows the name and address of its own accounts; both are filled in at every sign-in.
+      const details = local ? { displayName: typed.displayName?.trim(), email: typed.email?.trim(), password: password || undefined } : {};
+      const sent = person
+        ? put(`/api/users/${person.id}`, { roles: Object.keys(ticked).length > 0 ? roles : undefined, ...details })
+        : post("/api/users", { username: username.trim(), authProvider: local ? "local" : "entra", roles, language: currentLanguage(), ...details });
+      await sent.finally(onSent);
+      onClose();
+    });
 
   return (
     <Dialog
-      title={person ? person.displayName || person.username : t("people.add")}
+      title={name ?? t("people.add")}
+      busy={busy}
       onClose={onClose}
-      onSubmit={() => void save()}
+      onSubmit={() => void submit()}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" disabled={busy} onClick={onClose}>
             {t("common.cancel")}
           </Button>
           <Button type="submit" loading={busy} disabled={!username.trim() || (!person && local && password.length < 10)}>
@@ -84,8 +86,12 @@ function PersonDialog({ person, onClose, onSaved }: { /** null: add someone. */ 
         </>
       }
     >
-      <div className="space-y-5">
-        {error && <Alert tone="bad">{error}</Alert>}
+      <fieldset disabled={busy} className="min-w-0 space-y-5">
+        {!!error && (
+          <Alert ref={intoSight} tone="bad">
+            {errorText(error)}
+          </Alert>
+        )}
         {person ? (
           <p className="[overflow-wrap:anywhere] text-muted">{person.username}</p>
         ) : local ? (
@@ -106,24 +112,29 @@ function PersonDialog({ person, onClose, onSaved }: { /** null: add someone. */ 
         {local && (
           <div className="grid gap-4 md:grid-cols-2">
             <Field label={t("account.name")} optional>
-              {(f) => <Input {...f} value={displayName} autoComplete="off" onChange={(e) => setDisplayName(e.target.value)} />}
+              {(f) => <Input {...f} value={typed.displayName ?? person?.displayName ?? ""} autoComplete="off" onChange={(e) => setTyped({ ...typed, displayName: e.target.value })} />}
             </Field>
             {/* Without one, mail goes to the user name when that is an address. */}
-            <Field label={t("account.email")} hint={!/@.+\../.test(username) && t("people.emailHint")} optional>
-              {(f) => <Input {...f} type="email" value={email} autoComplete="off" onChange={(e) => setEmail(e.target.value)} />}
+            <Field label={t("account.email")} hint={!/@.+\../.test(username) && t("people.emailHint")} error={person?.mailRefused && typed.email === undefined && t("people.mailRefusedHint")} optional>
+              {(f) => <Input {...f} type="email" value={typed.email ?? person?.email ?? ""} autoComplete="off" onChange={(e) => setTyped({ ...typed, email: e.target.value })} />}
             </Field>
             <Field label={t(person ? "account.newPassword" : "auth.password")} hint={t(person ? "people.keepPassword" : "account.passwordHint")} className="md:col-span-2">
               {(f) => <Input {...f} type="password" value={password} autoComplete="new-password" onChange={(e) => setPassword(e.target.value)} />}
             </Field>
           </div>
         )}
-        <RolePicker value={roles} onChange={setRoles} />
+        <RolePicker value={roles} onChange={(role, on) => setTicked({ ...ticked, [role]: on })} />
+        {!!person?.roles.length && roles.length === 0 && (
+          <Alert ref={intoSight} tone="warn">
+            {t("people.removeWork")}
+          </Alert>
+        )}
         {!person && (
           <button type="button" onClick={() => setLocal(!local)} className="min-h-6 text-left text-small font-semibold text-link underline underline-offset-3">
             {t(local ? "people.useMicrosoft" : "people.useLocal")}
           </button>
         )}
-      </div>
+      </fieldset>
     </Dialog>
   );
 }
@@ -132,8 +143,9 @@ type Filter = "all" | "withRole" | "waiting";
 const FILTERS: Record<Filter, (p: Person) => boolean> = {
   all: () => true,
   withRole: (p) => p.roles.length > 0,
-  waiting: (p) => p.authProvider === "entra" && !p.linked,
+  waiting: (p) => !p.lastSeenAt,
 };
+const isLocalAdmin = (p: Person) => p.authProvider === "local" && p.roles.includes("admin");
 
 const TH = "border-b border-line px-2.5 py-3 text-left text-xs font-semibold text-muted first:pl-[18px]";
 const TD = "border-b border-line px-2.5 py-3 group-last:border-b-0 first:pl-[18px]";
@@ -141,21 +153,12 @@ const TD = "border-b border-line px-2.5 py-3 group-last:border-b-0 first:pl-[18p
 export function PeoplePage() {
   const { t, i18n } = useTranslation();
   const { user: me, refresh } = useSession();
-  const [people, setPeople] = useState<Person[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  const { data, error, refresh: load } = useLive<{ users: Person[] }>("/api/users");
+  const people = data?.users;
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<Person | "new" | null>(null);
   const [removing, setRemoving] = useState<Person | null>(null);
-
-  const load = useCallback(() => {
-    setFailed(false);
-    get<{ users: Person[] }>("/api/users").then(
-      (r) => setPeople(r.users),
-      () => setFailed(true),
-    );
-  }, []);
-  useEffect(load, [load]);
 
   const signIn = (p: Person) => t(p.authProvider === "local" ? "people.localAccount" : p.linked ? "people.linked" : "people.waiting");
   const seen = (p: Person) => (p.lastSeenAt ? formatDateTime(p.lastSeenAt, i18n.language) : t("people.neverSeen"));
@@ -173,16 +176,14 @@ export function PeoplePage() {
           </Button>
         }
       />
-      {failed ? (
-        <LoadFailed onRetry={load} />
-      ) : !people || !shown ? (
-        <Loading />
+      {!people || !shown ? (
+        error ? <LoadFailed onRetry={load} /> : <Loading />
       ) : (
         <>
           <div className="mb-4 flex flex-wrap items-center gap-2.5">
             {(Object.keys(FILTERS) as Filter[]).map((f) => (
               <Pill key={f} on={filter === f} onClick={() => setFilter(f)}>
-                {t(`people.filters.${f}`)} {people.filter(FILTERS[f]).length}
+                {t(`people.filters.${f}`)} <span>{people.filter(FILTERS[f]).length}</span>
               </Pill>
             ))}
             <div className="relative ml-auto max-md:w-full md:w-64">
@@ -218,6 +219,11 @@ export function PeoplePage() {
                               {p.id === me?.id && <span className="font-normal text-muted"> ({t("people.you")})</span>}
                             </p>
                             {p.displayName && <p className="text-small text-muted">{p.username}</p>}
+                            {p.mailRefused && (
+                              <Chip tone="bad" className="mt-1.5">
+                                {t("people.mailRefused")}
+                              </Chip>
+                            )}
                             <div className="mt-2 md:hidden">
                               <RoleChips roles={p.roles} />
                             </div>
@@ -228,7 +234,7 @@ export function PeoplePage() {
                       <td className={cx(TD, "max-md:hidden")}>
                         <RoleChips roles={p.roles} />
                       </td>
-                      <td className={cx(TD, "max-lg:hidden")}>{FILTERS.waiting(p) ? <Chip tone="warn">{signIn(p)}</Chip> : signIn(p)}</td>
+                      <td className={cx(TD, "max-lg:hidden")}>{p.authProvider === "entra" && !p.linked ? <Chip tone="warn">{signIn(p)}</Chip> : signIn(p)}</td>
                       <td className={cx(TD, "whitespace-nowrap text-muted max-xl:hidden")}>{seen(p)}</td>
                       <td className={cx(TD, "text-right whitespace-nowrap max-md:align-top")}>
                         <span className="inline-flex max-md:flex-col">
@@ -252,11 +258,10 @@ export function PeoplePage() {
 
       {editing && (
         <PersonDialog
-          person={editing === "new" ? null : editing}
+          person={editing === "new" ? null : (people?.find((p) => p.id === editing.id) ?? editing)}
           onClose={() => setEditing(null)}
-          onSaved={() => {
-            setEditing(null);
-            load();
+          onSent={() => {
+            void load();
             void refresh(); // my own roles or the first password may have changed
           }}
         />
@@ -267,11 +272,11 @@ export function PeoplePage() {
           action={t("common.delete")}
           onClose={() => setRemoving(null)}
           onConfirm={async () => {
-            await del(`/api/users/${removing.id}`);
-            load();
+            await del(`/api/users/${removing.id}`).finally(load);
           }}
         >
           {t(removing.authProvider === "entra" ? "people.removeHint" : "people.removeLocalHint")} {removing.roles.length > 0 && t("people.removeWork")}
+          {isLocalAdmin(removing) && !people?.some((p) => p.id !== removing.id && isLocalAdmin(p)) && <strong className="mt-3 block">{t("people.removeLastLocal")}</strong>}
         </ConfirmDialog>
       )}
     </>

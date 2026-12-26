@@ -2,7 +2,8 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import * as oidc from "openid-client";
 import * as z from "zod";
 import type { PlatformContext } from "./context.js";
-import { HttpError } from "./context.js";
+import { HttpError, cookieName } from "./context.js";
+import { keepAnAdmin } from "./roles.js";
 import { oneLine } from "./text.js";
 
 /**
@@ -88,14 +89,6 @@ export interface SsoClaims {
   groups?: string[];
 }
 
-/** What an app can add to Microsoft sign-in: extra scopes (e.g. Graph Mail.Read) and a callback with the tokens. */
-export interface SsoHooks {
-  scopes?: () => string[];
-  onSignIn?: (userId: number, tokens: { access_token?: string; refresh_token?: string; expires_in?: number; scope?: string }, claims: SsoClaims) => void | Promise<void>;
-  /** Somebody saved the settings. */
-  onSave?: () => void;
-}
-
 const isGuest = (c: SsoClaims) =>
   [c.preferred_username, c.upn].some((n) => /#ext#/i.test(n ?? "")) || c.acct === 1 || (!!c.idp && !!c.tid && !c.idp.toLowerCase().includes(c.tid.toLowerCase()));
 
@@ -106,23 +99,9 @@ const isComplete = (c: SsoConfig) => !!c.tenantId && !!c.clientId && !!c.clientS
 export class SsoService {
   private cache: { key: string; config: oidc.Configuration; at: number } | null = null;
   private config: Readonly<SsoConfig> | null = null;
-  hooks: SsoHooks = {};
+  /** Somebody saved the settings. */
+  onSave?: () => void;
   constructor(private ctx: PlatformContext) {}
-
-  setHooks(h: SsoHooks) {
-    this.hooks = { ...this.hooks, ...h };
-  }
-
-  /** Scopes asked for at sign-in: OpenID plus what the app adds. */
-  scopes() {
-    return [...new Set(["openid", "profile", "email", ...(this.hooks.scopes?.() ?? [])])].join(" ");
-  }
-
-  /** New tokens from a refresh token (Entra rotates it: store the new one). */
-  async refresh(refreshToken: string, scope?: string) {
-    const config = await this.client();
-    return oidc.refreshTokenGrant(config, refreshToken, scope ? { scope } : undefined);
-  }
 
   /** Kept in memory (every page asks for it); `saveConfig` is the only way to change it. */
   getConfig(): Readonly<SsoConfig> {
@@ -148,6 +127,7 @@ export class SsoService {
   saveConfig(input: unknown) {
     const next = this.merge(input);
     if (next.enabled && !isComplete(next)) throw new HttpError(400, "sso_incomplete");
+    if (this.isEnabled() && !next.enabled) keepAnAdmin(this.ctx.db, false);
     this.ctx.settings.set(KEY, { ...next, clientSecret: next.clientSecret ? this.ctx.secrets.encrypt(next.clientSecret) : "" });
     this.config = null;
     this.cache = null;
@@ -244,32 +224,45 @@ interface FlowState {
 export const safeReturnTo = (v: unknown) => (typeof v === "string" && /^\/(?![/\\])[^\x00-\x20\\]*$/.test(v) ? v : "/");
 
 export function registerSso(app: FastifyInstance, ctx: PlatformContext, sso: SsoService, startSession: (req: FastifyRequest, reply: FastifyReply, userId: number) => void) {
-  const fail = (reply: FastifyReply, code: string) => {
-    reply.clearCookie(FLOW_COOKIE, { path: "/api/auth/sso" });
-    return reply.redirect(`/?sso_error=${encodeURIComponent(code)}`);
+  /** What went into the cookie when somebody left for Microsoft. Null when it is gone, or was not made here. */
+  const readFlow = (req: FastifyRequest) => {
+    try {
+      return JSON.parse(ctx.secrets.decrypt(req.cookies[cookieName(req, FLOW_COOKIE)] ?? "")) as FlowState;
+    } catch {
+      return null;
+    }
+  };
+  /** With `__Host-` in the name (cookieName) a cookie has to have the path "/" and `secure`, also to take it away. */
+  const forgetFlow = (reply: FastifyReply) => reply.clearCookie(cookieName(reply.request, FLOW_COOKIE), { path: "/", secure: reply.request.protocol === "https" });
+  /** Back to the page somebody wanted, so it is still there for the next try. The sign-in page shows the reason. */
+  const fail = (reply: FastifyReply, code: string, returnTo = "/") => {
+    forgetFlow(reply);
+    const page = returnTo.split("#")[0]!;
+    return reply.redirect(`${page}${page.includes("?") ? "&" : "?"}sso_error=${encodeURIComponent(code)}`);
   };
 
   app.get("/api/auth/sso/login", async (req, reply) => {
-    if (!sso.isEnabled()) return fail(reply, "disabled");
+    const returnTo = safeReturnTo((req.query as { returnTo?: string }).returnTo);
+    if (!sso.isEnabled()) return fail(reply, "disabled", returnTo);
     const cfg = sso.getConfig();
     let config: oidc.Configuration;
     try {
       config = await sso.client(cfg);
     } catch (err) {
       ctx.log.error({ err }, "Microsoft sign-in: discovery failed");
-      return fail(reply, "provider_unreachable");
+      return fail(reply, "provider_unreachable", returnTo);
     }
     const flow: FlowState = {
       state: oidc.randomState(),
       nonce: oidc.randomNonce(),
       verifier: oidc.randomPKCECodeVerifier(),
-      returnTo: safeReturnTo((req.query as { returnTo?: string }).returnTo),
+      returnTo,
       redirectUri: sso.redirectUri(req, cfg),
       exp: Date.now() + FLOW_TTL_MS,
     };
     const url = oidc.buildAuthorizationUrl(config, {
       redirect_uri: flow.redirectUri,
-      scope: sso.scopes(),
+      scope: "openid profile email",
       response_type: "code",
       state: flow.state,
       nonce: flow.nonce,
@@ -278,8 +271,8 @@ export function registerSso(app: FastifyInstance, ctx: PlatformContext, sso: Sso
       prompt: "select_account",
     });
     // Lax so the browser sends it back on the top-level redirect from login.microsoftonline.com.
-    reply.setCookie(FLOW_COOKIE, ctx.secrets.encrypt(JSON.stringify(flow)), {
-      path: "/api/auth/sso",
+    reply.setCookie(cookieName(req, FLOW_COOKIE), ctx.secrets.encrypt(JSON.stringify(flow)), {
+      path: "/",
       httpOnly: true,
       sameSite: "lax",
       secure: flow.redirectUri.startsWith("https:"),
@@ -290,21 +283,15 @@ export function registerSso(app: FastifyInstance, ctx: PlatformContext, sso: Sso
 
   app.get(SSO_CALLBACK_PATH, async (req, reply) => {
     const q = req.query as Record<string, string | undefined>;
+    const flow = readFlow(req);
     if (q.error) {
       ctx.log.warn({ error: q.error, description: q.error_description }, "Microsoft sign-in returned an error");
-      return fail(reply, q.error === "access_denied" ? "access_denied" : "provider_error");
+      return fail(reply, q.error === "access_denied" ? "access_denied" : "provider_error", flow?.returnTo);
     }
-    let flow: FlowState;
-    try {
-      flow = JSON.parse(ctx.secrets.decrypt(req.cookies[FLOW_COOKIE] ?? "")) as FlowState;
-      if (!flow.state || flow.exp < Date.now()) throw new Error("expired");
-    } catch {
-      return fail(reply, "flow_expired");
-    }
+    if (!flow || flow.exp < Date.now()) return fail(reply, "flow_expired", flow?.returnTo);
     const cfg = sso.getConfig();
-    if (!sso.isEnabled()) return fail(reply, "disabled");
+    if (!sso.isEnabled()) return fail(reply, "disabled", flow.returnTo);
     let claims: SsoClaims;
-    let tokenSet: Parameters<NonNullable<SsoHooks["onSignIn"]>>[1] = {};
     try {
       const config = await sso.client(cfg);
       const current = new URL(flow.redirectUri);
@@ -316,22 +303,18 @@ export function registerSso(app: FastifyInstance, ctx: PlatformContext, sso: Sso
         idTokenExpected: true,
       });
       claims = tokens.claims() as unknown as SsoClaims;
-      tokenSet = { access_token: tokens.access_token, refresh_token: tokens.refresh_token, expires_in: tokens.expires_in, scope: tokens.scope };
     } catch (err) {
       ctx.log.warn({ err }, "Microsoft sign-in: token exchange or validation failed");
-      return fail(reply, "token_invalid");
+      // Then Microsoft refuses this app itself, such as with a client secret that has expired. Trying again does not help.
+      const refused = ["invalid_client", "unauthorized_client"].includes((err as { error?: string }).error ?? "");
+      return fail(reply, refused ? "provider_error" : "token_invalid", flow.returnTo);
     }
     const res = sso.resolveUser(claims, cfg, /^\s*nl\b/i.test(req.headers["accept-language"] ?? "") ? "nl" : "en");
     if (!res.ok) {
       ctx.log.warn({ username: claims.preferred_username, reason: res.error }, "Microsoft sign-in refused");
-      return fail(reply, res.error);
+      return fail(reply, res.error, flow.returnTo);
     }
-    reply.clearCookie(FLOW_COOKIE, { path: "/api/auth/sso" });
-    try {
-      await sso.hooks.onSignIn?.(res.userId, tokenSet, claims);
-    } catch (err) {
-      ctx.log.warn({ err }, "Microsoft sign-in: app hook failed");
-    }
+    forgetFlow(reply);
     startSession(req, reply, res.userId);
     return reply.redirect(flow.returnTo);
   });
@@ -344,7 +327,7 @@ export function registerSso(app: FastifyInstance, ctx: PlatformContext, sso: Sso
   }));
   app.put("/api/settings/sso", async (req) => {
     sso.saveConfig(req.body);
-    sso.hooks.onSave?.();
+    sso.onSave?.();
     return { ...sso.getPublicConfig(), redirectUri: sso.redirectUri(req), callbackPath: SSO_CALLBACK_PATH };
   });
   app.post("/api/settings/sso/test", async (req) => {

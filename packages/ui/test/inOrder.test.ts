@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { showsPerson } from "../src/api.ts";
 import { inOrder } from "../src/inOrder.ts";
 
 /** A server that answers when the test says so. */
@@ -46,4 +47,21 @@ test("calls with time between them each give their answer", async () => {
   const save = inOrder();
   assert.equal(await save(async () => 1), 1);
   assert.equal(await save(async () => 2), 2);
+});
+
+test("what still waits when somebody else sits down behind the screen does not go in their name", async () => {
+  const { asked, answer, call } = server();
+  const save = inOrder();
+  showsPerson(7);
+  const first = save(call("a"));
+  const second = save(call("b"));
+  await settle();
+  showsPerson(); // the session ended
+  showsPerson(8);
+  answer.a!.fail(new Error("no connection"));
+  await assert.rejects(first, /no connection/);
+  await settle();
+  assert.deepEqual(asked, ["a"]);
+  assert.equal(await second, null);
+  showsPerson();
 });

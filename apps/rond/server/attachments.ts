@@ -1,15 +1,20 @@
 import { HttpError, isStaff, type Platform } from "@rond/platform";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readdirSync, renameSync, rmSync, statfsSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, statfsSync, writeFileSync } from "node:fs";
 import { open, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { buffer } from "node:stream/consumers";
 import * as z from "zod";
-import { readImageFile, type ImageInfo } from "./images.js";
+import { readImage, readImageFile, type ImageInfo } from "./images.js";
 import { maySee, type TicketState } from "./ticket-rules.js";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const MAX_PIXELS = 50_000_000;
+/** The small version of a picture, for the tiles. It lies next to the large one. */
+const SMALL = ".small";
+const MAX_SMALL_BYTES = 100 * 1000;
+const MAX_SMALL_SIDE = 1000;
 const MAX_PER_MESSAGE = 6;
 /** Uploads somebody can have that are not in a ticket yet. */
 const MAX_UNUSED = 20;
@@ -47,7 +52,31 @@ function contentDisposition(name: string) {
   return `inline; filename="${name.replace(/[^\w.-]/g, "_")}"; filename*=UTF-8''${encoded}`;
 }
 
-/** Screenshots: one row in the database and one file, named after the random id. */
+/** What someone sends, as long as it fits. The rest is read as well, or the sender never gets to the answer. */
+async function* upTo(max: number, data: AsyncIterable<Buffer>) {
+  let size = 0;
+  try {
+    for await (const piece of data) {
+      size += piece.length;
+      if (size <= max) yield piece;
+    }
+  } catch (err) {
+    // The sender went away halfway. Nobody gets this answer, and it is no reason for an error in the log.
+    throw (err as NodeJS.ErrnoException).code === "ECONNRESET" ? new HttpError(400, "attachment_incomplete") : err;
+  }
+  if (size > max) throw new HttpError(413, "attachment_too_large");
+}
+
+/** A small version. That one fits in the memory. */
+async function readSmall(data: AsyncIterable<Buffer>) {
+  const picture = await buffer(upTo(MAX_SMALL_BYTES, data));
+  const image = readImage((at, length) => picture.subarray(at, at + length));
+  if (image?.type !== "image/jpeg") throw new HttpError(415, "attachment_type");
+  if (!image.width || !image.height || Math.max(image.width, image.height) > MAX_SMALL_SIDE) throw new HttpError(400, "attachment_dimensions");
+  return picture;
+}
+
+/** Screenshots: one row in the database and one file, named after the random id, often with a small version next to it. */
 export class AttachmentStore {
   private dir: string;
   constructor(private platform: Platform) {
@@ -63,6 +92,11 @@ export class AttachmentStore {
     return join(this.dir, id);
   }
 
+  /** Pictures are written outside the folder, so a backup never meets half a file. */
+  private temporary(id: string) {
+    return join(this.platform.ctx.config.dataDir, `.attachment-${id}`);
+  }
+
   hasRoom() {
     const { bavail, bsize } = statfsSync(this.dir);
     return bavail * bsize >= DISK_RESERVE;
@@ -75,21 +109,13 @@ export class AttachmentStore {
   /** Takes in a picture. It goes straight to the disk, so the memory does not fill up when many come in at the same time. */
   async add(userId: number, givenName: string, data: AsyncIterable<Buffer>): Promise<Attachment> {
     const id = randomBytes(16).toString("hex");
-    // Written outside the folder, so a backup never meets half a file.
-    const temporary = join(this.platform.ctx.config.dataDir, `.attachment-${id}`);
-    let size = 0;
-    const upToTheLimit = async function* () {
-      for await (const piece of data) {
-        size += piece.length;
-        if (size <= MAX_BYTES) yield piece; // the rest is read as well, or the sender never gets to the answer
-      }
-    };
+    const temporary = this.temporary(id);
     try {
-      await writeFile(temporary, upToTheLimit(), { mode: 0o640, flag: "wx" });
-      if (size > MAX_BYTES) throw new HttpError(413, "attachment_too_large");
+      await writeFile(temporary, upTo(MAX_BYTES, data), { mode: 0o640, flag: "wx" });
       const image = readImageFile(temporary);
       if (!image) throw new HttpError(415, "attachment_type");
       if (!image.width || !image.height || image.width * image.height > MAX_PIXELS) throw new HttpError(400, "attachment_dimensions");
+      const { size } = statSync(temporary);
       const attachment: Attachment = { id, name: fileName(givenName, image.type), size, ...image };
       // No await from here on: nothing can come between the count, the file and the row.
       if (this.unusedOf(userId) >= MAX_UNUSED) throw new HttpError(429, "too_many_uploads");
@@ -100,10 +126,27 @@ export class AttachmentStore {
       return attachment;
     } catch (err) {
       for (const file of [temporary, this.path(id)]) rmSync(file, { force: true });
-      // The sender went away halfway. Nobody gets this answer, and it is no reason for an error in the log.
-      if ((err as NodeJS.ErrnoException).code === "ECONNRESET") throw new HttpError(400, "attachment_incomplete");
       throw err;
     }
+  }
+
+  /** Puts a small version next to a picture. The first one stays: a backup can be reading it. */
+  addSmall(id: string, picture: Buffer) {
+    if (existsSync(this.path(id + SMALL))) return;
+    const temporary = this.temporary(id);
+    try {
+      writeFileSync(temporary, picture, { mode: 0o640 });
+      renameSync(temporary, this.path(id + SMALL));
+    } finally {
+      rmSync(temporary, { force: true });
+    }
+  }
+
+  /** The file of a picture and what it is: the small version when that is wanted and there is one, or else the large one. */
+  async find(row: Row, small: boolean) {
+    const file = small && (await open(this.path(row.id + SMALL)).catch(() => null));
+    if (file) return { file, type: "image/jpeg", size: (await file.stat()).size, name: fileName(row.name, "image/jpeg") };
+    return { ...row, file: await open(this.path(row.id)).catch(() => null) };
   }
 
   /** Puts uploads of `userId` in a report (`messageId` null) or a message. Call it in the transaction that makes that. */
@@ -119,14 +162,14 @@ export class AttachmentStore {
   /** Call it after the rows are gone for good. While a backup runs the files stay: it counts on what it saw at the start. */
   removeFiles(ids: string[]) {
     if (this.platform.backup.isRunning) return; // cleanUp takes them later
-    for (const id of ids) rmSync(this.path(id), { force: true });
+    for (const name of ids.flatMap((id) => [id, id + SMALL])) rmSync(this.path(name), { force: true });
   }
 
   /** Deletes uploads that were never used, and files that no row knows about (deleted during a backup, or a stop halfway). */
   cleanUp() {
     this.db.prepare("DELETE FROM attachments WHERE ticket_id IS NULL AND created_at < ?").run(new Date(Date.now() - UNUSED_HOURS * 60 * 60_000).toISOString());
     const known = new Set((this.db.prepare("SELECT id FROM attachments").all() as { id: string }[]).map((r) => r.id));
-    this.removeFiles(readdirSync(this.dir).filter((name) => !known.has(name)));
+    this.removeFiles(readdirSync(this.dir).map((name) => name.replace(SMALL, "")).filter((id) => !known.has(id)));
   }
 
   /** At the start and then every hour. */
@@ -163,6 +206,13 @@ export async function registerAttachments(server: FastifyInstance, platform: Pla
     const allowed = row.ticket_id === null ? row.uploader_id === user!.id : maySee(row, user!) && (!row.internal || isStaff(user));
     return allowed ? row : undefined;
   };
+  /** Your own upload, for as long as it is not in a ticket. */
+  const unused = (id: string, req: FastifyRequest) => {
+    const row = mayRead(id, req);
+    if (!row) throw new HttpError(404, "not_found");
+    if (row.ticket_id !== null) throw new HttpError(403, "forbidden");
+    return row;
+  };
 
   await server.register(async (scope) => {
     scope.removeAllContentTypeParsers();
@@ -192,25 +242,33 @@ export async function registerAttachments(server: FastifyInstance, platform: Pla
       },
     );
 
-    scope.get<{ Params: { id: string } }>(
-      "/api/attachments/:id",
-      {
+    scope.put<{ Params: { id: string } }>("/api/attachments/:id/small", async (req) => {
+      const picture = await readSmall(req.raw);
+      if (!store.hasRoom()) throw new HttpError(507, "disk_full");
+      const { id } = unused(req.params.id, req); // not before it is all in: the report can be sent meanwhile
+      store.addSmall(id, picture);
+      return { ok: true };
+    });
+
+    for (const small of [false, true])
+      // HEAD here as well: the one that Fastify makes by itself reads the whole picture to count it.
+      scope.route<{ Params: { id: string } }>({
+        method: ["GET", "HEAD"],
+        url: `/api/attachments/:id${small ? "/small" : ""}`,
         // On top of the policy that is on everything: if a browser ever sees a page in this file, nothing in it works.
         onSend: async (_req, reply) => void reply.header("Content-Security-Policy", `${String(reply.getHeader("content-security-policy"))}, sandbox; default-src 'none'`),
-      },
-      async (req, reply) => {
-        const row = mayRead(req.params.id, req);
-        const file = row && (await open(store.path(row.id)).catch(() => null));
-        if (!row || !file) throw new HttpError(404, "not_found");
-        reply.type(row.type).header("Content-Length", row.size).header("Content-Disposition", contentDisposition(row.name));
-        return reply.send(file.createReadStream());
-      },
-    );
+        handler: async (req, reply) => {
+          const row = mayRead(req.params.id, req);
+          const picture = row && (await store.find(row, small));
+          if (!picture?.file) throw new HttpError(404, "not_found");
+          reply.type(picture.type).header("Content-Length", picture.size).header("Content-Disposition", contentDisposition(picture.name));
+          if (req.method === "HEAD") return void (await picture.file.close());
+          return reply.send(picture.file.createReadStream());
+        },
+      });
 
     scope.delete<{ Params: { id: string } }>("/api/attachments/:id", async (req) => {
-      const row = mayRead(req.params.id, req);
-      if (!row) throw new HttpError(404, "not_found");
-      if (row.ticket_id !== null) throw new HttpError(403, "forbidden");
+      const row = unused(req.params.id, req);
       db.prepare("DELETE FROM attachments WHERE id = ?").run(row.id);
       store.removeFiles([row.id]);
       return { ok: true };

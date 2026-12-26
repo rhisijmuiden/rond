@@ -15,6 +15,6 @@ export function AnswersBadge() {
 export function OpenBadge() {
   const { t } = useTranslation();
   const { open = 0, assignedUnread = 0 } = useCounts() ?? {};
-  const label = [t("app.open", { count: open }), assignedUnread > 0 && t("app.answers", { count: assignedUnread })].filter(Boolean).join(", ");
+  const label = [t("app.open", { count: open }), assignedUnread > 0 && t("app.news", { count: assignedUnread })].filter(Boolean).join(", ");
   return <NavCount news={assignedUnread > 0} value={open} label={label} />;
 }

@@ -1,6 +1,6 @@
 import { Alert, Card, LoadFailed, Loading, PageHeader, Pill, Ring, buttonClass, cx, useLive, useSession } from "@rond/ui";
 import { X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
 import type { Person, TicketList, TicketSummary } from "../contract";
@@ -9,6 +9,7 @@ import { DoneList } from "../tickets/DoneList";
 import { FILTERS, arrivals, isOn, matching, type Filter } from "../tickets/list";
 import { peopleIn, shortNames } from "../tickets/names";
 import { Orbit } from "../tickets/Orbit";
+import { TicketLink } from "../tickets/parts";
 import { COLUMNS, TicketRow } from "../tickets/TicketRow";
 
 /** The last tickets that came in while the page was open. */
@@ -40,23 +41,35 @@ function OpenList({ tickets, filter, person }: { tickets: TicketSummary[]; filte
   const { user } = useSession();
   const take = useTake();
   const arrived = useArrivals(tickets);
-  const [outcome, setOutcome] = useState<(Outcome & { id: number }) | null>(null);
+  const [outcome, setOutcome] = useState<(Outcome & { id: number; /** How the ticket was then. */ at: string }) | null>(null);
   const [pointed, setPointed] = useState<number | null>(null);
   const shown = person ? tickets.filter((ticket) => isOn(ticket, person.id)) : matching(tickets, filter, user!.id);
   const names = useMemo(() => shortNames(peopleIn(tickets)), [tickets]);
 
-  const takeOne = async (ticket: TicketSummary) => setOutcome({ ...(await take(ticket)), id: ticket.id });
+  const takenAt = useRef(-Infinity);
+  const takeOne = async (ticket: TicketSummary) => {
+    takenAt.current = performance.now();
+    setOutcome({ ...(await take(ticket)), id: ticket.id, at: ticket.updatedAt });
+  };
+  /** The line about it comes above the list and pushes the rows down. Who presses twice would take or open another one. */
+  const ignoreSecondPress = (e: MouseEvent) => {
+    if (performance.now() - takenAt.current > 1_000) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  /** When the ticket has changed since, taking it did arrive and only the answer got lost. */
+  const over = outcome?.tone === "bad" && !tickets.some(({ id, updatedAt }) => id === outcome.id && updatedAt === outcome.at);
 
   return (
     <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px] min-[87rem]:grid-cols-[minmax(0,1fr)_420px]">
       <div className="min-w-0">
-        {outcome && (
-          // Far down in a long list nobody sees what is at the top, so what went wrong comes along.
-          <Alert tone={outcome.tone} className={cx("mb-4", outcome.tone !== "ok" && "sticky top-3 z-2 shadow-card")}>
-            {outcome.text}{" "}
-            <Link to={`/tickets/${outcome.id}`} className="font-semibold whitespace-nowrap underline underline-offset-3">
+        {outcome && !over && (
+          // Far down in a long list nobody sees what is at the top, so it comes along.
+          <Alert tone={outcome.tone} onClose={() => setOutcome(null)} className="sticky top-[calc(var(--standstill,0px)+0.75rem)] z-2 mb-4 shadow-float">
+            <span>{outcome.text}</span>{" "}
+            <TicketLink ticket={outcome.id} className="font-semibold whitespace-nowrap underline underline-offset-3">
               {t("tickets.view")}
-            </Link>
+            </TicketLink>
           </Alert>
         )}
         <Card className="@container overflow-hidden">
@@ -67,7 +80,7 @@ function OpenList({ tickets, filter, person }: { tickets: TicketSummary[]; filte
                   <span key={column}>{t(`tickets.columns.${column}`)}</span>
                 ))}
               </div>
-              <ul>
+              <ul onClickCapture={ignoreSecondPress}>
                 {shown.map((ticket) => (
                   <TicketRow key={ticket.id} ticket={ticket} names={names} arrived={arrived.some(({ id }) => id === ticket.id)} onTake={() => takeOne(ticket)} onPoint={setPointed} />
                 ))}
@@ -82,7 +95,7 @@ function OpenList({ tickets, filter, person }: { tickets: TicketSummary[]; filte
           {arrived[0] && <span key={arrived[0].id}>{t("tickets.arrived", { count: arrived.length, title: arrived[0].title })}</span>}
         </p>
       </div>
-      <div className="max-md:hidden xl:sticky xl:top-6">
+      <div className="max-md:hidden xl:sticky xl:top-[calc(var(--standstill,0px)+1.5rem)]">
         <Orbit tickets={tickets} names={names} pointed={pointed} />
       </div>
     </div>
@@ -125,7 +138,7 @@ export function TicketsPage() {
         </Pill>
         {person && (
           <Pill on aria-label={t("tickets.clearPerson", { name: person.name })} onClick={() => setParams({})} className="inline-flex items-center gap-1.5">
-            {person.name}
+            <span>{person.name}</span>
             <X className="size-3.5 shrink-0" aria-hidden />
           </Pill>
         )}
@@ -134,19 +147,12 @@ export function TicketsPage() {
         <DoneList query={params.get("q") ?? ""} onQuery={search} />
       ) : !data ? (
         error ? (
-          <LoadFailed onRetry={() => void refresh()} />
+          <LoadFailed onRetry={refresh} />
         ) : (
           <Loading />
         )
       ) : (
-        <>
-          {error !== null && (
-            <Alert tone="warn" className="mb-4">
-              {t("tickets.stale")}
-            </Alert>
-          )}
-          <OpenList tickets={data.tickets} filter={filter} person={person} />
-        </>
+        <OpenList tickets={data.tickets} filter={filter} person={person} />
       )}
     </>
   );

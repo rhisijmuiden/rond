@@ -211,14 +211,14 @@ test("sso: the name and address of a Microsoft account come from there, only the
 
 test("sso: forged state is rejected", async () => {
   const r = await signIn({ oid: "oid-x", preferred_username: "x@example.com" }, { tamperState: true });
-  assert.equal(r.location, "/?sso_error=token_invalid");
+  assert.equal(r.location, "/tickets?sso_error=token_invalid");
   assert.equal((await status(r.browser)).user, null);
 });
 
 const refused = async (claims: Record<string, unknown>, code: string) => {
   const before = (p.ctx.db.prepare("SELECT COUNT(*) AS n FROM users").get() as { n: number }).n;
   const r = await signIn(claims);
-  assert.equal(r.location, `/?sso_error=${code}`, JSON.stringify(claims));
+  assert.equal(r.location, `/tickets?sso_error=${code}`, JSON.stringify(claims));
   assert.equal((await status(r.browser)).user, null);
   assert.equal((p.ctx.db.prepare("SELECT COUNT(*) AS n FROM users").get() as { n: number }).n, before, "no account is made");
 };
@@ -271,7 +271,7 @@ test("sso: an address an admin added keeps its roles and is linked once", async 
 
 test("sso: a changed domain list also counts for people who already have an account", async () => {
   await saveSso({ allowedDomains: ["example.org"] });
-  assert.equal((await signIn({ oid: "oid-jan", preferred_username: "jan@example.com" })).location, "/?sso_error=domain_not_allowed");
+  assert.equal((await signIn({ oid: "oid-jan", preferred_username: "jan@example.com" })).location, "/tickets?sso_error=domain_not_allowed");
   // The local administrator keeps working as a fallback.
   assert.equal((await inject("POST", "/api/auth/login", {}, { username: "admin", password: "local-admin-pass" })).statusCode, 200);
 });
@@ -282,10 +282,40 @@ test("sso: returnTo stays on this site", async () => {
   for (const bad of ["//evil.example", "/\\evil.example", "/\t/evil.example", "/\n/evil.example", "https://evil.example", "evil", "", undefined, ["/a"]]) assert.equal(safeReturnTo(bad), "/", String(bad));
 });
 
+test("sso: whoever does not get in is back at the page that was wanted, for another try", async () => {
+  const browser: Record<string, string> = {};
+  const back = async (query: string) => String((await inject("GET", `/api/auth/sso/callback?${query}`, browser)).headers.location);
+  await inject("GET", `/api/auth/sso/login?returnTo=${encodeURIComponent("/tickets/12?who=4#last")}`, browser);
+  assert.equal(await back("error=access_denied"), "/tickets/12?who=4&sso_error=access_denied");
+  assert.deepEqual(browser, {}, "the cookie is gone");
+  assert.equal(await back("error=server_error"), "/?sso_error=provider_error", "and with it the page");
+});
+
+test("sso: an expired client secret is for an admin to solve, trying again does not help", async () => {
+  assert.equal((await saveSso({ clientSecret: "expired", allowedDomains: ["example.org"] })).statusCode, 200);
+  assert.equal((await signIn({ oid: "oid-jan", preferred_username: "jan@example.org" })).location, "/tickets?sso_error=provider_error");
+  assert.equal((await saveSso()).statusCode, 200);
+});
+
 test("sso: a flow cookie that was not made here does not count", async () => {
   const flow = { state: "s", nonce: "n", verifier: "v".repeat(43), returnTo: "https://evil.example.com/", redirectUri: "https://rond.example.com/api/auth/sso/callback", exp: Date.now() + 60_000 };
   next = { oid: "oid-jan", preferred_username: "jan@example.com" };
   nonce = "n";
-  const cb = await inject("GET", "/api/auth/sso/callback?code=good-code&state=s", { rond_sso_flow: encodeURIComponent(JSON.stringify(flow)) });
+  const cb = await inject("GET", "/api/auth/sso/callback?code=good-code&state=s", { "__Host-rond_sso_flow": encodeURIComponent(JSON.stringify(flow)) });
   assert.equal(cb.headers.location, "/?sso_error=flow_expired");
+});
+
+test("sso: an administrator who can sign in stays, whichever goes first: the last password or Microsoft", async () => {
+  await inject("POST", "/api/users", admin, { username: "boss@example.com", authProvider: "entra", roles: ["admin"] });
+  const { browser: boss } = await signIn({ oid: "oid-boss", preferred_username: "boss@example.com" });
+  const users = async () => JSON.parse((await inject("GET", "/api/users", boss)).body).users as { id: number; roles: string[]; authProvider: string }[];
+  const remove = async (id: number) => (await inject("DELETE", `/api/users/${id}`, boss)).body;
+  for (const u of await users()) if (u.authProvider === "local" && u.roles.includes("admin")) assert.equal(await remove(u.id), '{"ok":true}');
+  const off = await inject("PUT", "/api/settings/sso", boss, ssoSettings({ enabled: false }));
+  assert.deepEqual([off.statusCode, JSON.parse(off.body).error], [400, "last_admin"]);
+  assert.ok((await status({})).sso, "still on");
+
+  const spare = JSON.parse((await inject("POST", "/api/users", boss, { username: "spare", password: "0123456789ab", roles: ["admin"] })).body);
+  assert.equal((await inject("PUT", "/api/settings/sso", boss, ssoSettings({ enabled: false }))).statusCode, 200);
+  assert.equal(JSON.parse(await remove(spare.id)).error, "last_admin");
 });

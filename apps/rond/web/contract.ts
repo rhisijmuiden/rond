@@ -52,6 +52,8 @@ export interface Ticket extends TicketSummary {
   attachments: Attachment[];
   /** Oldest first. */
   messages: Message[];
+  /** For staff only. false: the reporter has no mail address that works, and only sees a question when they look in Rond. */
+  reporterReachable?: boolean;
   /** The only thing that decides which buttons there are. */
   can: Record<Action, boolean>;
 }
@@ -65,6 +67,13 @@ export interface Counts {
   free?: number;
   assigned?: number;
   assignedUnread?: number;
+}
+
+export interface WaitingMail {
+  /** All mail that waits, once one was tried twice. */
+  waiting: number;
+  /** A code of `errors`, or what the mail server or Microsoft said. */
+  error: string | null;
 }
 
 export interface Category {
@@ -97,4 +106,6 @@ export interface Colleague extends Person {
 export interface Team {
   people: Colleague[];
   me: { mailNew: boolean };
+  /** Whether outgoing mail is on at all. */
+  mailEnabled: boolean;
 }

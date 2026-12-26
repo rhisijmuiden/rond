@@ -52,7 +52,7 @@ test("encoded /api paths still need the admin role", async () => {
   assert.equal((await call("GET", "/api/%73ettings/sso", undefined, op)).status, 403);
 });
 
-test("failed sign-ins are throttled per address and user name", async () => {
+test("failed sign-ins are throttled per address, per user name and per both", async () => {
   const { LoginThrottle } = await import("../src/auth.ts");
   let now = 0;
   const t = new LoginThrottle(() => now);
@@ -65,6 +65,16 @@ test("failed sign-ins are throttled per address and user name", async () => {
   assert.equal(t.blocked("10.0.0.1", "admin"), false, "the window passes");
   for (let i = 0; i < 50; i++) t.failed(`10.1.0.${i}`, "lead");
   assert.equal(t.blocked("10.9.9.9", "lead"), true, "50 failures from anywhere hold the user name back");
+  for (let i = 0; i < 30; i++) t.failed("10.2.0.1", `made-up-${i}`);
+  assert.equal(t.blocked("10.2.0.1", "anybody"), true, "30 failures from one address hold it back, whatever the names");
+  assert.equal(t.blocked("10.2.0.2", "anybody"), false);
+  for (const [network, other] of [["2001:db8:0:7:", "2001:db8:0:8:"], ["2001:db8::", "2001:db9::"]]) {
+    for (let i = 1; i <= 30; i++) t.failed(`${network}${i}:1:1:1`, `made-up-${i}`);
+    assert.equal(t.blocked(`${network}99:1:1:1`, "anybody"), true, `everything in ${network} is behind one connection`);
+    assert.equal(t.blocked(`${other}99:1:1:1`, "anybody"), false);
+  }
+  for (let i = 0; i < 30; i++) t.failed("::ffff:10.3.0.1", `made-up-${i}`); // IPv4 on a socket for both
+  assert.deepEqual(["::ffff:10.3.0.1", "::ffff:10.3.0.2"].map((ip) => t.blocked(ip, "anybody")), [true, false]);
   t.failed("10.0.0.1", "op");
   t.succeeded("10.0.0.1", "op");
   assert.equal(t.blocked("10.0.0.1", "op"), false);

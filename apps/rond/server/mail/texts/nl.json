@@ -2,20 +2,23 @@
   "someone": "Iemand",
   "open": "Openen in Rond",
   "footer": "Reageer in Rond: antwoorden op deze mail worden niet gelezen.",
+  "wrote": "Je krijgt deze mail omdat je hier zelf iets schreef.",
+  "picture": "Er hoort een afbeelding bij. Die zie je in Rond.",
+  "pictures": "Er horen {{count}} afbeeldingen bij. Die zie je in Rond.",
   "new": {
     "heading": "Nieuwe melding: {{category}}",
     "text": "{{actor}} heeft iets gemeld. Pak jij het op?",
-    "why": "Je krijgt deze mail omdat nieuwe meldingen in deze categorie bij jou binnenkomen. Dat kun je uitzetten in Rond."
+    "why": "Je krijgt deze mail omdat nieuwe meldingen in deze categorie bij jou binnenkomen. Dat kun je uitzetten in Rond, bij Team."
   },
   "moved": {
     "heading": "{{actor}} heeft deze melding verplaatst naar {{category}}",
     "text": "Er is nog niemand mee bezig. Pak jij hem op?",
-    "why": "Je krijgt deze mail omdat nieuwe meldingen in deze categorie bij jou binnenkomen. Dat kun je uitzetten in Rond."
+    "why": "Je krijgt deze mail omdat nieuwe meldingen in deze categorie bij jou binnenkomen. Dat kun je uitzetten in Rond, bij Team."
   },
   "returned": {
     "heading": "Deze melding is weer vrij",
-    "text": "Er is nu niemand mee bezig. Pak jij hem op?",
-    "why": "Je krijgt deze mail omdat je deze melding kunt oppakken. Mail over nieuwe meldingen kun je uitzetten in Rond."
+    "text": "Hij ligt nu bij niemand. Pak jij hem op?",
+    "why": "Je krijgt deze mail omdat je deze melding kunt oppakken. Mail over nieuwe meldingen kun je uitzetten in Rond, bij Team."
   },
   "assigned": {
     "heading": "{{actor}} heeft jou deze melding gegeven",
@@ -65,12 +68,12 @@
   "answer": {
     "heading": "{{actor}} heeft gereageerd",
     "text": "Er is een nieuw bericht van de melder:",
-    "why": "Je krijgt deze mail omdat deze melding bij jou ligt."
+    "why": "Je krijgt deze mail omdat je aan deze melding werkt."
   },
   "reopened": {
     "heading": "Deze melding is weer open",
     "text": "Het is nog niet opgelost, zegt {{actor}}:",
-    "why": "Je krijgt deze mail omdat deze melding bij jou ligt."
+    "why": "Je krijgt deze mail omdat je aan deze melding werkt."
   },
   "closedByReporter": {
     "heading": "{{actor}} heeft deze melding afgerond",

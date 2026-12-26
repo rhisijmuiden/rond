@@ -18,25 +18,36 @@ test("people: create, change, delete", async () => {
   const made = await admin("POST", "/api/users", { username: "jan", authProvider: "local", password: "0123456789ab", roles: ["lead", "fixer"], displayName: "Jan Jansen", language: "nl" });
   assert.equal(made.status, 200);
   assert.deepEqual({ ...made.body, id: 0, createdAt: "" }, {
-    id: 0, username: "jan", displayName: "Jan Jansen", email: null, roles: ["fixer", "lead"], language: "nl", authProvider: "local", linked: false, createdAt: "", lastSeenAt: null,
+    id: 0, username: "jan", displayName: "Jan Jansen", email: null, roles: ["fixer", "lead"], language: "nl", authProvider: "local", linked: false, createdAt: "", lastSeenAt: null, mailRefused: false,
   });
   assert.match(made.body.createdAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
   assert.equal((await admin("POST", "/api/users", { username: "JAN", password: "0123456789ab", roles: [] })).body.error, "username_taken");
   assert.equal((await admin("POST", "/api/users", { username: "piet", password: "short", roles: [] })).body.error, "password_too_short");
   assert.equal((await admin("POST", "/api/users", { username: "piet", password: "0123456789ab", roles: ["boss"] })).status, 400);
-  // A request without roles must not quietly make someone a customer.
-  assert.equal((await admin("PUT", `/api/users/${made.body.id}`, { displayName: "Jan" })).status, 400);
 
-  const jan = await signedIn(t.p, { username: "jan", password: "0123456789ab" });
+  const jan = await signedIn(t.p, { username: "jan ", password: "0123456789ab" }); // phones put a space after a word
   await jan("GET", "/api/auth/status");
   assert.ok((await list()).find((u) => u.username === "jan")!.lastSeenAt);
-  // Fields that are not sent stay as they are.
+  // Fields that are not sent stay as they are: another admin can have changed them since.
+  const renamed = await admin("PUT", `/api/users/${made.body.id}`, { displayName: "Jan" });
+  assert.deepEqual([renamed.body.displayName, renamed.body.language, renamed.body.roles], ["Jan", "nl", ["fixer", "lead"]]);
+  assert.equal((await jan("GET", "/api/system/info")).status, 200, "with the same roles somebody stays signed in");
   const changed = await admin("PUT", `/api/users/${made.body.id}`, { roles: ["fixer"], password: "another password" });
-  assert.deepEqual([changed.body.displayName, changed.body.language, changed.body.roles], ["Jan Jansen", "nl", ["fixer"]]);
+  assert.deepEqual([changed.body.displayName, changed.body.language, changed.body.roles], ["Jan", "nl", ["fixer"]]);
   assert.equal((await jan("GET", "/api/system/info")).status, 401, "a new password ends the sessions");
 
   assert.equal((await admin("DELETE", `/api/users/${made.body.id}`)).status, 200);
   assert.equal((await admin("DELETE", `/api/users/${made.body.id}`)).status, 404);
+});
+
+test("people: whose address the mail server refuses, until there is another one", async () => {
+  const { id } = (await admin("POST", "/api/users", { username: "eva@example.com", authProvider: "local", password: "0123456789ab", roles: [], email: "vea@example.com" })).body;
+  const refuse = (address: string) => t.p.ctx.db.prepare("UPDATE users SET mail_refused = ? WHERE id = ?").run(address, id);
+  refuse("vea@example.com");
+  assert.equal((await admin("PUT", `/api/users/${id}`, { displayName: "Eva" })).body.mailRefused, true);
+  assert.equal((await admin("PUT", `/api/users/${id}`, { email: null })).body.mailRefused, false);
+  refuse("eva@example.com"); // without an address in the account it is the user name
+  assert.equal((await admin("PUT", `/api/users/${id}`, { displayName: null })).body.mailRefused, true);
 });
 
 test("a name is one line that reads in one direction, or it could pose as something else in a mail", async () => {
@@ -62,6 +73,9 @@ test("people: the last administrator stays", async () => {
 
   // A Microsoft account that never signed in may be a typing error, so it does not count yet.
   t.p.ctx.db.prepare("INSERT INTO users (username, password_hash, roles, auth_provider) VALUES ('typo@example.com', '!', '[\"admin\"]', 'entra')").run();
+  assert.equal((await admin("PUT", `/api/users/${me}`, { roles: [] })).body.error, "last_admin");
+  // Nor does one that did, because signing in with Microsoft is off here.
+  t.p.ctx.db.prepare("INSERT INTO users (username, password_hash, roles, auth_provider, external_id) VALUES ('boss@example.com', '!', '[\"admin\"]', 'entra', 'tenant:boss')").run();
   assert.equal((await admin("PUT", `/api/users/${me}`, { roles: [] })).body.error, "last_admin");
 
   await admin("POST", "/api/users", { username: "second", password: "0123456789ab", roles: ["admin"] });

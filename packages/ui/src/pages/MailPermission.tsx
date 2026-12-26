@@ -3,10 +3,9 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { ApiError, get } from "../api";
-import { Alert, Button, CopyValue, Field, Input, Loading, SettingsCard, buttonClass } from "../components/ui";
+import { Alert, Button, CopyValue, Field, Input, Loading, More, SettingsCard, buttonClass } from "../components/ui";
 import { useErrorText } from "../errors";
 import { otherMailboxCommand, permissionCommands } from "../powershell";
-import { useSession } from "../session";
 
 interface App {
   clientId: string;
@@ -19,16 +18,15 @@ const SIGN_IN = ["mail_needs_app", "mail_app_secret", "mail_app_unknown"];
 /** As Windows is delivered, it runs no scripts and so loads no module. The first line changes that for this one window. */
 const INSTALL = "Set-ExecutionPolicy RemoteSigned -Scope Process -Force\nInstall-Module ExchangeOnlineManagement -Scope CurrentUser";
 const INSTALL_HELP = "https://learn.microsoft.com/powershell/exchange/exchange-online-powershell-v2";
-const DETAILS = "rounded-md border border-line px-4 py-3";
 
 /**
  * Microsoft has no page for a permission for one mailbox, so these are commands, filled in as far as possible. It takes
  * hours before they count, so when something is not saved yet, the page says when to do that.
  */
 export function MailPermission({ mailbox, saveWhen }: { mailbox: string; saveWhen: "now" | "later" | null }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const errorText = useErrorText();
-  const name = useSession().info!.app.name;
+  const name: string = i18n.options.interpolation!.defaultVariables!.app; // as in the texts: what the server tells can get lost on its way
   const [app, setApp] = useState<App | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [typedId, setTypedId] = useState("");
@@ -70,7 +68,7 @@ export function MailPermission({ mailbox, saveWhen }: { mailbox: string; saveWhe
           ) : (
             objectId && (
               <>
-                <ol className="list-decimal space-y-5 pl-5 marker:font-semibold">
+                <ol className="list-decimal space-y-5 pl-5 [overflow-wrap:anywhere] marker:font-semibold">
                   <li className="space-y-2">
                     <p>{t("mail.steps.install")}</p>
                     <CopyValue value={INSTALL} label="Install-Module" />
@@ -86,30 +84,26 @@ export function MailPermission({ mailbox, saveWhen }: { mailbox: string; saveWhe
                     <CopyValue value={permissionCommands(name, app.clientId, objectId, mailbox)} label={t("mail.commands")} />
                   </li>
                   <li>
-                    {t(app.everyMailbox ? "mail.steps.remove" : "mail.steps.wait")} {saveWhen && t(`mail.save.${saveWhen}`)}
+                    {t(app.everyMailbox ? "mail.steps.remove" : "mail.steps.wait")} {saveWhen && <span>{t(`mail.save.${saveWhen}`)}</span>}
                   </li>
                 </ol>
-                <details className={DETAILS}>
-                  <summary className="font-semibold">{t("mail.trouble")}</summary>
-                  <ul className="my-2 list-disc space-y-2 pl-5">
+                <More title={t("mail.trouble")}>
+                  <ul className="mb-3 list-disc space-y-2 pl-5">
                     <li>{t("mail.troubles.scripts")}</li>
                     <li>{t("mail.troubles.unknown")}</li>
                     <li>{t("mail.troubles.customization")}</li>
                     <li>{t("mail.troubles.scope")}</li>
                   </ul>
                   <CopyValue value={otherMailboxCommand(name, app.clientId, mailbox)} label="Set-ManagementScope" />
-                </details>
+                </More>
               </>
             )
           )}
           {!app.everyMailbox && (
-            <details className={DETAILS}>
-              <summary className="font-semibold">{t("mail.quick")}</summary>
-              <div className="mt-2 space-y-3">
-                <p>{t("mail.quickText")}</p>
-                <Alert tone="warn">{t("mail.quickWarning")}</Alert>
-              </div>
-            </details>
+            <More title={t("mail.quick")}>
+              <p className="mb-3">{t("mail.quickText")}</p>
+              <Alert tone="warn">{t("mail.quickWarning")}</Alert>
+            </More>
           )}
         </div>
       )}

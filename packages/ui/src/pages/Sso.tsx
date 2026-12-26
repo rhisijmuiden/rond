@@ -25,7 +25,7 @@ export function SsoPage() {
   const { t } = useTranslation();
   const { refresh } = useSession();
   // The People page and the start page follow this setting.
-  const form = useSettingsForm<SsoConfig>("/api/settings/sso", { toPayload, onSaved: refresh });
+  const form = useSettingsForm<SsoConfig>("/api/settings/sso", { toPayload, together: ["tenantId", "clientId", "clientSecret"], onSaved: refresh });
   const { draft: cfg, change, busy, run, payload } = form;
   const [alsoMail, setAlsoMail] = useState(false);
   useEffect(() => {

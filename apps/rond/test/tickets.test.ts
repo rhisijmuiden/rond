@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { TicketSummary } from "../server/ticket-view.ts";
+import type { Ticket, TicketSummary } from "../server/ticket-view.ts";
 import { ok, refused, report, somebody, startRond, upload, type Somebody, type TestPlatform } from "./helpers.ts";
 
 let t: TestPlatform;
@@ -123,7 +123,7 @@ test("passing on: give back, assign, ask for help", async () => {
   await refused(ask(jan.id), 400, "not_staff");
   await refused(ask(fixer.id), 409, "already_on_it");
   assert.equal((await ok(ask(helper.id))).messages.at(-1)!.kind, "event", "an empty text is no note");
-  await refused(ask(helper.id), 409, "already_on_it");
+  await refused(lead("POST", `/api/tickets/${id}/helpers`, { userId: helper.id }), 409, "already_on_it");
   ticket = await ok(helper("DELETE", `/api/tickets/${id}/helpers/${helper.id}`));
   assert.deepEqual([ticket.helpers, ticket.messages.at(-1)!.event], [[], { type: "helpEnded", person: helper.person }]);
   assert.equal((await ok(helper("DELETE", `/api/tickets/${id}/helpers/${helper.id}`))).messages.length, ticket.messages.length);
@@ -162,8 +162,156 @@ test("wrong input", async () => {
   assert.equal((await ok<object[]>(jan("GET", "/api/tickets/mine").then((r) => ({ ...r, body: r.body.tickets })))).length, 1);
 });
 
+const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
+
+test("a report that comes in again, because the answer got lost on the way back, is still one report", async () => {
+  const pictures = { attachmentIds: [await upload(jan), await upload(jan)] };
+  assert.equal(await report(jan, pictures), 1);
+  await act(fixer, 1, "take");
+  assert.equal(await report(jan, pictures), 1);
+  assert.deepEqual(await ids(jan, "/api/tickets/mine"), [1]);
+
+  const others = [{}, { title: "No light" }, { body: "Nor on 3" }, { categoryId: 2 }, { attachmentIds: [await upload(jan)] }];
+  for (const time of ["first", "again"]) for (const [i, other] of others.entries()) assert.equal(await report(jan, other), 2 + i, `${time} ${JSON.stringify(other)}`);
+  assert.equal(await report(fixer), 7, "somebody else with the same trouble");
+  t.p.ctx.db.prepare("UPDATE tickets SET created_at = ?").run(minutesAgo(11));
+  assert.equal(await report(jan), 8, "after ten minutes it is a new one");
+});
+
+test("also when the hour is full by then, or the category is gone", async () => {
+  for (let i = 1; i <= 20; i++) await report(jan, { title: `Report ${i}` });
+  assert.equal(await report(jan, { title: "Report 20" }), 20);
+  await ok(admin("PUT", "/api/settings/categories/1", { name: { en: "Studio" }, fixerIds: [], archived: true }));
+  assert.equal(await report(jan, { title: "Report 20" }), 20);
+});
+
+test("also when somebody moved it to another category meanwhile", async () => {
+  for (const [i, more] of [{}, { title: "With a photo", attachmentIds: [await upload(jan)] }].entries()) {
+    assert.equal(await report(jan, more), i + 1);
+    await ok(fixer("PATCH", `/api/tickets/${i + 1}`, { categoryId: 2 }));
+    assert.equal(await report(jan, more), i + 1);
+  }
+});
+
+test("a message that comes in again is still one message", async () => {
+  const id = await report(jan);
+  const picture = await upload(fixer);
+  const write = async (who: Somebody, message: object) => {
+    const { messages, status } = await act(who, id, "messages", message);
+    return [messages.length, status];
+  };
+  const question = { body: "Which studio?", waiting: true, attachmentIds: [picture] };
+  for (let i = 0; i < 2; i++) assert.deepEqual(await write(fixer, question), [1, "waiting"]);
+  for (let i = 0; i < 2; i++) assert.deepEqual(await write(jan, { body: "Studio 1" }), [2, "new"]);
+  await act(fixer, id, "take");
+  assert.deepEqual(await write(jan, { body: "Studio 1" }), [3, "busy"], "what happened meanwhile is no message");
+
+  // The same words, but it does something, or somebody else says them.
+  await ok(fixer("PATCH", `/api/tickets/${id}`, { status: "waiting" }));
+  assert.deepEqual(await write(jan, { body: "Studio 1" }), [5, "busy"], "an answer to a new question");
+  assert.deepEqual(await write(fixer, { body: "Studio 1" }), [6, "busy"]);
+  for (let i = 0; i < 2; i++) assert.deepEqual(await write(fixer, { body: "Studio 1", note: true }), [7, "busy"]);
+  assert.deepEqual(await write(fixer, { body: "Studio 1", waiting: true }), [8, "waiting"], "now it is a question");
+  assert.deepEqual(await write(fixer, { body: "Studio 1", note: true }), [9, "waiting"], "something was said after that note");
+  for (const n of [10, 11]) assert.deepEqual(await write(fixer, { body: "Studio 1", attachmentIds: [await upload(fixer)] }), [n, "waiting"], "one more photo");
+  t.p.ctx.db.prepare("UPDATE ticket_messages SET created_at = ?").run(minutesAgo(11));
+  assert.deepEqual(await write(fixer, { body: "Studio 1" }), [12, "waiting"]);
+  t.p.ctx.db.prepare("UPDATE ticket_messages SET created_at = ?").run(minutesAgo(11));
+  assert.deepEqual(await write(fixer, { body: "Studio 1" }), [13, "waiting"], "after ten minutes it is a new one");
+  await ok(lead("PUT", `/api/tickets/${id}/assignee`, { userId: null }));
+  t.p.ctx.db.prepare("UPDATE tickets SET reporter_id = ?, status = 'waiting' WHERE id = ?").run(fixer.id, id);
+  for (let i = 0; i < 2; i++) assert.deepEqual(await write(fixer, { body: "It is mine", note: true }), [15, "waiting"], "a note about your own report is no answer");
+});
+
+test("a note in between makes no difference for a reply, or the reporter could tell that there is one", async () => {
+  const id = await report(jan);
+  for (const reply of [{ body: "Studio 1" }, { body: "Like this", attachmentIds: [await upload(jan)] }]) {
+    await act(jan, id, "messages", reply);
+    await act(fixer, id, "messages", { body: "I will give them a call", note: true });
+    await act(jan, id, "messages", reply);
+  }
+  assert.deepEqual((await read(jan, id)).messages.map((m) => m.body), ["Studio 1", "Like this"]);
+});
+
+test("after it was closed the same words are news: it went wrong again", async () => {
+  const id = await report(jan);
+  const reply = { body: "Still nothing" };
+  await act(jan, id, "messages", reply);
+  await act(fixer, id, "close");
+  for (const time of ["first", "again"]) {
+    assert.equal(await report(jan), id + 1, time);
+    assert.equal((await act(jan, id, "messages", reply)).messages.length, 3, time);
+  }
+});
+
+test("the same pictures come in only once, so then it is the same one whatever happened since", async () => {
+  const pictures = { attachmentIds: [await upload(jan)] };
+  const reply = { body: "Like this", attachmentIds: [await upload(jan)] };
+  const id = await report(jan, pictures);
+  await act(jan, id, "messages", reply);
+  await act(fixer, id, "messages", { body: "And the other one?", waiting: true });
+  const { messages, status } = await act(jan, id, "messages", reply);
+  assert.deepEqual([messages.length, status], [2, "waiting"], "the new question is not answered yet");
+  await act(fixer, id, "close");
+  assert.equal((await act(jan, id, "messages", reply)).messages.length, 3);
+  assert.equal(await report(jan, pictures), id);
+});
+
+test("closing and opening again take pictures along, but only with a text", async () => {
+  const id = await report(jan);
+  const [a, b, c] = [await upload(fixer), await upload(fixer), await upload(jan)];
+  const said = (ticket: Ticket) => ticket.messages.map((m) => [m.event?.type ?? m.body, m.attachments.map((x) => x.id)]);
+  for (const body of [{ attachmentIds: [a] }, { body: " \n", attachmentIds: [a] }, { body: "Solved", attachmentIds: Array(7).fill(a) }]) await refused(fixer("POST", `/api/tickets/${id}/close`, body), 400, "validation_failed");
+  await refused(fixer("POST", `/api/tickets/${id}/close`, { body: "Solved", attachmentIds: [a, c] }), 400, "attachment_unknown");
+  assert.deepEqual([(await read(fixer, id)).status, said(await read(fixer, id))], ["new", []], "all of it or nothing");
+  assert.deepEqual(said(await act(fixer, id, "close", { body: "Solved", attachmentIds: [b, a] })), [["Solved", [b, a]], ["closed", []]]);
+  await refused(jan("POST", `/api/tickets/${id}/reopen`, { attachmentIds: [c] }), 400, "validation_failed");
+  assert.deepEqual(said(await act(jan, id, "reopen", { body: "Not this one", attachmentIds: [c] })).slice(2), [["reopened", []], ["Not this one", [c]]]);
+});
+
+test("closing or opening again does not repeat words that are in already, and a reply after it does not either", async () => {
+  for (const title of ["Only words", "With a picture"]) {
+    const id = await report(jan, { title });
+    for (const [who, action, body] of [[fixer, "close", "Solved"], [jan, "reopen", "It is back"]] as const) {
+      const words = { body, attachmentIds: title === "Only words" ? [] : [await upload(who)] };
+      // Every answer got lost on its way back, so the words are still in the box and go along with the next button.
+      for (const button of ["messages", action, "messages"]) await act(who, id, button, words);
+    }
+    assert.deepEqual((await read(jan, id)).messages.map((m) => m.event?.type ?? m.body), ["Solved", "closed", "It is back", "reopened"], title);
+  }
+});
+
+test("closing or opening again that comes in once more changes nothing", async () => {
+  const id = await report(jan);
+  const solved = { body: "Solved", attachmentIds: [await upload(fixer)] };
+  const back = { body: "It is back", attachmentIds: [await upload(jan)] };
+  const lines = async (who: Somebody, action: string, words?: object) => (await act(who, id, action, words)).messages.length;
+  for (const words of [solved, solved, undefined]) assert.equal(await lines(fixer, "close", words), 2);
+  await act(fixer, id, "messages", { body: "Between us", note: true });
+  for (const [who, words] of [[helper, undefined], [helper, { body: "Solved" }], [fixer, { body: "Solved" }], [fixer, { ...solved, body: "And the light too" }], [fixer, { body: "Between us" }]] as const) await refused(who("POST", `/api/tickets/${id}/close`, words), 409, "ticket_closed");
+  for (const words of [back, back]) assert.equal(await lines(jan, "reopen", words), 4);
+  await refused(jan("POST", `/api/tickets/${id}/reopen`, { body: "And the light" }), 409, "ticket_open");
+  assert.equal(await lines(fixer, "close", solved), 6, "it was open, so it closes once more");
+  t.p.ctx.db.prepare("UPDATE ticket_messages SET created_at = ?").run(minutesAgo(11));
+  await refused(fixer("POST", `/api/tickets/${id}/close`, { body: "Solved" }), 409, "ticket_closed");
+});
+
+test("asking a colleague that comes in again changes nothing", async () => {
+  const id = await report(jan);
+  const lines = async (who: Somebody, to: Somebody, body?: string) => (await act(who, id, "helpers", { userId: to.id, body })).messages.length;
+  for (const time of ["first", "again"]) assert.equal(await lines(fixer, helper, "Do you have a cable?"), 2, time);
+  await act(jan, id, "messages", { body: "Studio 1" });
+  assert.equal(await lines(fixer, helper, "Do you have a cable?"), 3, "whatever was said since");
+  for (const time of ["first", "again"]) assert.equal(await lines(fixer, lead), 4, time);
+  const ask = (who: Somebody, body?: string) => who("POST", `/api/tickets/${id}/helpers`, { userId: helper.id, body });
+  await refused(ask(lead, "Do you have a cable?"), 409, "already_on_it");
+  await refused(ask(fixer, "And a microphone?"), 409, "already_on_it");
+  t.p.ctx.db.prepare("UPDATE ticket_messages SET created_at = ?").run(minutesAgo(11));
+  await refused(ask(fixer, "Do you have a cable?"), 409, "already_on_it");
+});
+
 test("at most 20 reports an hour for one person", async () => {
-  for (let i = 0; i < 20; i++) await report(jan);
+  for (let i = 0; i < 20; i++) await report(jan, { title: `Report ${i}` });
   await refused(jan("POST", "/api/tickets", { categoryId: 1, title: "One more", body: "x" }), 429, "too_many_tickets");
   await report(fixer);
   t.p.ctx.db.prepare("UPDATE tickets SET created_at = ? WHERE id = 1").run(new Date(Date.now() - 61 * 60_000).toISOString());
@@ -171,7 +319,7 @@ test("at most 20 reports an hour for one person", async () => {
 });
 
 test("at most 60 replies, closings and reopenings an hour for someone without a role, over all their tickets", async () => {
-  const [one, two] = [await report(jan), await report(jan)];
+  const [one, two] = [await report(jan), await report(jan, { title: "No light" })];
   const insert = t.p.ctx.db.prepare("INSERT INTO ticket_messages (ticket_id, author_id, kind, internal, body, created_at) VALUES (?, ?, 'reply', 0, 'x', ?)");
   const wrote = (who: Somebody, times: number, minutesAgo: number) => {
     for (let i = 0; i < times; i++) insert.run(one, who.id, new Date(Date.now() - minutesAgo * 60_000).toISOString());
@@ -182,6 +330,7 @@ test("at most 60 replies, closings and reopenings an hour for someone without a 
   await act(jan, two, "messages", { body: "Number 58" });
   await act(jan, two, "close");
   await act(jan, two, "reopen", { body: "Number 60, with the event before it" });
+  await act(jan, two, "messages", { body: "Number 60, with the event before it" }); // the same again is not one more
   await refused(jan("POST", `/api/tickets/${one}/messages`, { body: "One more" }), 429, "too_many_messages");
   await refused(jan("POST", `/api/tickets/${two}/close`), 429, "too_many_messages");
   await act(fixer, two, "close");
@@ -193,9 +342,9 @@ test("at most 60 replies, closings and reopenings an hour for someone without a 
 
 test("numbers are never used again", async () => {
   await report(jan);
-  const last = await report(jan);
+  const last = await report(jan, { title: "No light" });
   await ok(admin("DELETE", `/api/tickets/${last}`));
-  assert.equal(await report(jan), last + 1);
+  assert.equal(await report(jan, { title: "No light" }), last + 1);
 });
 
 test("the reporter does not see how the work is divided, and cannot tell that there is something", async () => {
@@ -219,6 +368,17 @@ test("the reporter does not see how the work is divided, and cannot tell that th
   const seen = await read(helper, id);
   assert.deepEqual([seen.urgent, seen.helpers, seen.messages.length], [true, [lead.person], 7]);
   assert.ok(seen.updatedAt > before.updatedAt);
+
+  // Staff hears when nobody can tell the reporter that there is a question.
+  assert.deepEqual([seen.reporterReachable, "reporterReachable" in before], [true, false]);
+  for (const [values, reachable] of [
+    ["mail_refused = email", false],
+    ["email = 'new@example.com'", true],
+    ["email = NULL", false],
+  ] as const) {
+    t.p.ctx.db.prepare(`UPDATE users SET ${values} WHERE id = ?`).run(jan.id);
+    assert.equal((await read(helper, id)).reporterReachable, reachable, values);
+  }
 
   // The fixer who reported something is staff there as well.
   const own = await report(fixer);
@@ -249,12 +409,12 @@ test("unread: for whoever reported it or works on it, when someone else added so
   const own = await report(fixer);
   await act(fixer, own, "take");
   await act(helper, own, "messages", { body: "Me too", note: true });
-  await report(jan);
+  await report(jan, { title: "No light" });
   assert.deepEqual(await counts(fixer), { mineUnread: 1, open: 2, free: 1, assigned: 1, assignedUnread: 1 });
 });
 
 test("lists: urgent first, then the oldest; mine with the last 20 that are done", async () => {
-  const [a, b, c] = [await report(jan), await report(fixer), await report(jan)];
+  const [a, b, c] = [await report(jan), await report(fixer), await report(jan, { title: "No light" })];
   await ok(lead("PATCH", `/api/tickets/${c}`, { urgent: true }));
   assert.deepEqual(await ids(fixer, "/api/tickets"), [c, a, b]);
   await act(fixer, a, "messages", { body: "News" });

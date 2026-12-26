@@ -1,0 +1,8 @@
+{
+  "apps": ["platform"],
+  "changes": [
+    { "kind": "fixed", "en": "Another website under the same domain can no longer sign you in as somebody else. That is why you sign in once more after this update.", "nl": "Een andere website onder hetzelfde domein kan je niet meer inloggen als iemand anders. Daarom log je na deze update nog één keer in." },
+    { "kind": "fixed", "en": "Rond stays quick when somebody keeps trying passwords. Every page became slow then.", "nl": "Rond blijft vlot als iemand wachtwoorden blijft proberen. Elke pagina werd dan traag." },
+    { "kind": "changed", "en": "When you pick another server for mail or backups, you fill in the password again. The one that Rond keeps only goes to the server that it was saved for.", "nl": "Kies je een andere server voor mail of back-ups, dan vul je het wachtwoord opnieuw in. Het bewaarde wachtwoord gaat alleen naar de server waarvoor het is opgeslagen." }
+  ]
+}

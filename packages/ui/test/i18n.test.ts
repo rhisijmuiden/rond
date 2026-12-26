@@ -15,11 +15,13 @@ const texts = (lang: string) => dirs.flatMap((dir) => flatten(read(join(dir, `${
 const en = new Map(texts("en"));
 const nl = new Map(texts("nl"));
 
-const source = [UI, APP]
-  .flatMap((dir) => readdirSync(dir, { recursive: true, withFileTypes: true }))
-  .filter((f) => f.isFile() && /\.tsx?$/.test(f.name))
-  .map((f) => readFileSync(join(f.parentPath, f.name), "utf8"))
-  .join("\n");
+const code = (...dirs: string[]) =>
+  dirs
+    .flatMap((dir) => readdirSync(dir, { recursive: true, withFileTypes: true }))
+    .filter((f) => f.isFile() && /\.tsx?$/.test(f.name))
+    .map((f) => readFileSync(join(f.parentPath, f.name), "utf8"))
+    .join("\n");
+const source = code(UI, APP);
 
 test("English and Dutch have the same keys, and no text is empty", () => {
   assert.deepEqual([...en.keys()].sort(), [...nl.keys()].sort());
@@ -48,4 +50,12 @@ test("every text is used, and every text that is used exists", () => {
   assert.deepEqual(unused, [], "remove these texts or use them");
   const missing = [...source.matchAll(/\bt\(\s*"([^"]+)"/g)].map((m) => m[1]!).filter((key) => !keys.has(key));
   assert.deepEqual(missing, [], "add these texts to en.json and nl.json");
+});
+
+test("everything that the server refuses has a text", () => {
+  const server = code(join(UI, "../../platform/src"), join(APP, "../server"));
+  const refusals = new Set([...server.matchAll(/HttpError\(\d+, "([a-z_]+)"/g)].map((m) => m[1]!));
+  refusals.delete("mail_disabled"); // only the server itself gets that one
+  assert.ok(refusals.size > 40);
+  assert.deepEqual([...refusals].filter((refusal) => !en.has(`errors.${refusal}`)), []);
 });

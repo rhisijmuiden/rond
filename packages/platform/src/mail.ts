@@ -8,7 +8,7 @@ import type { GraphMail } from "./mail-graph.js";
 
 const KEY = "mail";
 const MASK = "********";
-/** One mail gets this long, however busy the mail server keeps the connection; the text of `mail_timeout` names it. In the background it can be longer: see `open`. */
+/** One mail gets this long, however busy the mail server keeps the connection. In the background it can be longer: see `open`. */
 const SEND_TIMEOUT_MS = 30_000;
 
 const fields = z.object({
@@ -71,14 +71,18 @@ export function mailFailure(err: unknown): "address" | "mail" | "server" {
   return command === "RCPT TO" && permanent && !aboutUs ? "address" : "mail";
 }
 
+/** Why sending failed, for the screen: a code that there is a text for, or else what the mail server or Microsoft said. EABORT is our own time limit. */
+export const mailError = ({ code, message }: Error & { code?: string }) => (code === "EABORT" ? "mail_timeout" : message);
+
 /** What `fetch` ran into. On its own it only says "fetch failed", and without a connection the cause can be a code only. */
 export const reason = ({ message, cause }: Error) => (cause as Error | undefined)?.message || (cause as { code?: string } | undefined)?.code || message;
 
+/** Where it is, and the way of signing in that sends it to a server. The key for DKIM never leaves. */
 const SECRET_FIELDS = [
-  ["auth", "password"],
-  ["auth", "oauth2ClientSecret"],
-  ["auth", "oauth2RefreshToken"],
-  ["dkim", "privateKey"],
+  ["auth", "password", "password"],
+  ["auth", "oauth2ClientSecret", "oauth2"],
+  ["auth", "oauth2RefreshToken", "oauth2"],
+  ["dkim", "privateKey", null],
 ] as const;
 
 export class MailService {
@@ -111,12 +115,10 @@ export class MailService {
   }
 
   saveConfig(input: unknown) {
-    const next = mailConfigSchema.parse(input);
-    const current = this.getConfig();
+    const next = this.merge(input);
     for (const [a, b] of SECRET_FIELDS) {
       const o = next[a] as Record<string, string>;
-      const value = o[b] === MASK ? (current[a] as Record<string, string>)[b]! : o[b]!;
-      o[b] = value ? this.ctx.secrets.encrypt(value) : "";
+      o[b] = o[b] ? this.ctx.secrets.encrypt(o[b]!) : "";
     }
     this.ctx.settings.set(KEY, next);
     this.saves++;
@@ -138,6 +140,8 @@ export class MailService {
       connectionTimeout: 15_000,
       greetingTimeout: 15_000,
       socketTimeout: timeoutMs,
+      // nodemailer 11.1.0 can take minutes to read one long line, and meanwhile nobody gets an answer from us (GHSA-6jq5-7362-344c). Not needed any more from 11.2.0 on.
+      maxResponseSize: 16_384,
     };
     if (cfg.auth.method === "password" && cfg.auth.username) {
       opts.auth = { user: cfg.auth.username, pass: cfg.auth.password };
@@ -248,13 +252,20 @@ export class MailService {
     }
   }
 
-  /** Merge unsaved form input with stored secrets (so "test" works before saving). */
+  /**
+   * What the form has, with the stored secrets where it has a mask. Those only go to the server that they were saved for:
+   * whoever finds the browser of an administrator open could have them sent to a server of his own.
+   */
   merge(input: unknown): MailConfig {
     const next = mailConfigSchema.parse(input);
     const current = this.getConfig();
-    for (const [a, b] of SECRET_FIELDS) {
+    const moved = next.host !== current.host || next.port !== current.port || next.security !== current.security;
+    for (const [a, b, method] of SECRET_FIELDS) {
       const o = next[a] as Record<string, string>;
-      if (o[b] === MASK) o[b] = (current[a] as Record<string, string>)[b]!;
+      if (o[b] !== MASK) continue;
+      const elsewhere = method && (moved || (method === "oauth2" && next.auth.oauth2TokenUrl !== current.auth.oauth2TokenUrl));
+      if (elsewhere && next.via === "smtp" && next.auth.method === method) throw new HttpError(400, "secret_needed");
+      o[b] = elsewhere ? "" : (current[a] as Record<string, string>)[b]!;
     }
     return next;
   }
@@ -285,8 +296,8 @@ export function registerMail(app: FastifyInstance, ctx: PlatformContext, mail: M
       const info = await mail.send(
         {
           to: body.to,
-          subject: `${ctx.config.app.name}: test email`,
-          text: `This is a test email from ${ctx.config.app.name} on ${ctx.config.hostname}.\nDit is een testmail van ${ctx.config.app.name} op ${ctx.config.hostname}.`,
+          subject: `${ctx.config.app.name}: test mail`,
+          text: `This is a test mail from ${ctx.config.app.name} on ${ctx.config.hostname}.\nDit is een proefmail van ${ctx.config.app.name} op ${ctx.config.hostname}.`,
         },
         { ...cfg, enabled: true },
       );
@@ -294,8 +305,7 @@ export function registerMail(app: FastifyInstance, ctx: PlatformContext, mail: M
       return { ok: true, messageId: info.messageId, response: info.response };
     } catch (err) {
       ctx.log.info({ err }, "test mail not sent"); // with what is behind a code
-      const { code, message } = err as Error & { code?: string };
-      return { ok: false, error: code === "EABORT" ? "mail_timeout" : message }; // SEND_TIMEOUT_MS was not enough
+      return { ok: false, error: mailError(err as Error) };
     }
   });
 }

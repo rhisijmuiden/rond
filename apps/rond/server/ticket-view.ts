@@ -1,7 +1,7 @@
 import { isStaff, type Db, type SessionUser } from "@rond/platform";
 import type { Attachment } from "./attachments.js";
 import type { Name } from "./categories.js";
-import { peopleById, type Person } from "./people.js";
+import { mailAddress, peopleById, type Person } from "./people.js";
 import { can, maySee, type Status, type TicketState } from "./ticket-rules.js";
 
 /** What somebody gets to see of tickets. The types are those of docs/api-contract.md. */
@@ -51,6 +51,8 @@ export interface Ticket extends TicketSummary {
   body: string;
   attachments: Attachment[];
   messages: Message[];
+  /** For staff only: there is an address to mail to and the mail server takes it, so whoever reported it also hears about a question. */
+  reporterReachable?: boolean;
   can: ReturnType<typeof can>;
 }
 
@@ -202,6 +204,7 @@ export function readTicket(db: Db, me: SessionUser, id: number): Ticket | undefi
   const row = findTicket(db, id);
   if (!row || !maySee(row, me)) return undefined;
   const [summary] = summaries(db, me, "WHERE t.id = :id", { id });
+  const reporter = db.prepare("SELECT email, username, mail_refused AS refused FROM users WHERE id = ?").get(row.reporterId) as { email: string | null; username: string; refused: string | null } | undefined;
 
   const rows = db
     .prepare("SELECT id, kind, author_id, body, event, created_at FROM ticket_messages WHERE ticket_id = ? AND (internal = 0 OR ?) ORDER BY id")
@@ -230,6 +233,7 @@ export function readTicket(db: Db, me: SessionUser, id: number): Ticket | undefi
       attachments: attachmentsOf(r.id),
       ...(events[i] ? { event: view(events[i]) } : {}),
     })),
+    ...(isStaff(me) ? { reporterReachable: !!reporter && ![null, reporter.refused].includes(mailAddress(reporter)) } : {}),
     can: can(row, me),
   };
 }

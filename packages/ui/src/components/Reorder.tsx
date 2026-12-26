@@ -31,6 +31,9 @@ export function Reorder<T>({ items, keyOf, nameOf, onOrder, children }: Props<T>
   const list = useRef<HTMLUListElement>(null);
   const grip = useRef<{ y: number; rows: DOMRect[] } | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
+  // The places in a drag are those in the list as it was. When somebody else changes that, the row is let go.
+  const order = items.map(keyOf).join();
+  useLayoutEffect(() => setDrag(null), [order]);
   const [said, setSaid] = useState("");
   // A row that changes places in the document loses the focus: give it back to the arrow that was pressed.
   const pressed = useRef<HTMLButtonElement | null>(null);
@@ -74,7 +77,16 @@ export function Reorder<T>({ items, keyOf, nameOf, onOrder, children }: Props<T>
             style={drag ? { transform: `translateY(${offset(i, drag)}px)` } : undefined}
             className={cx("flex items-center gap-1 border-b border-line bg-surface last:border-b-0", drag && (i === drag.from ? "relative z-1 rounded-md shadow-lg ring-2 ring-brand-light" : "transition-transform"))}
           >
-            <span aria-hidden title={t("order.drag")} onPointerDown={pick(i)} onPointerMove={pull} onPointerUp={drop} onPointerCancel={() => setDrag(null)} className="flex cursor-grab touch-none self-stretch py-3 pl-2.5 text-muted active:cursor-grabbing">
+            <span
+              aria-hidden
+              title={t("order.drag")}
+              onMouseDown={(e) => e.preventDefault()} // or the browser selects text, or drags what was selected
+              onPointerDown={pick(i)}
+              onPointerMove={pull}
+              onPointerUp={drop}
+              onPointerCancel={() => setDrag(null)}
+              className="flex cursor-grab touch-none self-stretch py-3 pl-2.5 text-muted active:cursor-grabbing"
+            >
               <GripVertical className="my-auto size-5" strokeWidth={1.8} />
             </span>
             <span className="flex flex-col py-1.5">

@@ -8,6 +8,8 @@ export interface MailParts {
   paragraphs: string[];
   /** What someone wrote; line breaks are kept. */
   quote?: string;
+  /** That there are pictures with it. They are not in the mail. */
+  pictures?: string;
   button?: { label: string; url: string };
   /** Small text at the bottom: why you get this mail. */
   footer: string;
@@ -58,12 +60,13 @@ const cell = (part: Part, style: string, content: string) => `<tr><td class="${p
  * styles, because that is what Outlook for Windows understands; pictures and fonts from elsewhere are blocked in most
  * programs, so there are none.
  */
-export function mailHtml({ language, preview, heading, paragraphs, quote, button, footer }: MailParts): string {
+export function mailHtml({ language, preview, heading, paragraphs, quote, pictures, button, footer }: MailParts): string {
   const wordmark = `<span role="img" aria-label="Rond" style="font-size:26px;line-height:32px;font-weight:800;letter-spacing:-1px;color:#ffffff">R<span style="color:${brand.light.accent}">o</span>nd</span>`;
   const content = [
     `<h1 style="${FONT}margin:0 0 12px;font-size:22px;line-height:28px;font-weight:700">${escape(heading)}</h1>`,
     ...paragraphs.map((text) => `<p style="margin:0 0 16px">${lines(text)}</p>`),
     quote && `<table ${TABLE} style="margin:0 0 16px;table-layout:fixed">${cell("quote", "border-radius:8px;padding:16px 18px;font-size:16px;line-height:24px", lines(quote))}</table>`,
+    pictures && `<p style="margin:0 0 16px">${escape(pictures)}</p>`,
     button &&
       `<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:8px 0 4px"><tr><td class="button" bgcolor="${brand.light.primary}" style="${colors("button", "light")}border-radius:8px;mso-padding-alt:13px 22px"><a href="${escape(button.url)}" style="${FONT}display:inline-block;padding:13px 22px;font-size:16px;line-height:20px;font-weight:600;color:#ffffff;text-decoration:none">${escape(button.label)}</a></td></tr></table>`,
   ];

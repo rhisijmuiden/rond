@@ -5,6 +5,7 @@ import en from "./en.json";
 import nl from "./nl.json";
 
 export * from "../dates";
+export * from "./pending";
 
 export const LANGUAGES = [
   { code: "nl", short: "NL", label: "Nederlands" },
@@ -13,44 +14,28 @@ export const LANGUAGES = [
 export type Language = (typeof LANGUAGES)[number]["code"];
 
 const KEY = "rond.language";
-/** Set when someone picks a language before signing in; it is stored in their account right after. */
-const PENDING_KEY = "rond.language.pending";
 
-const isLanguage = (v: unknown): v is Language => v === "en" || v === "nl";
-
-function read(key: string): Language | null {
+/** The one that was used last in this browser. First visit: the language of the browser. */
+function initialLanguage(): Language {
   try {
-    const v = localStorage.getItem(key);
-    return isLanguage(v) ? v : null;
-  } catch {
-    return null;
-  }
-}
-function write(key: string, value: Language | null) {
-  try {
-    if (value) localStorage.setItem(key, value);
-    else localStorage.removeItem(key);
+    const last = localStorage.getItem(KEY);
+    if (last === "en" || last === "nl") return last;
   } catch {
     /* storage unavailable */
   }
+  return navigator.language.toLowerCase().startsWith("nl") ? "nl" : "en";
 }
-
-/** First visit: the language of the browser. */
-const initialLanguage = (): Language => read(KEY) ?? (navigator.language.toLowerCase().startsWith("nl") ? "nl" : "en");
 
 export const currentLanguage = (): Language => (i18n.language === "nl" ? "nl" : "en");
 
 /** Shows the interface in another language and remembers it in this browser. */
 export function showLanguage(lang: Language) {
-  write(KEY, lang);
+  try {
+    localStorage.setItem(KEY, lang);
+  } catch {
+    /* storage unavailable */
+  }
   void i18n.changeLanguage(lang);
-}
-
-export const setPendingLanguage = (lang: Language) => write(PENDING_KEY, lang);
-export function takePendingLanguage(): Language | null {
-  const lang = read(PENDING_KEY);
-  write(PENDING_KEY, null);
-  return lang;
 }
 
 export interface AppTranslations {

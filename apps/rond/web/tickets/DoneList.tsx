@@ -20,7 +20,7 @@ function Results({ query }: { query: string }) {
   const [problem, setProblem] = useState<string | null>(null);
   const tickets: TicketSummary[] = useMemo(() => joinPages(data?.tickets ?? [], older?.tickets ?? []), [data, older]);
   const names = useMemo(() => shortNames(peopleIn(tickets)), [tickets]);
-  if (!data) return error ? <LoadFailed onRetry={() => void refresh()} /> : <Loading />;
+  if (!data) return error ? <LoadFailed onRetry={refresh} /> : <Loading />;
 
   const loadMore = async () => {
     setBusy(true);
@@ -66,8 +66,14 @@ function Results({ query }: { query: string }) {
   );
 }
 
-/** Everything that is done, last closed first. The search asks the server, so it finds old tickets too. */
-export function DoneList({ query, onQuery }: { /** What to look for, from the address of the page. */ query: string; onQuery: (query: string) => void }) {
+interface Props {
+  /** What to look for, from the address of the page. */
+  query: string;
+  onQuery: (query: string) => void;
+}
+
+/** Apart from the list, so a key does not draw all those tickets again. */
+function SearchBox({ query, onQuery }: Props) {
   const { t } = useTranslation();
   const [text, setText] = useState(query);
   const wanted = text.trim();
@@ -77,12 +83,19 @@ export function DoneList({ query, onQuery }: { /** What to look for, from the ad
     return () => clearTimeout(timer);
   }, [wanted, query, onQuery]);
   return (
+    <div className="relative mb-4 max-w-md">
+      <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" aria-hidden />
+      <Input type="search" aria-label={t("tickets.search")} placeholder={t("tickets.search")} value={text} onChange={(e) => setText(e.target.value)} className="pl-9" />
+    </div>
+  );
+}
+
+/** Everything that is done, last closed first. The search asks the server, so it finds old tickets too. */
+export function DoneList(props: Props) {
+  return (
     <>
-      <div className="relative mb-4 max-w-md">
-        <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" aria-hidden />
-        <Input type="search" aria-label={t("tickets.search")} placeholder={t("tickets.search")} value={text} onChange={(e) => setText(e.target.value)} className="pl-9" />
-      </div>
-      <Results key={query} query={query} />
+      <SearchBox {...props} />
+      <Results key={props.query} query={props.query} />
     </>
   );
 }

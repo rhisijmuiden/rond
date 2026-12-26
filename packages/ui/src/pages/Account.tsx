@@ -30,13 +30,14 @@ function useAction() {
 function Profile({ user }: { user: SessionUser }) {
   const { t } = useTranslation();
   const { refresh } = useSession();
-  const [name, setName] = useState(user.displayName ?? "");
-  const [email, setEmail] = useState(user.email ?? "");
+  /** What was typed here, and only that is sent. An administrator can have changed the rest since this page was loaded. */
+  const [typed, setTyped] = useState<{ displayName?: string; email?: string }>({});
   const { busy, run, message } = useAction();
   const save = () =>
     run(async () => {
-      await put("/api/auth/profile", { displayName: name.trim() || null, email: email.trim() || null });
+      await put("/api/auth/profile", { displayName: typed.displayName?.trim(), email: typed.email === undefined ? undefined : typed.email.trim() || null });
       await refresh();
+      setTyped((now) => (now === typed ? {} : now)); // somebody can be typing again already
       return t("common.saved");
     });
   return (
@@ -47,8 +48,8 @@ function Profile({ user }: { user: SessionUser }) {
         void save();
       }}
     >
-      <Field label={t("account.name")}>{(f) => <Input {...f} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />}</Field>
-      <Field label={t("account.email")}>{(f) => <Input {...f} type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
+      <Field label={t("account.name")}>{(f) => <Input {...f} autoComplete="name" value={typed.displayName ?? user.displayName ?? ""} onChange={(e) => setTyped({ ...typed, displayName: e.target.value })} />}</Field>
+      <Field label={t("account.email")}>{(f) => <Input {...f} type="email" autoComplete="email" value={typed.email ?? user.email ?? ""} onChange={(e) => setTyped({ ...typed, email: e.target.value })} />}</Field>
       <div className="space-y-4 md:col-span-2">
         {message}
         <Button type="submit" loading={busy}>

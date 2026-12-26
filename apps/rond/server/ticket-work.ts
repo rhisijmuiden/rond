@@ -8,11 +8,25 @@ import { findTicket, helperIds, type EventType, type StoredEvent, type TicketRow
 const MAX_REPORTS_PER_HOUR = 20;
 /** Replies, closing and reopening, over all tickets of someone without a role: every one of them mails people. */
 const MAX_MESSAGES_PER_HOUR = 60;
+/** The answer can get lost on its way back. When the same comes in again within this time, it has to stay one. */
+const AGAIN_MINUTES = 10;
 /** How staff divide the work is not something the reporter hears about. */
 const INTERNAL_EVENTS: EventType[] = ["help", "helpEnded", "urgent"];
 
 const now = () => new Date().toISOString();
-const hourAgo = () => new Date(Date.now() - 60 * 60_000).toISOString();
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+interface Report {
+  categoryId: number;
+  title: string;
+  body: string;
+  attachmentIds: string[];
+}
+/** What somebody says while closing a ticket or opening it again. */
+interface Words {
+  body?: string;
+  attachmentIds: string[];
+}
 
 /**
  * Everything that can happen to a ticket, each with its line in the history and its mail. Always call it in a transaction.
@@ -21,9 +35,11 @@ const hourAgo = () => new Date(Date.now() - 60 * 60_000).toISOString();
 export class TicketWork {
   constructor(private db: Db, private attachments: AttachmentStore, private outbox: Outbox) {}
 
-  /** Gives the number of the new ticket. */
-  create(reporterId: number, report: { categoryId: number; title: string; body: string; attachmentIds: string[] }): number {
-    const { n } = this.db.prepare("SELECT COUNT(*) AS n FROM tickets WHERE reporter_id = ? AND created_at > ?").get(reporterId, hourAgo()) as { n: number };
+  /** Gives the number of the new ticket, or of the one that is there when this report came in before. */
+  create(reporterId: number, report: Report): number {
+    const earlier = this.sameReport(reporterId, report);
+    if (earlier) return earlier;
+    const { n } = this.db.prepare("SELECT COUNT(*) AS n FROM tickets WHERE reporter_id = ? AND created_at > ?").get(reporterId, minutesAgo(60)) as { n: number };
     if (n >= MAX_REPORTS_PER_HOUR) throw new HttpError(429, "too_many_tickets");
     this.mustBeOpenCategory(report.categoryId);
     const { lastInsertRowid } = this.db
@@ -37,14 +53,19 @@ export class TicketWork {
 
   /** A reply, a note for staff, or a question that waits for the reporter. */
   write(t: TicketRow, byId: number, message: { body: string; note: boolean; waiting: boolean; attachmentIds: string[] }) {
-    this.notTooMany(byId);
-    const id = this.addMessage(t.id, byId, message.note ? "note" : "reply", message.body, message.attachmentIds);
-    if (message.note) return this.outbox.add(t.id, id, byId, ["note", this.onIt(t)]);
-
+    const kind = message.note ? "note" : "reply";
     const byReporter = t.reporterId === byId;
-    if (message.waiting) this.setStatus(t.id, "waiting");
-    else if (byReporter && t.status === "waiting") this.setStatus(t.id, t.assigneeId === null ? "new" : "busy");
-    if (byReporter) this.outbox.add(t.id, id, byId, ["answer", this.onItOrCandidates(t, byId)]);
+    const answers = byReporter && !message.note && t.status === "waiting";
+    const status = message.waiting ? "waiting" : answers ? (t.assigneeId === null ? "new" : "busy") : t.status;
+    // Without pictures the same words can be an answer to a new question. Then the status changes.
+    if (this.earlier(t, byId, kind, message) && (message.attachmentIds.length > 0 || status === t.status)) return;
+
+    this.notTooMany(byId);
+    const id = this.addMessage(t.id, byId, kind, message.body, message.attachmentIds);
+    if (message.note) return this.outbox.add(t.id, id, byId, ["note", [...this.onIt(t), this.wroteLast(t, byId)]]);
+
+    this.setStatus(t.id, status);
+    if (byReporter) this.outbox.add(t.id, id, byId, ["answer", [...this.onItOrCandidates(t, byId), this.wroteLast(t, byId)]]);
     else this.outbox.add(t.id, id, byId, [message.waiting ? "question" : "reply", [t.reporterId]]);
   }
 
@@ -63,14 +84,18 @@ export class TicketWork {
     const event = this.addEvent(t.id, byId, { type: "released", personId: t.assigneeId });
     // Rond itself only does this to someone without a role: that person has nothing left to do here.
     const hadIt: Notice = ["madeFree", byId === null ? [] : [t.assigneeId]];
-    // As if who had it and who gives it back are not there. Or nobody would hear it when they are the only one in the category.
-    this.outbox.add(t.id, event, byId, hadIt, ["returned", this.candidates(t.categoryId, [t.assigneeId, byId])]);
+    // Who helps has to know that nobody has it any more. The others are chosen as if who had it and who gives it back are
+    // not there: when they are the only one in the category, nobody else would hear it.
+    this.outbox.add(t.id, event, byId, hadIt, ["returned", [...helperIds(this.db, t.id), ...this.candidates(t.categoryId, [t.assigneeId, byId])]]);
   }
 
   /** `body` becomes a note, also for the others who work on it. */
   askHelp(t: TicketRow, personId: number, byId: number, body?: string) {
     const others = this.onIt(t);
-    if (others.includes(personId)) throw new HttpError(409, "already_on_it");
+    if (others.includes(personId)) {
+      if (this.didAsk(t.id, personId, byId, body)) return;
+      throw new HttpError(409, "already_on_it");
+    }
     this.db.prepare("INSERT INTO ticket_helpers (ticket_id, user_id) VALUES (?, ?)").run(t.id, personId);
     const event = this.addEvent(t.id, byId, { type: "help", personId });
     const note = body ? this.addMessage(t.id, byId, "note", body) : null;
@@ -103,10 +128,10 @@ export class TicketWork {
     this.addEvent(t.id, byId, { type: "urgent", urgent });
   }
 
-  /** `body` becomes a last reply. */
-  close(t: TicketRow, byId: number, body?: string) {
+  /** `body` becomes a last reply, unless it is in already: when the answer to a reply gets lost, its words go along with this. */
+  close(t: TicketRow, byId: number, { body, attachmentIds }: Words) {
     this.notTooMany(byId);
-    const reply = body ? this.addMessage(t.id, byId, "reply", body) : null;
+    const reply = body ? (this.earlier(t, byId, "reply", { body, attachmentIds }) ?? this.addMessage(t.id, byId, "reply", body, attachmentIds)) : null;
     const event = this.addEvent(t.id, byId, { type: "closed" });
     // The time of the event, because closing it is also its last change.
     this.db.prepare("UPDATE tickets SET status = 'done', closed_at = (SELECT created_at FROM ticket_messages WHERE id = ?) WHERE id = ?").run(event, t.id);
@@ -115,7 +140,7 @@ export class TicketWork {
     this.outbox.add(t.id, reply ?? event, byId, ["closed", [t.reporterId]], onIt);
   }
 
-  reopen(t: TicketRow, byId: number, body: string) {
+  reopen(t: TicketRow, byId: number, words: Words & { body: string }) {
     this.notTooMany(byId);
     // Somebody can have lost their role while the ticket was closed.
     const working = staffIds(this.db);
@@ -123,8 +148,18 @@ export class TicketWork {
     for (const id of helperIds(this.db, t.id)) if (!working.has(id)) this.removeHelper(t.id, id);
     this.db.prepare("UPDATE tickets SET status = ?, assignee_id = ?, closed_at = NULL WHERE id = ?").run(assigneeId === null ? "new" : "busy", assigneeId, t.id);
     this.addEvent(t.id, byId, { type: "reopened" });
-    const reply = this.addMessage(t.id, byId, "reply", body);
-    this.outbox.add(t.id, reply, byId, ["reopened", this.onItOrCandidates({ ...t, assigneeId }, byId)], ["reply", [t.reporterId]]);
+    const earlier = this.earlier(t, byId, "reply", words); // like with closing; whoever reported it has had that mail then
+    const reply = earlier ?? this.addMessage(t.id, byId, "reply", words.body, words.attachmentIds);
+    this.outbox.add(t.id, reply, byId, ["reopened", this.onItOrCandidates({ ...t, assigneeId }, byId)], ["reply", earlier ? [] : [t.reporterId]]);
+  }
+
+  /** Whether this person has just closed it or opened it again, with these words: then the answer got lost on its way back. */
+  didJust(what: "closed" | "reopened", t: TicketRow, byId: number, { body, attachmentIds }: Words) {
+    if ((t.status === "done") !== (what === "closed")) return false;
+    const mine = this.db
+      .prepare("SELECT id, body, event ->> 'type' AS type FROM ticket_messages WHERE ticket_id = ? AND author_id = ? AND kind != 'note' AND created_at > ?")
+      .all(t.id, byId, minutesAgo(AGAIN_MINUTES)) as { id: number; body: string; type: EventType | null }[];
+    return mine.some((m) => m.type === what) && (!body || mine.some((m) => m.body === body && this.hasPictures(t.id, m.id, attachmentIds)));
   }
 
   /** For good. Gives the ids of its screenshots: delete those files after the transaction. */
@@ -149,8 +184,45 @@ export class TicketWork {
 
   // ---- parts ---------------------------------------------------------------
 
+  /**
+   * When it was closed since, the same words mean that it went wrong again. The same pictures cannot: each is sent only
+   * once. Somebody can have moved it to another category meanwhile.
+   */
+  private sameReport(reporterId: number, { categoryId, title, body, attachmentIds }: Report) {
+    const earlier = this.db
+      .prepare(
+        `SELECT id FROM tickets t WHERE reporter_id = ? AND title = ? AND body = ? AND created_at > ? AND (closed_at IS NULL OR ?)
+         AND (category_id = ? OR EXISTS (SELECT 1 FROM ticket_messages WHERE ticket_id = t.id AND event ->> 'type' = 'category'))`,
+      )
+      .all(reporterId, title, body, minutesAgo(AGAIN_MINUTES), attachmentIds.length, categoryId) as { id: number }[];
+    return earlier.find(({ id }) => this.hasPictures(id, null, attachmentIds))?.id;
+  }
+  /**
+   * The message that is in already with these words. The same pictures say that for sure: each is sent only once. Without
+   * them it has to be what was said last. Closing by somebody else counts as something that was said, so then the words are
+   * news. A note does not, for a reply: only staff may know that it is there.
+   */
+  private earlier(t: TicketRow, authorId: number, kind: "reply" | "note", { body, attachmentIds }: Words & { body: string }) {
+    const said = this.db
+      .prepare("SELECT id, author_id AS authorId, kind, body FROM ticket_messages WHERE ticket_id = ? AND (kind IN ('reply', ?) OR event ->> 'type' = 'closed' AND author_id IS NOT ?) AND created_at > ? ORDER BY id DESC")
+      .all(t.id, kind, authorId, minutesAgo(AGAIN_MINUTES)) as { id: number; authorId: number | null; kind: string; body: string }[];
+    const possible = attachmentIds.length > 0 ? said : said.slice(0, 1);
+    return possible.find((m) => m.authorId === authorId && m.kind === kind && m.body === body && this.hasPictures(t.id, m.id, attachmentIds))?.id;
+  }
+  /** Whether this person has just asked this colleague, with these words. */
+  private didAsk(ticketId: number, personId: number, byId: number, body?: string) {
+    const mine = this.db
+      .prepare("SELECT kind, body, event ->> 'type' AS type, event ->> 'personId' AS personId FROM ticket_messages WHERE ticket_id = ? AND author_id = ? AND created_at > ?")
+      .all(ticketId, byId, minutesAgo(AGAIN_MINUTES)) as { kind: string; body: string; type: EventType | null; personId: number | null }[];
+    return mine.some((m) => m.type === "help" && m.personId === personId) && (!body || mine.some((m) => m.kind === "note" && m.body === body));
+  }
+  private hasPictures(ticketId: number, messageId: number | null, ids: string[]) {
+    const pictures = this.db.prepare("SELECT id FROM attachments WHERE ticket_id = ? AND message_id IS ? ORDER BY position").all(ticketId, messageId) as { id: string }[];
+    return pictures.map((p) => p.id).join() === ids.join();
+  }
+
   private notTooMany(personId: number) {
-    const { n } = this.db.prepare("SELECT COUNT(*) AS n FROM ticket_messages WHERE author_id = ? AND created_at > ?").get(personId, hourAgo()) as { n: number };
+    const { n } = this.db.prepare("SELECT COUNT(*) AS n FROM ticket_messages WHERE author_id = ? AND created_at > ?").get(personId, minutesAgo(60)) as { n: number };
     if (n >= MAX_MESSAGES_PER_HOUR && !staffIds(this.db).has(personId)) throw new HttpError(429, "too_many_messages");
   }
 
@@ -159,15 +231,30 @@ export class TicketWork {
     const working = staffIds(this.db);
     return [t.assigneeId, ...helperIds(this.db, t.id)].filter((id) => working.has(id));
   }
+  /**
+   * The colleague who wrote here last, of what this person can read. What comes after that can be the answer to them, also
+   * when they do not work on it. A reply of the reporter does not count: a note is no answer to that.
+   */
+  private wroteLast(t: TicketRow, byId: number) {
+    const working = staffIds(this.db);
+    const others = this.db
+      .prepare(
+        `SELECT author_id AS id FROM ticket_messages WHERE ticket_id = ? AND author_id != ? AND kind != 'event' AND (internal = 0 OR ?) AND (kind = 'note' OR author_id IS NOT ?)
+           GROUP BY author_id ORDER BY MAX(id) DESC`,
+      )
+      .all(t.id, byId, Number(working.has(byId)), t.reporterId) as { id: number }[];
+    return others.find(({ id }) => working.has(id))?.id ?? null;
+  }
   /** Who hears about a ticket in this category that nobody works on, and can take it. As if the people in `except` are not there. */
   private candidates(categoryId: number, except?: (number | null)[]) {
     return goesTo(this.db, except)(categoryId)
       .map((p) => p.id)
       .filter((id) => wantsMailAboutNew(this.db, id));
   }
+  /** Whoever works on it. While nobody has it also who can take it: a colleague who helps thinks that somebody else does it. */
   private onItOrCandidates(t: TicketRow, byId: number) {
     const onIt = this.onIt(t);
-    return onIt.length > 0 ? onIt : this.candidates(t.categoryId, [byId]);
+    return onIt.includes(t.assigneeId) ? onIt : [...onIt, ...this.candidates(t.categoryId, [byId])];
   }
 
   private mustBeOpenCategory(id: number) {

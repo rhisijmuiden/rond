@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { Db, migrate, MIGRATIONS } from "../src/db.ts";
-import { _clearOneDriveTokenCache, chunkRanges, CHUNK, folderPath, friendlyAuthError, nextOffset, OneDriveTarget, pollDeviceCode, startDeviceCode } from "../src/backup/targets/onedrive.ts";
+import { _clearOneDriveTokenCache, CHUNK, folderPath, friendlyAuthError, nextOffset, OneDriveTarget, pollDeviceCode, startDeviceCode } from "../src/backup/targets/onedrive.ts";
 import { PROTOCOLS } from "../src/backup/targets/index.ts";
 import { parseSmbLs, smbArgs, smbDirParts, smbFailure, smbQuote, SmbTarget } from "../src/backup/targets/smb.ts";
 import { onedriveConfigSchema, smbConfigSchema } from "../src/backup/targets/types.ts";
@@ -111,12 +111,6 @@ test("onedrive: paths, chunks and error hints", () => {
   assert.equal(folderPath("/Back-ups/TV station/"), "Back-ups/TV%20station");
   assert.throws(() => folderPath("a/../b"));
   assert.equal(CHUNK % (320 * 1024), 0);
-  assert.deepEqual(chunkRanges(10, 4), [
-    { start: 0, end: 3 },
-    { start: 4, end: 7 },
-    { start: 8, end: 9 },
-  ]);
-  assert.deepEqual(chunkRanges(0), []);
   assert.match(friendlyAuthError("invalid_client", "AADSTS7000218: The request body must contain client_secret"), /Allow public client flows/);
   assert.match(friendlyAuthError("invalid_grant", "AADSTS70008: expired"), /connect OneDrive again/);
   assert.equal(nextOffset(["26214400-"]), 26214400);

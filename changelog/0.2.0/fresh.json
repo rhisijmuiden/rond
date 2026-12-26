@@ -1,0 +1,9 @@
+{
+  "apps": ["rond", "platform"],
+  "changes": [
+    { "kind": "added", "en": "A new message while you have a ticket open? A line shows where it starts, and a button takes you there. If you are typing, the text box stays where it is.", "nl": "Komt er een bericht bij terwijl je een ticket open hebt staan? Een streep laat zien waar het begint, en een knop brengt je erheen. Ben je aan het typen, dan blijft het tekstvak op zijn plek." },
+    { "kind": "added", "en": "A page that is no longer kept up to date says so, for example when the connection is gone.", "nl": "Een pagina die niet meer wordt bijgewerkt, zegt dat. Bijvoorbeeld als de verbinding weg is." },
+    { "kind": "added", "en": "After an update of Rond, a page that is still open moves on to the new version by itself. What you typed stays.", "nl": "Na een update van Rond gaat een pagina die nog openstaat vanzelf over op de nieuwe versie. Wat je typte, blijft staan." },
+    { "kind": "improved", "en": "Quick on a phone with bad reception too: photos are much smaller on their way, and lists and pages open faster.", "nl": "Ook vlot op een telefoon met slecht bereik: foto's zijn onderweg veel kleiner, en lijsten en pagina's openen sneller." }
+  ]
+}

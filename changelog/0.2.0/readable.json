@@ -1,0 +1,8 @@
+{
+  "apps": ["rond", "platform"],
+  "changes": [
+    { "kind": "improved", "en": "Large letters on a small phone: names, dates and buttons no longer cover each other.", "nl": "Grote letters op een kleine telefoon: namen, datums en knoppen staan niet meer over elkaar heen." },
+    { "kind": "fixed", "en": "Do you use a contrast theme of Windows? Then the logo and the dots in the circle no longer disappear.", "nl": "Gebruik je een contrastthema van Windows? Dan vallen het logo en de stippen in de cirkel niet meer weg." },
+    { "kind": "fixed", "en": "On a phone too, admins can read the whole reason why a backup failed.", "nl": "Ook op een telefoon lezen beheerders de hele reden waarom een back-up is mislukt." }
+  ]
+}

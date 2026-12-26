@@ -1,7 +1,7 @@
 import { cx } from "@rond/ui";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import type { TicketSummary } from "../contract";
 import { PLOT, RADIUS, layoutOrbit, pointAt, type Dot, type Sector } from "./orbit";
 
@@ -11,7 +11,7 @@ const size = (px: number) => `${(px / PLOT.width) * 100}cqw`;
 
 const FILL = { new: "bg-white", busy: "bg-[color-mix(in_srgb,var(--brand-primary-light)_58%,white)]", waiting: "bg-(--brand-warning)" };
 /** Dots glide to their new place, and jump up under the pointer. */
-const DOT = "absolute grid -translate-1/2 place-items-center rounded-full border-2 font-bold [transition:left_.7s_var(--ease-ring),top_.7s_var(--ease-ring),scale_.2s]";
+const DOT = "absolute grid forced-color-adjust-none -translate-1/2 place-items-center rounded-full border-2 font-bold [transition:left_.7s_var(--ease-ring),top_.7s_var(--ease-ring),scale_.2s]";
 
 /** Where a click goes: the ticket itself, or the list of the person when several tickets share a dot. */
 const linkOf = (dot: Dot, who: Sector["who"]) => (dot.tickets.length === 1 ? `/tickets/${dot.tickets[0]!.id}` : who === null ? "/tickets?show=free" : who === "others" ? "/tickets" : `/tickets?who=${who.id}`);
@@ -23,7 +23,7 @@ function Tip({ dot, name }: { dot: Dot; name: string }) {
   const side = dot.x < PLOT.width * 0.3 ? "-translate-x-[15%]" : dot.x > PLOT.width * 0.7 ? "-translate-x-[85%]" : "-translate-x-1/2";
   const below = dot.y < PLOT.height * 0.3;
   return (
-    <span style={at({ x: dot.x, y: dot.y + (below ? 24 : -24) })} className={cx("pointer-events-none absolute z-2 w-max max-w-60 rounded-md bg-white px-3 py-2 text-small leading-snug text-ink shadow-lg", side, !below && "-translate-y-full")}>
+    <span style={at({ x: dot.x, y: dot.y + (below ? 24 : -24) })} className={cx("pointer-events-none absolute z-2 w-max max-w-60 rounded-md bg-white px-3 py-2 text-small leading-snug text-ink shadow-lg forced-colors:border", side, !below && "-translate-y-full")}>
       <strong className="line-clamp-2 font-semibold [overflow-wrap:anywhere]">{dot.tickets.length > 1 ? t("orbit.more", { count: dot.tickets.length }) : ticket!.title}</strong>
       <span className="block">
         {t(`status.${dot.status}`)}, {name}
@@ -39,6 +39,7 @@ function Tip({ dot, name }: { dot: Dot; name: string }) {
 export function Orbit({ tickets, names, pointed }: { tickets: TicketSummary[]; names: ReadonlyMap<number, string>; /** The ticket someone points at in the list. */ pointed: number | null }) {
   const { t } = useTranslation();
   const { size: diameter, sectors } = useMemo(() => layoutOrbit(tickets), [tickets]);
+  const { pathname, search } = useLocation();
   const [over, setOver] = useState<string | null>(null);
   const nameOf = ({ who }: Sector) => (who === null ? t("who.nobodyYet") : who === "others" ? t("orbit.others") : names.get(who.id)!);
   const isOver = (dot: Dot) => dot.key === over || dot.tickets.some((ticket) => ticket.id === pointed);
@@ -54,7 +55,7 @@ export function Orbit({ tickets, names, pointed }: { tickets: TicketSummary[]; n
       <div aria-hidden className="@container w-full max-w-[440px]">
         <div className="relative w-full" style={{ aspectRatio: `${PLOT.width} / ${PLOT.height}` }}>
           <svg viewBox={`0 0 ${PLOT.width} ${PLOT.height}`} fill="none" className="absolute inset-0 size-full">
-            <g className="stroke-sidebar-fg/30">
+            <g className="stroke-sidebar-fg/30 forced-colors:stroke-[GrayText]">
               {Object.values(RADIUS).map((r) => (
                 <circle key={r} cx={PLOT.x} cy={PLOT.y} r={r} />
               ))}
@@ -81,6 +82,7 @@ export function Orbit({ tickets, names, pointed }: { tickets: TicketSummary[]; n
                 <Link
                   key={dot.key}
                   to={linkOf(dot, sector.who)}
+                  state={{ from: pathname + search }}
                   tabIndex={-1}
                   onPointerEnter={() => setOver(dot.key)}
                   onPointerLeave={() => setOver(null)}
@@ -103,12 +105,12 @@ export function Orbit({ tickets, names, pointed }: { tickets: TicketSummary[]; n
       <ul className="flex flex-wrap justify-center gap-x-3.5 gap-y-1 text-xs text-sidebar-fg" aria-hidden>
         {(["new", "busy", "waiting"] as const).map((status) => (
           <li key={status} className="flex items-center gap-1.5">
-            <span className={cx("size-[11px] rounded-full", FILL[status])} />
+            <span className={cx("size-[11px] rounded-full border-ink forced-color-adjust-none forced-colors:border", FILL[status])} />
             {t(`status.${status}`)}
           </li>
         ))}
         <li className="flex items-center gap-1.5">
-          <span className="size-[11px] rounded-full ring-3 ring-accent ring-inset" />
+          <span className="size-[11px] rounded-full ring-3 ring-accent ring-inset forced-color-adjust-none" />
           {t("status.urgent")}
         </li>
       </ul>

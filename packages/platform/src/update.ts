@@ -145,11 +145,11 @@ export class UpdateService {
       const file = join(dir, asset);
 
       // Verify against SHA256SUMS published with the release. The root helper checks this again by itself.
-      if (!release.assets.some((a) => a.name === "SHA256SUMS")) throw new Error("Release has no SHA256SUMS; refusing to install");
+      if (!release.assets.some((a) => a.name === "SHA256SUMS")) throw this.damaged();
       const expected = checksumFor(await (await this.source.download(release.tag, "SHA256SUMS")).text(), asset);
       const res = await this.source.download(release.tag, asset);
       await pipeline(Readable.fromWeb(res.body as never), createWriteStream(file));
-      if (!expected || expected !== (await sha256File(file))) throw new Error("Checksum mismatch; update aborted");
+      if (!expected || expected !== (await sha256File(file))) throw this.damaged();
 
       this.setState({ status: "installing", from: check.current, to: check.latest });
       this.runHelper(file);
@@ -165,18 +165,26 @@ export class UpdateService {
     this.ctx.settings.set(STATE_KEY, { ...state, at: new Date().toISOString() });
   }
 
+  /** `error`: a code of the page (`errors`), or what the system said. */
   private failed(error: string) {
     this.applying = false;
-    this.setState({ status: "failed", error });
+    this.setState({ status: "failed", from: this.ctx.config.version, error });
+  }
+  private damaged() {
+    this.ctx.log.error("the package does not match the SHA256SUMS of its release");
+    this.failed("update_damaged");
+    return new HttpError(502, "update_damaged");
   }
 
   /** Call on start: did the installation before this restart work? Also removes the packages it downloaded. */
   finish() {
     rmSync(join(this.ctx.config.dataDir, "updates"), { recursive: true, force: true });
+    const { version } = this.ctx.config;
     const { state } = this.status();
-    if (state?.status !== "installing") return;
-    if (state.to === this.ctx.config.version) this.setState({ status: "installed", to: state.to });
-    else this.setState({ status: "failed", to: state.to, error: "Version after restart does not match" });
+    if (!state || state.status === "installed") return;
+    // After a failure somebody can have installed a version by hand.
+    if (state.from && state.from !== version) this.setState({ status: "installed", to: version });
+    else if (state.status === "installing") this.setState({ status: "failed", from: version, to: state.to, error: "update_unfinished" });
   }
 
   /**
@@ -191,8 +199,7 @@ export class UpdateService {
     child.on("error", (err) => this.failed(err.message));
     child.on("close", (code) => {
       if (code === 0) {
-        const unit = `${this.ctx.config.app.id}-update-*`;
-        setTimeout(() => this.failed(`The installation did not finish. On the server, "journalctl -u '${unit}'" tells why.`), this.installLimitMs).unref();
+        setTimeout(() => this.failed("update_unfinished"), this.installLimitMs).unref();
         return;
       }
       this.ctx.log.error({ code, output }, "update helper failed");

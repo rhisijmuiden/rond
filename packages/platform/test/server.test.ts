@@ -49,6 +49,16 @@ test("security headers are on pages, files, answers and errors", async () => {
   assert.match(String(https.headers["strict-transport-security"]), /max-age=\d{7,}/);
 });
 
+test("whoever is signed in hears which version answers, so a page that stays open notices an update. A visitor does not", async () => {
+  const visitor = browser(withWeb.p);
+  const admin = await signedIn(withWeb.p);
+  for (const url of ["/api/auth/status", "/api/users", "/api/missing"]) {
+    assert.equal((await admin("GET", url)).headers["x-rond-version"], withWeb.p.ctx.config.version, url);
+    assert.equal((await visitor("GET", url)).headers["x-rond-version"], undefined, url);
+  }
+  assert.equal((await visitor("GET", "/")).headers["x-rond-version"], undefined);
+});
+
 test("files with a hash in the name are kept by the browser, pages are asked for again, compressed versions are used", async () => {
   const b = browser(withWeb.p);
   const get = async (url: string, encoding?: string) => {
@@ -82,6 +92,20 @@ test("X-Forwarded headers only count from a proxy nearby", async () => {
   assert.doesNotMatch(await login(apiOnly, "127.0.0.1"), /Secure/, "ROND_TRUST_PROXY=off");
 });
 
+test("with https the session is in a cookie that no other name under our domain can set", async () => {
+  const b = browser(withWeb.p, { headers: { "x-forwarded-proto": "https" } });
+  const cookie = String((await b("POST", "/api/auth/login", ADMIN)).headers["set-cookie"]);
+  // What browsers want with this name, or they refuse it.
+  assert.match(cookie, /^__Host-rond_session=/);
+  assert.match(cookie, /; Path=\/;.*; Secure/);
+  assert.doesNotMatch(cookie, /Domain/);
+  assert.equal((await b("GET", "/api/users")).status, 200);
+  const session = b.cookies.get("__Host-rond_session")!;
+  b.cookies.clear();
+  b.cookies.set("rond_session", session); // the name that such a page can set
+  assert.equal((await b("GET", "/api/users")).status, 401);
+});
+
 test("a visitor from outside cannot dodge the sign-in limit with X-Forwarded-For", async () => {
   const t = await startTestPlatform();
   try {
@@ -91,6 +115,19 @@ test("a visitor from outside cannot dodge the sign-in limit with X-Forwarded-For
   } finally {
     await t.stop();
   }
+});
+
+test("a page does not wait for a crowd that tries passwords", async () => {
+  let checked = 0;
+  // Every attempt comes from another address, so no limit holds them back.
+  const crowd = Array.from({ length: 12 }, async (_, i) => {
+    assert.equal((await browser(withWeb.p, { remoteAddress: `198.51.100.${i}` })("POST", "/api/auth/login", { username: `made-up-${i}`, password: "wrong" })).status, 401);
+    checked++;
+  });
+  await Promise.race(crowd);
+  assert.match((await browser(withWeb.p)("GET", "/")).body, /Web app/);
+  assert.ok(checked < 6, `${checked} passwords were checked before the page came`);
+  await Promise.all(crowd);
 });
 
 test("unknown addresses: JSON 404 for the API, the web app for pages", async () => {
@@ -105,6 +142,14 @@ test("unknown addresses: JSON 404 for the API, the web app for pages", async () 
   assert.equal((await b("GET", "/assets/missing.js")).status, 404);
   assert.equal((await b("POST", "/people")).status, 404);
   assert.deepEqual((await browser(apiOnly.p)("GET", "/")).body, { error: "not_found" });
+});
+
+test("large texts are refused, and at an unknown address nobody reads what comes along", async () => {
+  const b = browser(withWeb.p);
+  // Half a JSON text, so whoever reads it answers 400.
+  for (const url of ["/nowhere", "/api/auth/status"]) assert.equal((await b("POST", url, "{", { "content-type": "application/json" })).status, 404, url);
+  const admin = await signedIn(withWeb.p);
+  assert.equal((await admin("PUT", "/api/auth/profile", { displayName: "x".repeat(256 * 1024) })).status, 413);
 });
 
 test("only administrators see the text of an unexpected error", async () => {
@@ -133,6 +178,20 @@ test("a request that changes something has to come from our own pages", async ()
   for (const site of ["same-site", "cross-site"]) assert.equal(await status("PUT", site), 403, site);
   for (const site of ["same-origin", "none", undefined]) assert.equal(await status("PUT", site), 200, site);
   assert.equal((await admin("GET", "/api/auth/status", undefined, { "sec-fetch-site": "cross-site" })).status, 200);
+});
+
+test("without Sec-Fetch-Site it goes by the name in Origin", async () => {
+  const admin = await signedIn(withWeb.p);
+  const status = async (origin: string, more = {}) => (await admin("PUT", "/api/auth/profile", { language: "nl" }, { host: "rond.example.com", origin, ...more })).status;
+  for (const origin of ["https://www.example.com", "https://example.com", "https://rond.example.com.example.net", "null"]) assert.equal(await status(origin), 403, origin);
+  for (const origin of ["https://rond.example.com", "https://rond.example.com:8443"]) assert.equal(await status(origin), 200, origin);
+
+  const proxy = { host: "10.0.0.10:8080" }; // one that does not pass on the name that people use
+  assert.equal(await status("https://rond.example.com", { ...proxy, "sec-fetch-site": "same-origin" }), 200);
+  assert.equal(await status("https://rond.example.com", proxy), 403);
+  assert.equal((await admin("PUT", "/api/settings/sso", { publicUrl: "https://rond.example.com" })).status, 200);
+  assert.equal(await status("https://rond.example.com", proxy), 200, "the public address is ours as well");
+  assert.equal(await status("https://www.example.com", proxy), 403);
 });
 
 test("stopping waits for what is busy, but not longer than ten seconds", async (ctx) => {

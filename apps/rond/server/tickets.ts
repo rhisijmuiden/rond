@@ -154,17 +154,22 @@ function registerChanges(server: FastifyInstance, db: Db, work: TicketWork, atta
 
   server.post<IdParam>("/api/tickets/:id/close", async (req) =>
     change(req, (t, me) => {
+      const words = z
+        .object({ body: optionalText, attachmentIds })
+        .refine((v) => v.body || v.attachmentIds.length === 0, { path: ["body"], message: "pictures_need_a_text" })
+        .parse(req.body ?? {});
+      if (work.didJust("closed", t, me.id, words)) return;
       may("close", t, me);
-      const { body } = z.object({ body: optionalText }).parse(req.body ?? {});
-      work.close(t, me.id, body);
+      work.close(t, me.id, words);
     }),
   );
 
   server.post<IdParam>("/api/tickets/:id/reopen", async (req) =>
     change(req, (t, me) => {
+      const words = z.object({ body: text, attachmentIds }).parse(req.body);
+      if (work.didJust("reopened", t, me.id, words)) return;
       may("reopen", t, me);
-      const { body } = z.object({ body: text }).parse(req.body);
-      work.reopen(t, me.id, body);
+      work.reopen(t, me.id, words);
     }),
   );
 

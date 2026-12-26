@@ -2,6 +2,7 @@ import { Avatar, Chip, Ring, cx, type Tone } from "@rond/ui";
 import { Zap } from "lucide-react";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { Link, useLocation, type LinkProps } from "react-router-dom";
 import type { Name, Person, Status, Ticket } from "../contract";
 import { everyoneIn, shortNames } from "./names";
 
@@ -35,6 +36,12 @@ export function News() {
       {t("status.news")}
     </span>
   );
+}
+
+/** To a ticket. It remembers which list somebody came from, for the way back. */
+export function TicketLink({ ticket, ...link }: Omit<LinkProps, "to" | "state"> & { ticket: number }) {
+  const { pathname, search } = useLocation();
+  return <Link {...link} to={`/tickets/${ticket}`} state={{ from: pathname + search }} />;
 }
 
 /** Names come in two languages; everyone reads their own. */

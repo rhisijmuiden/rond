@@ -10,7 +10,7 @@ const CHANNELS: Channel[] = ["production", "test"];
 /** Release channel, state and buttons for administrators; the same in the Info dialog and on the Updates page. */
 export function UpdatePanel({ updater }: { updater: ReturnType<typeof useUpdater> }) {
   const { t, i18n } = useTranslation();
-  const { update, busy, error, check, setChannel, install } = updater;
+  const { info, update, busy, error, check, setChannel, install } = updater;
   if (!update) return null;
   const { lastCheck, settings, state } = update;
   const available = !!lastCheck?.available;
@@ -35,7 +35,7 @@ export function UpdatePanel({ updater }: { updater: ReturnType<typeof useUpdater
       ) : (
         <>
           {error && <Alert tone="bad">{error}</Alert>}
-          {!error && state?.status === "failed" && !available && <Alert tone="bad">{t("updates.lastFailed", { reason: state.error ?? "" })}</Alert>}
+          {!error && state?.status === "failed" && <Alert tone="bad">{t("updates.lastFailed", { reason: t(`errors.${state.error}`, { defaultValue: state.error, unit: `${info?.app.id}-update-*` }) })}</Alert>}
           {!error && lastCheck && (
             <Alert tone={available ? "brand" : "ok"}>
               <p className="font-semibold">{available ? t(lastCheck.isDowngrade ? "updates.downgrade" : "updates.available", { version: lastCheck.latest }) : t("updates.upToDate")}</p>
