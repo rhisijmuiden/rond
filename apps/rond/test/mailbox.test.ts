@@ -119,7 +119,7 @@ test("the same mail once more, with another id: nothing, unless nobody could tru
 });
 
 test("from outside: nobody hears anything, and only a colleague is fetched", async () => {
-  for (let n = 0; n < 60; n++) w.box.deliver({ ...outsider, from: `spam${n}@example.net`, at: Date.now() - n });
+  for (let n = 0; n < 60; n++) w.box.deliver({ ...outsider, from: `spam${n}@example.net` });
   await w.mail();
   const page = await w.page();
   assert.deepEqual([page.check, page.other, w.count("tickets"), w.graph.mails.map((mail) => received(mail.raw).to)], [0, 60, 1, ["jan@example.com", "fixer@example.com"]]);

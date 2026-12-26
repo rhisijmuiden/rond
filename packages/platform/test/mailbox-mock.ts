@@ -4,6 +4,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Socket } from "node:net";
 import type { GraphMessage } from "../src/index.ts";
 import type { Answer } from "./graph-mock.ts";
 import { EXCHANGE, bounce, holiday, inside, lines, type Line, type Post } from "./mail-lines.ts";
@@ -80,6 +81,8 @@ export interface Delivery {
 
 const who = (address: string, name = address.split("@")[0]) => ({ emailAddress: { name, address } });
 const seconds = (ms: number) => `${new Date(ms).toISOString().slice(0, 19)}Z`;
+/** False: whoever asked hung up. That can be seen here a little later than the next question comes in, so wait for it. */
+const staysOpen = (line: Socket) => new Promise<boolean>((resolve) => (line.once("close", () => resolve(false)), setTimeout(resolve, 2000, true).unref()));
 const byTime = (a: Item, b: Item) => b.fields.receivedDateTime!.localeCompare(a.fields.receivedDateTime!);
 
 export class MailboxMock {
@@ -97,7 +100,8 @@ export class MailboxMock {
   /** What still has to go wrong: see `play`. */
   plays: { when: RegExp; how: ErrorCode | "cut" | "line" | Answer; times: number }[] = [];
   private known: { open: string[] | "all"; asked: number } | null = null;
-  private busy = new Set<ServerResponse>();
+  /** The lines with an answer that is not over yet. */
+  private busy = new Set<Socket>();
   private count = 0;
 
   /** A mail comes in: from a colleague, when nothing else is said. */
@@ -176,17 +180,18 @@ export class MailboxMock {
     const prefer = String(req.headers.prefer);
     const select = url.searchParams.get("$select")?.split(",");
     this.asked.push(question);
-    await new Promise(setImmediate); // for who hung up halfway the last answer
+    const others = [...this.busy];
+    this.busy.add(req.socket);
+    res.once("close", () => this.busy.delete(req.socket));
+    const twice = (await Promise.all(others.map(staysOpen))).includes(true);
     const mistakes = {
       "that is not reading": req.method !== "GET",
       "ids that change when a mail moves": !prefer.includes('IdType="ImmutableId"'),
       "no client-request-id": !req.headers["client-request-id"],
       "whole mails or files in a list": /\/(messages|attachments)$/.test(path) && (!select || select.includes("body")),
-      "two questions at the same time": this.busy.size > 0,
+      "two questions at the same time": twice,
     };
     for (const [what, wrong] of Object.entries(mistakes)) if (wrong) this.mistakes.push(`${what}: ${question}`);
-    this.busy.add(res);
-    res.once("close", () => this.busy.delete(res));
 
     const play = this.plays.find((one) => one.times > 0 && one.when.test(question));
     if (play) play.times--;
