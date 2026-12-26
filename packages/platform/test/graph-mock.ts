@@ -1,13 +1,14 @@
 /**
  * Tiny stand-in for Microsoft login + Graph OneDrive, enough for the backup target:
  * device code + refresh token (rotating), folders, simple upload, upload sessions, download via redirect, list, delete.
- * And for mail: an app that signs in as itself (client credentials), and sendMail.
+ * And for mail: an app that signs in as itself (client credentials), sendMail, and a mailbox to read (mailbox-mock.ts).
  */
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { MailboxMock } from "./mailbox-mock.ts";
 
-/** The status and what is in it: text, or anything else as JSON. Without a status there is no answer at all. */
-type Answer = [status?: number, body?: unknown];
+/** The status, what is in it (text, or anything else as JSON) and header lines. Without a status there is no answer at all. */
+export type Answer = [status?: number, body?: unknown, headers?: Record<string, string>];
 
 export interface GraphMock {
   base: string;
@@ -38,6 +39,8 @@ export interface GraphMock {
   mails: { mailbox: string; type?: string; raw: string }[];
   /** What sendMail says instead of taking the mail. */
   mailSays: Answer | null;
+  /** The mailbox that an app reads. */
+  mailbox: MailboxMock;
   close(): Promise<void>;
 }
 
@@ -68,6 +71,7 @@ export async function startGraphMock(): Promise<GraphMock> {
     oldTokenSays: [401, { error: { code: "InvalidAuthenticationToken", message: "Access token is empty." } }],
     mails: [],
     mailSays: null,
+    mailbox: new MailboxMock(),
   };
   const issue = () => {
     tokenN++;
@@ -84,7 +88,7 @@ export async function startGraphMock(): Promise<GraphMock> {
       res.writeHead(status, { ...(json !== undefined ? { "content-type": "application/json" } : {}), ...headers });
       res.end(json !== undefined ? JSON.stringify(json) : undefined);
     };
-    const say = ([status, content]: Answer) => void (status && (typeof content === "string" ? res.writeHead(status).end(content) : send(status, content)));
+    const say = ([status, content, headers]: Answer) => void (status && (typeof content === "string" ? res.writeHead(status, headers).end(content) : send(status, content, headers)));
     const raw = await body(req);
 
     // ---- login ----
@@ -165,6 +169,7 @@ export async function startGraphMock(): Promise<GraphMock> {
       state.mails.push({ mailbox: decodeURIComponent(mailbox), type: req.headers["content-type"], raw: Buffer.from(raw.toString(), "base64").toString() });
       return send(202);
     }
+    if (g.startsWith("/users/")) return state.mailbox.serve(req, res);
     if (g === "/me") return send(200, { mail: "backup@example.com", userPrincipalName: "backup@example.com", displayName: "Backup" });
     if (g === "/me/drive") return send(200, { driveType: "business", owner: { user: { displayName: "Backup" } }, quota: { remaining: 512 * 1024 ** 3 } });
 

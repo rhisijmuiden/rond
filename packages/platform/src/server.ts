@@ -103,7 +103,7 @@ export async function createPlatform(opts: PlatformOptions): Promise<Platform> {
 
   const mail = new MailService(ctx, new GraphMail(sso));
   registerMail(server, ctx, mail);
-  sso.onSave = () => mail.onRepaired?.(); // mail can go through the same app
+  sso.onSave = () => mail.repaired(); // mail can go through the same app
 
   const backup = new BackupEngine(ctx, () => opts.backupSources?.(ctx) ?? {});
   const scheduler = new BackupScheduler(ctx, backup, mail);

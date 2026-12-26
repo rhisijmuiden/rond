@@ -13,6 +13,55 @@ import { authority, type SsoConfig, type SsoService } from "./sso.js";
 /** An access token is good for about an hour. This long before the end we ask for another one. */
 const RENEW_BEFORE_S = 5 * 60;
 
+type Who = { emailAddress?: { name?: string; address?: string } | null };
+/** What a list gives: no more than what is needed to know that a mail is there. */
+export type ListedMail = { id: string; internetMessageId?: string; receivedDateTime?: string; sentDateTime?: string; subject?: string | null; from?: Who | null };
+/** One mail as Graph gives it. The body is plain text; when it is not, `contentType` says so. */
+export type GraphMessage = ListedMail & {
+  "@odata.type"?: string;
+  sender?: Who | null;
+  toRecipients?: Who[];
+  ccRecipients?: Who[];
+  isDraft?: boolean;
+  body?: { contentType?: string; content?: string } | null;
+  internetMessageHeaders?: { name?: string | null; value?: string | null }[] | null;
+  /** The class of the mail (0x001A), In-Reply-To (0x1042) and References (0x1039). Graph writes the number in its own way. */
+  singleValueExtendedProperties?: { id: string; value?: string }[] | null;
+};
+export type ListedFile = { "@odata.type"?: string; id: string; name?: string | null; contentType?: string | null; size?: number; isInline?: boolean };
+
+export interface ReadsMail {
+  /** Is it a mailbox, and may Rond read it? */
+  inbox(mailbox: string): Promise<{ total: number }>;
+  /** Page by page, newest first, from this moment on. */
+  list(mailbox: string, since: string, pageSize: number): AsyncIterable<ListedMail[]>;
+  /** null: it is not there any more. */
+  read(mailbox: string, id: string): Promise<GraphMessage | null>;
+  files(mailbox: string, id: string): Promise<ListedFile[]>;
+  /** null: larger than `atMost`, whatever Graph said about the size. */
+  file(mailbox: string, id: string, fileId: string, atMost: number): Promise<Buffer | null>;
+  /** The permissions in the token that open the mail of everybody. Empty too when the token cannot be read. */
+  opensAll(): Promise<string[]>;
+  /** Only for the mailbox of who turned reading on. null: Microsoft knows no mailbox with this address, so nobody can tell. */
+  opens(address: string): Promise<boolean | null>;
+}
+
+/** Microsoft, the line or the settings: whoever reads stops for now. Anything else that is thrown is about the one mail. */
+export class MailboxTrouble extends HttpError {
+  declare code: "mailbox_denied" | "mailbox_missing" | "mailbox_unreachable" | "mail_needs_app" | "mail_app_secret" | "mail_app_unknown" | "mail_app_failed";
+  /** Microsoft said how long to wait. */
+  retryAfterS?: number;
+  constructor(
+    statusCode: number,
+    code: MailboxTrouble["code"],
+    message: string,
+    /** It used up one of the attempts of the mail that was asked for, or that mail is first in line for ever. */
+    readonly counts = false,
+  ) {
+    super(statusCode, code, message);
+  }
+}
+
 interface Access {
   /** Tenant, app and secret that it is for. */
   app: string;
@@ -64,7 +113,7 @@ function claims(token: string): { oid?: string; roles?: string[] } {
   }
 }
 
-export class GraphMail {
+export class GraphMail implements ReadsMail {
   private access: Access | null = null;
   constructor(private sso: SsoService) {}
 
@@ -136,5 +185,27 @@ export class GraphMail {
     const { clientId } = this.sso.getConfig();
     const { oid, roles } = claims(await this.signIn().token);
     return { clientId, objectId: oid ?? null, everyMailbox: !!roles?.includes("Mail.Send") };
+  }
+
+  inbox(_mailbox: string): Promise<{ total: number }> {
+    throw new Error("not yet");
+  }
+  list(_mailbox: string, _since: string, _pageSize: number): AsyncIterable<ListedMail[]> {
+    throw new Error("not yet");
+  }
+  read(_mailbox: string, _id: string): Promise<GraphMessage | null> {
+    throw new Error("not yet");
+  }
+  files(_mailbox: string, _id: string): Promise<ListedFile[]> {
+    throw new Error("not yet");
+  }
+  file(_mailbox: string, _id: string, _fileId: string, _atMost: number): Promise<Buffer | null> {
+    throw new Error("not yet");
+  }
+  opensAll(): Promise<string[]> {
+    throw new Error("not yet");
+  }
+  opens(_address: string): Promise<boolean | null> {
+    throw new Error("not yet");
   }
 }

@@ -186,7 +186,7 @@ export class Outbox {
   start(server: FastifyInstance) {
     if (this.waiting().waiting) this.missed = 2; // nobody knows any more why that waits
     this.wake(); // what was still waiting when Rond stopped
-    this.platform.mail.onRepaired = () => this.retry();
+    this.platform.mail.onRepaired(() => this.retry());
     server.get("/api/settings/mail/waiting", async () => this.waiting()); // the platform lets only administrators in under /api/settings
     const timer = setInterval(() => this.wake(), CHECK_EVERY_MS).unref();
     // Stopping: no next mail, also while a request is still busy. The one that is on its way may finish, or it goes out twice.
