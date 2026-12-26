@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { inside, outside, put } from "../../../packages/platform/test/mail-lines.ts";
 import { received } from "../../../packages/platform/test/mailbox-mock.ts";
+import { smtpMockConfig, startSmtpMock } from "../../../packages/platform/test/smtp-mock.ts";
 import { Mails } from "../server/mailbox/mails.ts";
 import { Mailbox } from "../server/mailbox/state.ts";
-import { ok, refused, type Somebody } from "./helpers.ts";
+import { ok, refused, report, type Somebody } from "./helpers.ts";
 import { BOX, MailWorld, type Page } from "./mailbox-world.ts";
 
 let w: MailWorld;
@@ -468,4 +469,49 @@ test("after thirty days nobody can read it any more, but the mail does not come 
   await w.restart(); // so the whole list comes along
   await w.look();
   assert.deepEqual([w.count("mail_in"), w.count("tickets")], [3, 1]);
+});
+
+test("whether you can answer a mail is decided when it goes out, not when it is made", async () => {
+  const last = () => w.graph.mails.findLast(({ raw }) => received(raw).to === "fixer@example.com")!.raw;
+  /** Who can answer it, and the names of the header lines that say so. */
+  const says = () => [/^-- Rond: type your reply above this line\. The reporter will get it\. --/.test(received(last()).text), /^Reply-To: support@example\.com\r$/m.test(last()), (w.db.prepare("SELECT answer FROM mail_sent ORDER BY sent_at DESC LIMIT 1").get() as { answer: string | null }).answer];
+  const id = await report(jan);
+  await w.sent();
+  assert.deepEqual(says(), [false, false, null]);
+  /** A mail to the fixer waits, something changes, and then it goes out. */
+  const meanwhile = async (change: () => Promise<unknown>) => {
+    w.db.prepare("INSERT INTO mail_outbox (kind, user_id, ticket_id, next_at) SELECT 'new', id, ?, '2999-01-01' FROM users WHERE username = 'fixer@example.com'").run(id);
+    await change();
+    w.t.p.mail.repaired();
+    await w.sent();
+    return says();
+  };
+  assert.deepEqual(await meanwhile(() => w.on()), [true, true, "reply"]);
+  assert.deepEqual(await meanwhile(turnOff), [false, false, null]);
+  w.box.open = [];
+  Object.assign(w.box, { known: null });
+  assert.deepEqual(await meanwhile(() => w.on()), [false, false, null], "waiting for Microsoft is not reading yet");
+  w.box.open = [BOX];
+  Object.assign(w.box, { known: null });
+  await w.look();
+  w.box.play(LIST, [503]);
+  await w.look();
+  assert.deepEqual(await meanwhile(async () => undefined), [true, true, "reply"], "failing for a while is: nothing gets lost");
+});
+
+test("Rond remembers which mail it sent, also while nobody reads the answers: one that comes later finds its report", async () => {
+  const smtp = await startSmtpMock();
+  w.t.p.mail.saveConfig({ ...smtpMockConfig(smtp), via: "smtp" });
+  await report(jan);
+  await w.sent();
+  await w.t.p.mail.alert("Hello", "A test");
+  assert.deepEqual([w.count("mail_sent"), smtp.mails.length], [1, 2], "not the one to administrators");
+  w.t.p.mail.saveConfig({ via: "microsoft" });
+  await w.on();
+  await w.look();
+  w.box.answer(smtp.mails[0]!.raw, { words: "Which one?" });
+  await w.look();
+  await smtp.close();
+  // That mail said nothing about who would read the answer.
+  assert.deepEqual([w.became(), await w.said()], [["answer #1"], [["note", "fixer", "Which one?"]]]);
 });

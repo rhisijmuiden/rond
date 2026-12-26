@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { forged, inside, outside, put, type Post } from "../../../packages/platform/test/mail-lines.ts";
 import { received, type Delivery } from "../../../packages/platform/test/mailbox-mock.ts";
 import { AttachmentStore } from "../server/attachments.ts";
+import { renderMail } from "../server/mail/render.ts";
 import { MIGRATIONS } from "../server/schema.ts";
 import { jpeg, ok, png, refused, report, upload, type Somebody } from "./helpers.ts";
 import { BOX, MailWorld, type Piled } from "./mailbox-world.ts";
@@ -48,6 +49,45 @@ test("a mail of a colleague becomes a ticket: they get the number, and the fixer
   await w.look();
   await w.look();
   assert.deepEqual([w.count("tickets"), w.graph.mails.length], [1, 2]);
+});
+
+test("the confirmation: one, as an answer to the mail, that says what did not come along", async () => {
+  const [bytes, theirs] = [Buffer.from("a"), "<his@example.com>"];
+  await w.mail({ messageId: theirs, text: "Microfoon 2 doet niets.", files: [{ name: "a.pdf", bytes }, { name: "setup.exe", bytes }, { name: "mail.msg", type: "item" }] });
+  const [confirmation, more] = mails().filter((mail) => mail.to === "jan");
+  assert.equal(more, undefined);
+  for (const line of [/^Subject: \[#1\] Geen geluid\r$/m, /^In-Reply-To: <his@example\.com>\r$/m, /^References: <his@example\.com>\r$/m, /^Reply-To: support@example\.com\r$/m, /^Auto-Submitted: auto-replied\r$/m, /^X-Auto-Response-Suppress: OOF, AutoReply\r$/m])
+    assert.match(confirmation!.raw, line);
+  const { text } = renderMail(w.db, "received", { userId: jan.id, ticketId: 1, messageId: null }, "https://rond.example.com", { address: BOX, reads: true })!.message;
+  assert.deepEqual(text.split("\n\n"), [
+    "-- Rond: typ je antwoord boven deze regel. --",
+    "We hebben je mail",
+    "Het is nu melding 1. Iemand van het team kijkt ernaar. Je hoort van ons zodra er nieuws is.",
+    "Dit kon niet mee: setup.exe, mail.msg. Het staat nog in de mailbox.",
+    "Nog iets vergeten, of een foto erbij? Antwoord gewoon op deze mail.",
+    "Dit hebben we:",
+    "> Microfoon 2 doet niets.",
+    "Er hoort een bestand bij. Dat vind je in Rond.",
+    "Openen in Rond: https://rond.example.com/tickets/1",
+    "--\nJe krijgt deze mail omdat je support@example.com hebt gemaild. Je kunt gewoon antwoorden op deze mail.\n",
+  ]);
+  // The mail to the fixers answers nothing. And there is no confirmation for an answer, for what waits, or for anybody outside.
+  assert.deepEqual([/^In-Reply-To:/m.test(lastTo(fixer).raw), /^Auto-Submitted: auto-generated\r$/m.test(lastTo(fixer).raw)], [false, true]);
+  w.box.answer(confirmation!.raw);
+  w.box.deliver({ headers: unsure });
+  w.box.deliver(outsider);
+  await w.look();
+  assert.deepEqual([w.became(), mails().filter((mail) => mail.to !== "fixer").length], [["ticket #1", "answer #1", "waiting unsure", "quiet outside"], 1]);
+
+  // An id that would break the header lines is not used. And Rond could not find out which files there were.
+  w.box.play(/\/attachments\?/, "ErrorInternalServerError", 2);
+  await w.mail({ messageId: "<a b>\r\nBcc: x@example.com", subject: "Zonder lijst" });
+  w.db.exec("UPDATE mail_in SET tries = 3, next_try_at = NULL WHERE state = 'new'");
+  await w.look();
+  const { raw, text: said } = lastTo(jan);
+  assert.match(said, /Rond kon niet zien of er bestanden bij je mail zaten\./);
+  assert.doesNotMatch(raw.split("\r\n\r\n")[0]!, /^(In-Reply-To|References|Bcc):/m);
+  assert.match(raw, /^Auto-Submitted: auto-generated\r$/m);
 });
 
 test("the same mail once more, with another id: nothing, unless nobody could trust the first copy", async () => {
