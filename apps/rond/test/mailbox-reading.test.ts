@@ -159,7 +159,7 @@ test("Microsoft does not answer: Rond waits longer every time, and administrator
   for (const part of ["Nothing gets lost", "Er gaat niets verloren", "https://rond.example.com/settings/mailbox", BOX]) assert.ok(down!.text.includes(part), part);
 });
 
-test("how long Rond waits: what Microsoft asks for counts, but never more than an hour, and a refusal has its own time", async () => {
+test("how long Rond waits: what Microsoft asks for counts, but never more than an hour, and a refusal has its own time", async ({ mock }) => {
   await w.on();
   const after = async (...how: Parameters<typeof w.box.play>) => {
     w.box.play(...how);
@@ -177,9 +177,14 @@ test("how long Rond waits: what Microsoft asks for counts, but never more than a
   w.t.p.mail.repaired();
   assert.deepEqual([await w.page().then(() => w.box.asked), w.box.plays.some((one) => one.times > 0)], [[], false], "or Exchange begins to count again");
   assert.deepEqual(await after(LIST, [502]), ["mailbox_unreachable", 1]);
+  // Something is wrong in Rond itself: then it does not say that all is well.
+  mock.method(w.t.p.mail.graph, "list", () => {
+    throw new TypeError();
+  }, { times: 1 });
+  assert.deepEqual([(await w.look()).error, w.box.plays.some((one) => one.times > 0)], ["mailbox_unreachable", false]);
   noDomain();
   w.box.asked = [];
-  assert.deepEqual(await after(LIST, [502]), ["mailbox_needs_domain", 2]);
+  assert.deepEqual(await after(LIST, [502]), ["mailbox_needs_domain", 5]);
   assert.deepEqual(w.box.asked, [], "everybody would be a stranger, so it does not even look");
   w.box.plays = [];
 });
@@ -297,6 +302,23 @@ test("somebody changes something while Microsoft is thinking", async ({ mock }) 
   w.box.deliver();
   await w.look();
   assert.deepEqual([w.count("tickets"), w.count("mail_in WHERE state != 'quiet'"), (await w.page()).off], [0, 0, "byHand"]);
+
+  // And turned off while Rond waits for the list, or off and on again: then it does not even write down what is in it.
+  await w.on({ categoryId: 2 });
+  await w.look();
+  const list = graph.list.bind(graph);
+  for (const what of [() => w.on({}), turnOff]) {
+    w.box.deliver();
+    mock.method(graph, "list", async function* (...how: Parameters<typeof list>) {
+      for await (const page of list(...how)) {
+        await turnOff();
+        await what();
+        yield page;
+      }
+    }, { times: 1 });
+    await w.look();
+    assert.deepEqual([w.count("tickets"), w.count("mail_in")], [0, 2]);
+  }
 });
 
 test("Rond stops while it is reading: it finishes what it is busy with, and the rest comes after the start", async () => {
