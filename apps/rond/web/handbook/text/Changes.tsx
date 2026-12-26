@@ -82,9 +82,9 @@ export function Changes({ before, after }: { before: Written; after: Written }):
   return (
     <div className="article changes">
       {different.map(([name, pieces]) => (
-        <p key={name}>
+        <div key={name}>
           <strong>{t(`articleText.changes.${name}`)}</strong> <Pieces pieces={pieces} />
-        </p>
+        </div>
       ))}
       {changes.map((change, i) => {
         if (!far[i]) {
@@ -98,9 +98,9 @@ export function Changes({ before, after }: { before: Written; after: Written }):
         if (far[i - 1]) return null;
         const until = far.indexOf(false, i);
         return (
-          <p key={i} className="far">
+          <div key={i} className="far">
             {t("articleText.changes.same", { count: (until < 0 ? changes.length : until) - i })}
-          </p>
+          </div>
         );
       })}
     </div>
