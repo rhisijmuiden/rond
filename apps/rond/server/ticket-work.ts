@@ -235,37 +235,43 @@ export class TicketWork {
   /**
    * The colleagues who can have asked for what this person says now, also when they do not work on it: who wrote something
    * since this person last answered. What somebody says in a row is one answer. Whoever had it or helped, and is done with
-   * it, hears one more message. Opening a ticket again starts from the beginning. Only what this person can read counts, and
-   * not what the reporter said in a reply: a note is no answer to that.
+   * it, can only be asked something back. Opening a ticket again starts from the beginning. Only what this person can read
+   * counts, and not what the reporter said in a reply: a note is no answer to that.
    */
   private whoAsked(t: TicketRow, byId: number) {
     const working = staffIds(this.db);
     const history = this.db
-      .prepare("SELECT author_id AS authorId, kind, event FROM ticket_messages WHERE ticket_id = ? AND (kind != 'note' OR ?) ORDER BY id")
-      .all(t.id, Number(working.has(byId))) as { authorId: number | null; kind: Message["kind"]; event: string | null }[];
-    /** And whether they are done with it. */
-    const asked = new Map<number | null, boolean>();
+      .prepare("SELECT author_id AS authorId, kind, event ->> 'type' AS type, event ->> 'personId' AS personId FROM ticket_messages WHERE ticket_id = ? AND (kind != 'note' OR ?) ORDER BY id")
+      .all(t.id, Number(working.has(byId))) as { authorId: number | null; kind: Message["kind"]; type: EventType | null; personId: number | null }[];
+    const asked = new Set<number | null>();
+    /** Who wrote something, is done with it since then, and did not hear this person after that. */
+    const done = new Set<number | null>();
+    const canAskBack = (holder: number | null) => holder === null || holder === byId;
     let answered = false;
+    let askedHelp = false;
     let holder: number | null = null;
-    for (const { authorId, kind, event } of history) {
-      if (event) {
-        const { type, personId = null } = JSON.parse(event) as StoredEvent;
+    for (const { authorId, kind, type, personId } of history) {
+      const toHelper = askedHelp;
+      askedHelp = type === "help" && authorId === byId;
+      if (type) {
         const changesHands = type === "taken" || type === "assigned" || type === "released";
         const left = changesHands ? holder : type === "helpEnded" ? personId : null;
-        if (asked.has(left)) asked.set(left, true);
+        if (asked.delete(left)) done.add(left);
         if (changesHands) holder = type === "taken" ? authorId : type === "assigned" ? personId : null;
-        if (type === "reopened") asked.clear();
+        if (type === "reopened") [asked, done].forEach((people) => people.clear());
       } else if (authorId === byId) {
-        if (kind === "reply" && byId !== t.reporterId) continue; // no colleague hears what is said to the reporter
+        // Whoever asked something does not hear what is said to the reporter, nor the words that come with asking for help.
+        if (kind === "reply" ? byId !== t.reporterId : toHelper) continue;
         answered = true;
-        for (const [id, done] of asked) if (done) asked.delete(id);
+        if (canAskBack(holder)) done.clear();
       } else if (kind === "note" || authorId !== t.reporterId) {
         if (answered) asked.clear();
         answered = false;
-        asked.set(authorId, false);
+        asked.add(authorId);
+        done.delete(authorId);
       }
     }
-    return [...asked.keys()].filter((id) => working.has(id));
+    return [...asked, ...(canAskBack(t.assigneeId) ? done : [])].filter((id) => working.has(id));
   }
   /** Whoever works on it. While nobody has it also who can take it: a colleague who helps thinks that somebody else does it. */
   private onItOrCandidates(t: TicketRow, byId: number) {

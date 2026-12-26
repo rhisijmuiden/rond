@@ -202,8 +202,8 @@ Only when outgoing mail is turned on. In the language of the reader, with a link
 | Note | Assignee and helpers, and who can have asked for it |
 
 "Who can have asked for it" is every colleague who wrote something there since the writer last answered, also when they do not work on it:
-- What the writer says in a row, until a colleague writes something, is one answer. What staff says to the reporter is no answer to a colleague, who does not hear that.
-- Whoever had the ticket or helped, and is done with it, hears only the first message after that, until they write something again.
+- What the writer says in a row, until a colleague writes something, is one answer. What staff says to the reporter is no answer to a colleague, who does not hear that. Nor are the words that come with asking for help.
+- Whoever had the ticket or helped, and is done with it, can only be asked something back. They hear one more message of whoever has the ticket now, or of everybody while nobody has it. This ends when they write something again.
 - When a ticket is opened again, this starts from the beginning.
 - Only what the writer can read counts: a reporter without a role does not answer a note. What the reporter said in a reply does not count for a note.
 - The words that come with closing, opening again or asking for help do not go to them.

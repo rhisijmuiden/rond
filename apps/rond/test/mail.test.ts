@@ -307,10 +307,66 @@ test("whoever gave it away or stopped helping hears one more message, until they
   assert.deepEqual([await mails(fixer, "I have one"), await mails(fixer, "It works")], [by("fixer", "helper", "lead"), by("fixer", "helper", "lead")], "wrote that after giving it back");
 });
 
+test("the words with a request for help are no answer to who does not hear them", async () => {
+  const id = await report(jan);
+  const note = (who: Somebody, body: string) => mailsAfter(() => act(who, id, "messages", { body, note: true }));
+  await act(lead, id, "take");
+  await note(lead, "Will it be done on Saturday?");
+  await ok(lead("PUT", `/api/tickets/${id}/assignee`, { userId: fixer.id }));
+  await act(fixer, id, "helpers", { userId: helper.id, body: "Can you help on Friday?" });
+  assert.deepEqual(await note(fixer, "Yes. Shall I buy wood for it?"), { helper: "fixer heeft een notitie geschreven", lead: "fixer wrote a note" });
+  await note(admin, "Can we use the stage?");
+  await act(fixer, id, "helpers", { userId: lead.id, body: "Do you have the key?" });
+  await note(lead, "Yes");
+  assert.deepEqual(await note(fixer, "On Monday"), { boss: "fixer wrote a note", helper: "fixer heeft een notitie geschreven", lead: "fixer wrote a note" }, "the lead wrote after that");
+});
+
+test("what somebody says after a request for help is an answer, except the words with their own request", async () => {
+  const id = await report(jan);
+  const heard = async (who: Somebody, body: string, note = true) => Object.keys(await mailsAfter(() => act(who, id, "messages", { body, note }))).sort();
+  await act(fixer, id, "take");
+  await heard(lead, "Is it the left one?", false);
+  await act(fixer, id, "helpers", { userId: helper.id, body: "Can you help on Friday?" });
+  assert.deepEqual(await heard(jan, "Yes, the left one", false), ["fixer", "helper", "lead"]);
+  await heard(fixer, "I will come on Monday", false);
+  assert.deepEqual(await heard(jan, "Thanks!", false), ["fixer", "helper"], "jan does not see the words, their reply is no part of them");
+  await heard(lead, "Will it be done on Saturday?");
+  await act(helper, id, "helpers", { userId: admin.id });
+  assert.deepEqual(await heard(fixer, "No, on Tuesday"), ["boss", "helper", "lead"]);
+  await heard(helper, "Fine");
+  assert.deepEqual(await heard(fixer, "See you then"), ["boss", "helper"], "somebody else asked for help");
+});
+
+test("whoever gave it away only hears one message of who has it now", async () => {
+  const id = await report(jan);
+  const mails = (who: Somebody, body: string, more: object = { note: true }) => mailsAfter(() => act(who, id, "messages", { body, ...more }));
+  const assign = (to: Somebody) => ok(lead("PUT", `/api/tickets/${id}/assignee`, { userId: to.id }));
+  const by = (who: string, ...to: string[]) => Object.fromEntries(to.map((name) => [name, name === "helper" ? `${who} heeft een notitie geschreven` : `${who} wrote a note`]));
+
+  await act(fixer, id, "take");
+  await mails(fixer, "Since when?", { waiting: true });
+  await mails(fixer, "I am away next week");
+  await assign(helper);
+  assert.deepEqual(await mails(jan, "Since Monday", {}), { helper: "jan heeft gereageerd" });
+  assert.deepEqual(await mails(admin, "Good luck"), by("boss", "helper"));
+  assert.deepEqual([await mails(helper, "Which cable was it?"), await mails(helper, "Found it")], [by("helper", "fixer", "boss"), by("helper", "boss")]);
+  await assign(admin);
+  assert.deepEqual([await mails(admin, "Where is the key?"), await mails(admin, "I have it")], [by("boss", "fixer", "helper"), {}], "fixer did not hear boss before");
+
+  await mails(fixer, "I am back");
+  assert.deepEqual(await mails(lead, "Good"), by("lead", "fixer", "boss"));
+  await mails(admin, "It is nearly done");
+  await assign(lead);
+  assert.deepEqual(await mails(lead, "I will do the rest"), by("lead", "boss", "helper"), "fixer had their answer");
+});
+
 test("opened again: what was asked before that has had its answer", async () => {
   const id = await report(jan);
   await act(fixer, id, "take");
   await act(admin, id, "messages", { body: "It is in the cupboard", note: true });
+  await act(fixer, id, "helpers", { userId: helper.id });
+  await act(helper, id, "messages", { body: "I cannot come", note: true });
+  await ok(helper("DELETE", `/api/tickets/${id}/helpers/${helper.id}`));
   await act(lead, id, "messages", { body: "Did you try the left one?" });
   await act(fixer, id, "close");
   assert.deepEqual(await mailsAfter(() => act(jan, id, "messages", { body: "Yes, that works" })), { fixer: "jan replied", lead: "jan replied" }, "also when it was closed meanwhile");
