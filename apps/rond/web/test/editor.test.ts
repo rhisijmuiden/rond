@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Editor, getSchema, type JSONContent } from "@tiptap/core";
 import { GapCursor } from "@tiptap/pm/gapcursor";
-import type { Node } from "@tiptap/pm/model";
+import { Fragment, Slice, type Node } from "@tiptap/pm/model";
 import { AllSelection, EditorState, NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import type { Kind } from "../../shared/handbook/contract";
 import { FORMAT, readDoc, SPEC } from "../../shared/handbook/format";
+import { addressIn, addressOver } from "../handbook/text/addresses";
 import { blocks, kept } from "../handbook/text/blocks";
 import en from "../handbook/text/i18n/en.json";
 import nl from "../handbook/text/i18n/nl.json";
@@ -116,6 +117,28 @@ test("an address that is pasted becomes a link, but not in code, and a link keep
   assert.deepEqual(pasted(piece("Zie "), piece(address)), [piece("Zie "), piece(address, address)]);
   assert.deepEqual(pasted(piece(address, longer), piece(" en "), piece(address)), [piece(address, longer), piece(" en "), piece(address, address)]);
   assert.deepEqual(pasted(piece(`curl ${address} | sh`, "code")), [piece(`curl ${address} | sh`, "code")]);
+});
+
+test("an address that is pasted over words makes a link of them, and an address that is selected makes way for it", () => {
+  const over = (selected: Json[], text: string, ...pasted: Json[]) => addressOver(editorWith(...selected), text, new Slice(Fragment.from(pasted.map((line) => schema.nodeFromJSON(line))), 1, 1));
+  const [words, address, longer] = [[p("Zie |de server| dus")], "https://example.com/live", "https://example.com/live?key=1"];
+  assert.equal(over(words, address, p(address)), address);
+  assert.equal(over(words, longer, p(piece("Titel van de pagina", longer))), longer);
+  assert.equal(over(words, "https://example.com/li...", p(piece("https://example.com/li...", longer))), longer);
+  assert.equal(over([p("Zie | dus")], address, p(address)), null);
+  assert.equal(over([p("|een"), p("twee|")], address, p(address)), null);
+  for (const old of [address, "stream.example.com", "10.0.0.12:8080 "]) assert.equal(over([p(`Ga naar |${old}| toe`)], address, p(address)), null, old);
+  for (const other of ["hier", `${address} hier`, `${address}\n${address}`, "/opt/start.sh", "setup.sh"]) assert.equal(over(words, other, p(piece("hier", address))), null, other);
+});
+
+test("what somebody types in the field for a link is an address, or something to look for", () => {
+  const addresses: [string, string][] = [
+    ["https://example.com/a b", ""], ["https://example.com", "https://example.com/"], ["example.com/a?b", "https://example.com/a?b"], ["www.example.com", "https://www.example.com/"],
+    ["10.0.0.12:8080", "http://10.0.0.12:8080/"], ["encoder:8080/x", "http://encoder:8080/x"], ["stream.example.lan", "http://stream.example.lan/"], ["studio.local", "http://studio.local/"],
+    ["help@example.com", "mailto:help@example.com"], ["tel:112", "tel:112"], ["mailto:help@example.com", "mailto:help@example.com"],
+    ["encoder", ""], ["de encoder", ""], ["3.35", ""], ["javascript:alert(1)", ""], ["file:///etc/passwd", ""], ["https://name:geheim@example.com", ""],
+  ];
+  for (const [typed, address] of addresses) assert.equal(addressIn(typed) ?? "", address, typed);
 });
 
 test("a picture that is still on its way is not kept yet, and leaves no box without anything in it", () => {

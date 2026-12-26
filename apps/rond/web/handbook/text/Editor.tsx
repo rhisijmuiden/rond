@@ -8,6 +8,7 @@ import { createPortal, flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import type { Kind } from "../../../shared/handbook/contract";
 import { FORMAT, readDoc, Refused, type Doc } from "../../../shared/handbook/format";
+import { addressOver } from "./addresses";
 import { blocks, kept } from "./blocks";
 import { LinkTo } from "./LinkTo";
 import { belowPicture, isPicture, looks, type Around } from "./looks";
@@ -199,7 +200,9 @@ export default function Editor({
           return clean.html;
         },
         transformPasted: ordinarySpaces,
-        handlePaste(view, { clipboardData }) {
+        handlePaste(view, { clipboardData }, slice): boolean {
+          const address = addressOver(view.state, clipboardData?.getData("text/plain").trim() ?? "", slice);
+          if (address && editor.commands.setLink({ href: address })) return editor.commands.setTextSelection(view.state.selection.to);
           const files = filesIn(clipboardData);
           if (isPicture(view.state)) view.dispatch(belowPicture(view.state));
           if (files.length) put(files);

@@ -11,7 +11,7 @@ import type { Block, Doc, Inline, Item, Mark } from "../../shared/handbook/forma
 // The parts of the shell only work in a bundle. Of a text, the key will do.
 const stubs: Record<string, string> = {
   "@rond/ui": `export const cx = (...all) => all.filter(Boolean).join(" ");
-    export const Button = null, Field = null, IconButton = null, Input = null, Lightbox = null, UnreadableImage = null, buttonClass = null, copyText = null, useErrorText = null`,
+    export const Lightbox = null, copyText = null`,
   "react-i18next": 'export const useTranslation = () => ({ t: (key, values) => [key.replace("articleText.", ""), ...Object.values(values ?? {})].join(" ") })',
 };
 registerHooks({
@@ -20,7 +20,6 @@ registerHooks({
 Object.assign(globalThis, { React, location: { host: "rond.example.com" } }); // the first is what tsx makes of JSX
 const { ArticleText } = await import("../handbook/text/ArticleText");
 const { Changes } = await import("../handbook/text/Changes");
-const { addressIn } = await import("../handbook/text/LinkTo");
 
 const piece = (text: string, ...marks: (Mark | "bold" | "code")[]): Inline => ({ type: "text", text, ...(marks.length > 0 && { marks: marks.map((mark) => (typeof mark === "string" ? { type: mark } : mark)) }) });
 const link = (href: string): Mark => ({ type: "link", attrs: { href } });
@@ -102,14 +101,4 @@ test("a word that changed is shown in the kind of block that it is in", () => {
   const now = { ...written(p("Een.")), doc: doc(p("Een."), p("Twee."), p("Drie.")) };
   const other = html(React.createElement(Changes, { before: { ...now, alsoCalled: "stream", doc: doc(p("Nul."), p("Twee."), p("Drie.")) }, after: now }));
   assert.equal(other, '<div class="article changes"><div><strong>changes.alsoCalled</strong> <del>stream</del></div><div><p><del>Nul</del><ins>Een</ins><span>.</span></p></div><div><p>Twee.</p></div><div class="far">changes.same 1</div></div>');
-});
-
-test("what somebody types in the field for a link is an address, or something to look for", () => {
-  const addresses: [string, string][] = [
-    ["https://example.com/a b", ""], ["https://example.com", "https://example.com/"], ["example.com/a?b", "https://example.com/a?b"], ["www.example.com", "https://www.example.com/"],
-    ["10.0.0.12:8080", "http://10.0.0.12:8080/"], ["encoder:8080/x", "http://encoder:8080/x"], ["stream.example.lan", "http://stream.example.lan/"], ["studio.local", "http://studio.local/"],
-    ["help@example.com", "mailto:help@example.com"], ["tel:112", "tel:112"], ["mailto:help@example.com", "mailto:help@example.com"],
-    ["encoder", ""], ["de encoder", ""], ["3.35", ""], ["javascript:alert(1)", ""], ["file:///etc/passwd", ""], ["https://name:geheim@example.com", ""],
-  ];
-  for (const [typed, address] of addresses) assert.equal(addressIn(typed) ?? "", address, typed);
 });

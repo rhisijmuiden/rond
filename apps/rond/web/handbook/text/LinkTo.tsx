@@ -1,23 +1,14 @@
 import { Button, IconButton, Input, useErrorText } from "@rond/ui";
-import type { Editor } from "@tiptap/core";
+import type { ChainedCommands, Editor } from "@tiptap/core";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { safeHref } from "../../../shared/handbook/format";
+import { addressIn, short, WITH_SCHEME } from "./addresses";
 import { looksSecret } from "./secret";
 import { Strip } from "./Toolbar";
 
-const WITH_SCHEME = /^(?:https?:\/\/|mailto:|tel:)/i;
-/** The address that somebody typed or pasted, or null when it is no address. What is on the network of the studio itself mostly has no certificate: that gets http. */
-export function addressIn(words: string): string | null {
-  if (/\s/.test(words)) return null;
-  if (WITH_SCHEME.test(words)) return safeHref(words);
-  if (/^[^@/:]+@[\w-]+(?:\.[\w-]+)+$/.test(words)) return safeHref(`mailto:${words}`);
-  if (/^(?:\d{1,3}\.){3}\d{1,3}(?:[:/]|$)|^[\w-]+:\d+(?:\/|$)|^[\w.-]+\.(?:local|lan)(?:[:/]|$)/i.test(words)) return safeHref(`http://${words}`);
-  return /^[\w-]+(?:\.[\w-]+)*\.\p{L}{2,}(?:[:/?#]|$)/u.test(words) ? safeHref(`https://${words}`) : null;
-}
-/** An address as people read it. */
-export const short = (href: string) => href.replace(/^(?:https?:\/\/|mailto:|tel:)/, "").replace(/\/$/, "");
+/** The cursor behind the link: what somebody types next does not take the place of its words. */
+const behind = (chain: ChainedCommands) => chain.command(({ tr, commands }) => commands.setTextSelection(tr.selection.to));
 
 /** Looks for an article, or takes an address. Without words that are selected, the title of the article or the address becomes the text. */
 export function LinkTo({ editor, onFind, onMissing, onClose }: { editor: Editor; onFind(q: string): Promise<{ id: number; title: string }[]>; onMissing(title: string): Promise<number>; /** Back to the text. */ onClose(): void }) {
@@ -50,7 +41,7 @@ export function LinkTo({ editor, onFind, onMissing, onClose }: { editor: Editor;
     if (now) chain.extendMarkRange("link").setLink({ href });
     else if (empty) chain.insertContent({ type: "text", text: title, marks: [{ type: "link", attrs: { href } }] });
     else chain.setLink({ href });
-    chain.run();
+    behind(chain).run();
     onClose();
   };
   const missing = async () => {
@@ -116,7 +107,7 @@ export function LinkTo({ editor, onFind, onMissing, onClose }: { editor: Editor;
               size="sm"
               className="pointer-coarse:min-h-11"
               onClick={() => {
-                editor.chain().extendMarkRange("link").unsetLink().run();
+                behind(editor.chain().extendMarkRange("link").unsetLink()).run();
                 onClose();
               }}
             >
