@@ -6,6 +6,7 @@ import { open, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { buffer } from "node:stream/consumers";
 import * as z from "zod";
+import { mayReadPicture } from "./handbook/pictures.js";
 import { readImage, readImageFile, type ImageInfo } from "./images.js";
 import type { FileOfMail } from "./mailbox/files.js";
 import { maySee, type TicketState } from "./ticket-rules.js";
@@ -17,7 +18,9 @@ const SMALL = ".small";
 const MAX_SMALL_BYTES = 100 * 1000;
 const MAX_SMALL_SIDE = 1000;
 const MAX_PER_MESSAGE = 6;
-/** Uploads somebody can have that are not in a ticket yet. */
+/** In nothing yet: not in a ticket, and not in an article of the handbook or a draft of one. */
+const FREE = "ticket_id IS NULL AND NOT EXISTS (SELECT 1 FROM article_pictures p WHERE p.attachment_id = attachments.id)";
+/** Uploads somebody can have that are in nothing yet. */
 const MAX_UNUSED = 20;
 const UNUSED_HOURS = 24;
 /** Pictures leave this much of the disk free. On a full disk nothing works any more, not even deleting something to make room. */
@@ -104,7 +107,7 @@ export class AttachmentStore {
   }
 
   unusedOf(userId: number) {
-    return (this.db.prepare("SELECT COUNT(*) AS n FROM attachments WHERE uploader_id = ? AND ticket_id IS NULL").get(userId) as { n: number }).n;
+    return (this.db.prepare(`SELECT COUNT(*) AS n FROM attachments WHERE uploader_id = ? AND ${FREE}`).get(userId) as { n: number }).n;
   }
 
   /** Takes in a picture. It goes straight to the disk, so the memory does not fill up when many come in at the same time. */
@@ -177,7 +180,7 @@ export class AttachmentStore {
   claim(ids: string[], userId: number, ticketId: number, messageId: number | null) {
     ids.forEach((id, position) => {
       const { changes } = this.db
-        .prepare("UPDATE attachments SET ticket_id = ?, message_id = ?, position = ? WHERE id = ? AND uploader_id = ? AND ticket_id IS NULL")
+        .prepare(`UPDATE attachments SET ticket_id = ?, message_id = ?, position = ? WHERE id = ? AND uploader_id = ? AND ${FREE}`)
         .run(ticketId, messageId, position, id, userId);
       if (Number(changes) !== 1) throw new HttpError(400, "attachment_unknown");
     });
@@ -191,7 +194,7 @@ export class AttachmentStore {
 
   /** Deletes uploads that were never used, and files that no row knows about (deleted during a backup, or a stop halfway). */
   cleanUp() {
-    this.db.prepare("DELETE FROM attachments WHERE ticket_id IS NULL AND created_at < ?").run(new Date(Date.now() - UNUSED_HOURS * 60 * 60_000).toISOString());
+    this.db.prepare(`DELETE FROM attachments WHERE ${FREE} AND created_at < ?`).run(new Date(Date.now() - UNUSED_HOURS * 60 * 60_000).toISOString());
     const known = new Set((this.db.prepare("SELECT id FROM attachments").all() as { id: string }[]).map((r) => r.id));
     this.removeFiles(readdirSync(this.dir).map((name) => name.replace(SMALL, "")).filter((id) => !known.has(id)));
   }
@@ -213,7 +216,7 @@ export class AttachmentStore {
   }
 }
 
-type Row = { id: string; name: string; type: string; size: number; uploader_id: number | null; ticket_id: number | null };
+type Row = { id: string; name: string; type: string; size: number; uploader_id: number | null; ticket_id: number | null; in_handbook: number };
 
 /** In a scope of its own: here a body is a file, which the route reads itself. */
 export async function registerAttachments(server: FastifyInstance, platform: Platform, store: AttachmentStore) {
@@ -222,19 +225,19 @@ export async function registerAttachments(server: FastifyInstance, platform: Pla
   const mayRead = (id: string, { user }: FastifyRequest) => {
     const row = db
       .prepare(
-        `SELECT a.*, m.internal, t.status, t.reporter_id AS reporterId, t.assignee_id AS assigneeId
+        `SELECT a.*, EXISTS (SELECT 1 FROM article_pictures WHERE attachment_id = a.id) AS in_handbook, m.internal, t.status, t.reporter_id AS reporterId, t.assignee_id AS assigneeId
            FROM attachments a LEFT JOIN tickets t ON t.id = a.ticket_id LEFT JOIN ticket_messages m ON m.id = a.message_id WHERE a.id = ?`,
       )
       .get(id) as (Row & TicketState & { internal: number | null }) | undefined;
     if (!row) return undefined;
-    const allowed = row.ticket_id === null ? row.uploader_id === user!.id : maySee(row, user!) && (!row.internal || isStaff(user));
+    const allowed = row.ticket_id !== null ? maySee(row, user!) && (!row.internal || isStaff(user)) : row.in_handbook ? mayReadPicture(db, id, user!) : row.uploader_id === user!.id;
     return allowed ? row : undefined;
   };
-  /** Your own upload, for as long as it is not in a ticket. */
+  /** Your own upload, for as long as it is in nothing. */
   const unused = (id: string, req: FastifyRequest) => {
     const row = mayRead(id, req);
     if (!row) throw new HttpError(404, "not_found");
-    if (row.ticket_id !== null) throw new HttpError(403, "forbidden");
+    if (row.ticket_id !== null || row.in_handbook) throw new HttpError(403, "forbidden");
     return row;
   };
 
