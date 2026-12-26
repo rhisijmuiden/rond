@@ -16,7 +16,7 @@ const AGAIN = [1, 2, 5, 10, 15];
 const AGAIN_REFUSED = [1, 35];
 const MOST_WAIT = 60;
 
-type Off = "never" | "byHand" | "restored" | "moved" | "tooWide";
+type Off = "byHand" | "moved" | "tooWide";
 
 /** What an administrator chose. A backup that is put back turns `on` off and writes down `restoredAt`: that happens in the platform. */
 interface Choice {
@@ -133,7 +133,8 @@ export class Mailbox {
     this.db.transaction(() => {
       this.mustBeOpenCategory(categoryId);
       const { on, off, restoredAt, ...before } = this.choice;
-      const goesOn = before.mailbox === address && before.startAt !== null && (on || (off ?? (restoredAt && "restored")) === "restored");
+      // What came in after that backup was made is still in the mailbox, and Rond does not know it any more.
+      const goesOn = before.mailbox === address && (on || restoredAt !== undefined);
       if (!goesOn) this.letGo();
       this.platform.ctx.settings.set("mailIn", { ...before, on: true, mailbox: address, startAt: goesOn ? before.startAt : startAt, categoryId, by: other });
       const { news, newsAt } = this.progress;
@@ -217,7 +218,7 @@ export class Mailbox {
   /** Whether it is time for the next look. Nothing is ever more than an hour away, unless somebody set the clock. */
   get isDue() {
     const next = Date.parse(this.progress.nextAt ?? "") - Date.now();
-    return this.choice.on && !(next > 0 && next <= MOST_WAIT * MINUTE);
+    return !(next > 0 && next <= MOST_WAIT * MINUTE);
   }
 
   /** In both languages, like those about backups. Without a word of who mailed: it is not certain who gets this. */

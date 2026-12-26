@@ -8,6 +8,7 @@ import { received, type Delivery } from "../../../packages/platform/test/mailbox
 import { AttachmentStore } from "../server/attachments.ts";
 import { renderMail } from "../server/mail/render.ts";
 import { MIGRATIONS } from "../server/schema.ts";
+import { TicketWork } from "../server/ticket-work.ts";
 import { jpeg, ok, png, refused, report, upload, type Somebody } from "./helpers.ts";
 import { BOX, MailWorld, type Piled } from "./mailbox-world.ts";
 
@@ -465,6 +466,20 @@ test("one that always goes wrong gets four attempts, leaves nothing behind and i
   assert.deepEqual([w.count("tickets"), files(), w.count("attachments")], [1, [], 0]);
 });
 
+test("the log says which mail and what Microsoft said, and never a word out of a mail", async ({ mock }) => {
+  const lines: unknown[] = [];
+  mock.method(w.t.p.ctx.log, "warn", (...line: unknown[]) => void lines.push(line));
+  w.box.play(/\/messages\/[^/]+\?/, "ErrorInternalServerError");
+  await w.mail({ subject: "Very secret" });
+  assert.match(JSON.stringify(lines), /^\[\[\{"mail":1,"attempt":1,"error":"HTTP 500, ErrorInternalServerError, request-id [\w-]+"\},"a mail did not work"\]\]$/);
+  mock.method(TicketWork.prototype, "create", () => {
+    throw new TypeError("Very secret");
+  }, { times: 1 });
+  await w.mail({ subject: "Very secret" });
+  assert.match(JSON.stringify(lines[1]), /"mail":\d,"attempt":1,"error":"TypeError at /);
+  assert.doesNotMatch(JSON.stringify(lines), /secret|jan@/i);
+});
+
 test("a file that Microsoft does not give comes later, and after the last attempt the ticket comes without it", async ({ mock }) => {
   mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const bytes = Buffer.from("a");
@@ -598,23 +613,25 @@ test("Rond cannot fetch it: that is said, and it stays where it is", async () =>
 test("another address of the mailbox: what waited because it was not for us is looked at again", async () => {
   await w.mail({ to: ["studio@example.com"], text: "Voor de studio" });
   await w.mail({ to: ["kantine@example.com"], text: "Voor de kantine" });
-  assert.deepEqual(w.became(), ["waiting notForUs", "waiting notForUs"]);
-  const page = await ok<{ own: string[] }>(w.admin("PATCH", "/api/settings/mailbox", { own: ["Studio@example.com", BOX] }));
+  await w.mail({ headers: null });
+  assert.deepEqual(w.became(), ["waiting notForUs", "waiting notForUs", "waiting unsure"]);
+  w.db.exec("UPDATE mail_in SET tries = 4"); // as if it only worked at the last attempt
+  const page = await ok<{ own: string[] }>(w.admin("PATCH", "/api/settings/mailbox", { own: ["Studio@example.com", "studio@example.com", BOX] }));
   assert.deepEqual(page.own, ["studio@example.com"]);
   await w.look();
-  assert.deepEqual(w.became(), ["ticket #1", "waiting notForUs"]);
-  assert.equal((await w.piles()).check[0]!.text, "Voor de kantine");
+  assert.deepEqual(w.became(), ["ticket #1", "waiting notForUs", "waiting unsure"]);
+  assert.equal((await w.piles()).check[1]!.text, "Voor de kantine");
 
   // Meanwhile somebody deleted that one: it waits again, with the words that Rond has. And so it does when reading goes off first.
   const own = (address: string) => ok(w.admin("PATCH", "/api/settings/mailbox", { own: [address] }));
   w.box.remove(w.box.items[1]!);
   await own("kantine@example.com");
   await w.look();
-  assert.deepEqual([w.became()[1], (await w.piles()).check[0]!.text], ["waiting notForUs", "Voor de kantine"]);
+  assert.deepEqual([w.became()[1], (await w.piles()).check[1]!.text], ["waiting notForUs", "Voor de kantine"]);
   w.box.play(/\/messages\?/, [503], 2);
   await own("kantine@example.com");
   await w.look();
-  assert.equal(w.became()[1], "new notForUs");
+  assert.deepEqual(w.became().slice(1), ["new notForUs", "waiting unsure"]);
   await ok(w.admin("POST", "/api/settings/mailbox/off"));
   assert.equal(w.became()[1], "waiting notForUs");
   await own("studio@example.com");

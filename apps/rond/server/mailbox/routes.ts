@@ -68,7 +68,8 @@ export function registerMailbox(server: FastifyInstance, platform: Platform, mai
   });
 
   server.post("/api/settings/mailbox/off", async () => {
-    mailbox.turnOff("byHand");
+    // Off already: then the reason stays, and with that where Rond goes on after a restore.
+    if (mailbox.choice.on) mailbox.turnOff("byHand");
     return view();
   });
 

@@ -118,10 +118,10 @@ export class Reader {
       this.platform.ctx.log.warn({ mail: row.id, attempt: row.tries + 1, error: this.nameOf(err) }, "a mail did not work");
     }
   }
-  /** For the log: no words out of a mail, and those can be in the text of an error. The place where it went wrong is enough. */
+  /** For the log: no words out of a mail, and those can be in the text of an error. Then the place is enough. What the platform says about an answer of Microsoft has none. */
   private nameOf(err: unknown) {
-    const { name, code, stack } = err as Error & { code?: string };
-    return [name, code, stack?.split("\n").find((line) => line.startsWith("    at "))?.trim()].filter(Boolean).join(" ");
+    const { name, message, code, stack } = err as Error & { code?: string };
+    return /^HTTP \d{3}\b/.test(message) ? message : [name, code, stack?.split("\n").find((line) => line.startsWith("    at "))?.trim()].filter(Boolean).join(" ");
   }
 
   /** `last`: the last attempt, so what does not come now stays out. */

@@ -94,7 +94,7 @@ test("Microsoft does not let Rond in yet: it waits, and the first look that work
   w.box.open = [];
   for (let n = 0; n < 200; n++) w.box.deliver({ at: Date.now() - 3600_000 - n * 1000 });
   const page = await w.on();
-  assert.deepEqual([page.state, page.error, page.off, page.inbox, page.othersClosed, minutesTo(page.nextAt)], ["waiting", "mailbox_denied", null, null, null, 1]);
+  assert.deepEqual([page.state, page.error, page.off, page.inbox, page.othersClosed, page.failingSince, minutesTo(page.nextAt)], ["waiting", "mailbox_denied", null, null, null, page.startAt, 1]);
   assert.equal((await ok<{ mailbox: string | null }>(jan("GET", "/api/categories"))).mailbox, null, "nobody is told to mail yet");
   for (const minutes of [1, 35, 35]) {
     go(minutes);
@@ -383,12 +383,13 @@ test("off and on again: what came in meanwhile stays in the mailbox, and so does
   await w.look();
   w.box.deliver({ subject: "While it is off" });
   go(60);
-  const page = await w.on({}); // the category is still known
-  assert.deepEqual([page.categoryId, minutesTo(page.startAt)], [1, 0]);
+  const page = await w.on({ own: ["studio@example.com"] }); // the category is still known
+  assert.deepEqual([page.categoryId, page.own, minutesTo(page.startAt)], [1, ["studio@example.com"], 0]);
   assert.notEqual(page.startAt, startAt);
   await w.look();
   assert.equal(w.count("tickets"), 1);
   // Pressing it once more, for example in another tab, does not begin again.
+  go(5);
   assert.equal((await w.on()).startAt, page.startAt);
 });
 
@@ -404,6 +405,9 @@ test("Rond sends from another mailbox, or no longer through Microsoft 365: readi
   go(5);
   const moved = await w.look();
   assert.deepEqual([moved.state, moved.off, moved.address, w.box.asked], ["off", "moved", "rond@example.com", []]);
+  w.t.p.mail.saveConfig({ mailbox: BOX });
+  assert.equal((await w.page()).off, "moved", "it does not go on by itself");
+  w.t.p.mail.saveConfig({ mailbox: "rond@example.com" });
   const page = await w.on();
   assert.ok(page.startAt! > startAt!);
   await w.mail({ subject: "Of now" });
@@ -436,6 +440,7 @@ test("a backup is put back: reading is off, and goes on where that backup was", 
   w.box.asked = [];
   const restored = await w.look();
   assert.deepEqual([restored.state, restored.off, restored.nextAt, w.box.asked, w.count("tickets")], ["off", "restored", null, [], 1]);
+  assert.equal((await turnOff()).off, "restored", "somebody presses it in a tab that was still open");
 
   const page = await w.on();
   assert.deepEqual([page.off, page.startAt], [null, startAt]);
