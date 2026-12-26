@@ -5,6 +5,61 @@
   "wrote": "You get this mail because you wrote something here yourself.",
   "picture": "There is a picture with it. You can see it in Rond.",
   "pictures": "There are {{count}} pictures with it. You can see them in Rond.",
+  "file": "There is a file with it. You can find it in Rond.",
+  "files": "There are {{count}} files with it. You can find them in Rond.",
+  "rest": "The rest is in Rond.",
+  "youCanAnswer": "You can just answer this mail, from {{address}}.",
+  "withOthers": "If you add someone else, only fixers will read it.",
+  "takeInRond": "You do that in Rond.",
+  "answerOnClosed": "This report is done already. Not solved after all? Then open it again.",
+  "closedText": "{{actor}} finished it. Not solved after all? Pick that in Rond and it opens again. An answer to this mail does not do that. Is it about something else? Then send a new mail to {{mailbox}}.",
+  "addMore": "Forgot something, or want to add a photo? Just answer this mail.",
+  "thisIsIt": "This is what we have:",
+  "stays": {
+    "files": "This did not come along: {{files}}. Send it smaller, or as a PDF or a photo.",
+    "unknown": "Rond could not see whether there were files with your mail. If so, they are still in the mailbox.",
+    "text": "Not all of your text came along. The rest is still in the mailbox."
+  },
+  "line": {
+    "type": "Rond: type your reply above this line.",
+    "reply": "The reporter will get it.",
+    "note": "Only fixers will read it."
+  },
+  "byMail": {
+    "untitled": "Mail from {{name}}",
+    "nothing": "(an empty mail)",
+    "onlySubject": "(only a subject)",
+    "onlyPicture": "(only a picture)",
+    "onlyFile": "(only a file)"
+  },
+  "alerts": {
+    "down": {
+      "subject": "Rond cannot read the mailbox",
+      "text": "For an hour now, Rond has not been able to read {{mailbox}}. Nothing gets lost as long as reading is on: the mail stays there and comes in as soon as it works again. The page Mailbox in Rond says what is wrong."
+    },
+    "up": {
+      "subject": "Rond can read the mailbox again",
+      "text": "Rond can read {{mailbox}} again. That did not work for {{long}}. What came in meanwhile becomes a report now after all."
+    },
+    "waits": {
+      "subject": "Mail is waiting for an administrator",
+      "text": "Rond did not make a report of a mail to {{mailbox}}, because something is not right or not clear. Please have a look, on the page Mailbox in Rond. You get this at most once a day, and only when there is something new."
+    },
+    "tooWide": {
+      "subject": "Rond has stopped reading the mailbox",
+      "text": "The app can open other mailboxes too, not only {{mailbox}}. Nobody agreed to that, so Rond has turned reading off. Mail that comes in now does not become a report later either: look in the mailbox yourself for that. The page Mailbox in Rond says what to do."
+    }
+  },
+  "received": {
+    "heading": "We have your mail",
+    "text": "It is now report {{number}}. Someone from the team will look at it. You will hear from us as soon as there is news.",
+    "why": "You get this mail because you mailed {{mailbox}}."
+  },
+  "takenIn": {
+    "heading": "{{actor}} made a report for you",
+    "text": "It comes from a mail to {{mailbox}} and is now report {{number}}. You will hear from us as soon as there is news.",
+    "why": "You get this mail because this report has your name on it."
+  },
   "new": {
     "heading": "New report: {{category}}",
     "text": "{{actor}} reported something. Can you take it?",

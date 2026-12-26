@@ -5,6 +5,7 @@ export * from "./db.js";
 export * from "./crypto.js";
 export * from "./text.js";
 export * from "./mail.js";
+export * from "./mail-graph.js";
 export * from "./update.js";
 export * from "./releases.js";
 export * from "./semver.js";

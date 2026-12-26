@@ -2,6 +2,7 @@ import { HttpError, line, type Platform } from "@rond/platform";
 import type { FastifyInstance } from "fastify";
 import * as z from "zod";
 import { rowIds } from "./input.js";
+import type { Mailbox } from "./mailbox/state.js";
 import { goesTo, staff, staffIds } from "./people.js";
 
 /** A name in both languages. */
@@ -22,14 +23,14 @@ const part = line(0, 60).default("");
 /** One language is enough, the other one gets the same text. */
 const nameSchema = z.object({ en: part, nl: part });
 
-export function registerCategories(server: FastifyInstance, { ctx: { db } }: Platform) {
+export function registerCategories(server: FastifyInstance, { ctx: { db } }: Platform, mailbox: Mailbox) {
   const all = () => db.prepare("SELECT id, name_en, name_nl, archived FROM categories ORDER BY position, id").all() as unknown as Category[];
   const nameOf = (c: Category): Name => ({ en: c.name_en, nl: c.name_nl });
 
   server.get("/api/categories", async (req) => {
     const people = goesTo(db, [req.user!.id]);
     const open = all().filter((c) => !c.archived);
-    return { categories: open.map((c) => ({ id: c.id, name: nameOf(c), goesTo: people(c.id) })) };
+    return { categories: open.map((c) => ({ id: c.id, name: nameOf(c), goesTo: people(c.id) })), mailbox: mailbox.state === "ok" ? mailbox.address : null };
   });
 
   // From here on for administrators only: the platform guards everything under /api/settings.
@@ -64,9 +65,10 @@ export function registerCategories(server: FastifyInstance, { ctx: { db } }: Pla
   const mustExist = (id: number) => {
     if (!db.prepare("SELECT 1 FROM categories WHERE id = ?").get(id)) throw new HttpError(404, "not_found");
   };
-  /** Without a category nobody can report anything. */
-  const keepOneOpen = (id: number) => {
+  /** Without a category nobody can report anything, and what comes in by mail goes in the one that was picked for that. */
+  const mayGo = (id: number) => {
     if (!db.prepare("SELECT 1 FROM categories WHERE archived = 0 AND id != ?").get(id)) throw new HttpError(409, "last_category");
+    if (mailbox.choice.categoryId === id) throw new HttpError(409, "category_for_mail");
   };
 
   server.get("/api/settings/categories", async () => overview());
@@ -102,7 +104,7 @@ export function registerCategories(server: FastifyInstance, { ctx: { db } }: Pla
         const name = completeName(b.name, id);
         db.prepare("UPDATE categories SET name_en = ?, name_nl = ? WHERE id = ?").run(name.en, name.nl, id);
       }
-      if (b.archived) keepOneOpen(id);
+      if (b.archived) mayGo(id);
       if (b.archived !== undefined) db.prepare("UPDATE categories SET archived = ? WHERE id = ?").run(Number(b.archived), id);
       if (b.fixerIds) setFixers(id, b.fixerIds);
       return overview();
@@ -118,7 +120,7 @@ export function registerCategories(server: FastifyInstance, { ctx: { db } }: Pla
         .prepare("SELECT 1 WHERE EXISTS (SELECT 1 FROM tickets WHERE category_id = :id) OR EXISTS (SELECT 1 FROM ticket_messages WHERE event ->> 'categoryId' = :id)")
         .get({ id });
       if (used) throw new HttpError(409, "category_in_use");
-      keepOneOpen(id);
+      mayGo(id);
       db.prepare("DELETE FROM categories WHERE id = ?").run(id);
       return overview();
     });

@@ -3,7 +3,7 @@ import type { AttachmentStore } from "./attachments.js";
 import type { Notice, Outbox } from "./mail/outbox.js";
 import { candidates, staffIds } from "./people.js";
 import type { Status } from "./ticket-rules.js";
-import { findTicket, helperIds, type EventType, type Message, type StoredEvent, type TicketRow } from "./ticket-view.js";
+import { findTicket, helperIds, type EventType, type Message, type StoredEvent, type StoredMail, type TicketRow } from "./ticket-view.js";
 
 const MAX_REPORTS_PER_HOUR = 20;
 /** Replies, closing and reopening, over all tickets of someone without a role: every one of them mails people. */
@@ -21,6 +21,8 @@ interface Report {
   title: string;
   body: string;
   attachmentIds: string[];
+  /** It came by mail. Two mails are never the same: a second copy of one is recognised before this. */
+  mail?: StoredMail;
 }
 /** What somebody says while closing a ticket or opening it again. */
 interface Words {
@@ -35,39 +37,45 @@ interface Words {
 export class TicketWork {
   constructor(private db: Db, private attachments: AttachmentStore, private outbox: Outbox) {}
 
-  /** Gives the number of the new ticket, or of the one that is there when this report came in before. */
-  create(reporterId: number, report: Report): number {
-    const earlier = this.sameReport(reporterId, report);
+  /**
+   * Gives the number of the new ticket, or of the one that is there when this report came in before. `limited` false: an
+   * administrator takes in a mail by hand.
+   */
+  create(reporterId: number, report: Report, limited = true): number {
+    const { mail } = report;
+    const earlier = !mail && this.sameReport(reporterId, report);
     if (earlier) return earlier;
     const { n } = this.db.prepare("SELECT COUNT(*) AS n FROM tickets WHERE reporter_id = ? AND created_at > ?").get(reporterId, minutesAgo(60)) as { n: number };
-    if (n >= MAX_REPORTS_PER_HOUR) throw new HttpError(429, "too_many_tickets");
+    if (limited && n >= MAX_REPORTS_PER_HOUR) throw new HttpError(429, "too_many_tickets");
     this.mustBeOpenCategory(report.categoryId);
     const { lastInsertRowid } = this.db
-      .prepare("INSERT INTO tickets (title, body, category_id, reporter_id, created_at) VALUES (?, ?, ?, ?, ?)")
-      .run(report.title, report.body, report.categoryId, reporterId, now());
+      .prepare("INSERT INTO tickets (title, body, category_id, reporter_id, created_at, mail) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(report.title, report.body, report.categoryId, reporterId, now(), mail ? JSON.stringify(mail) : null);
     const id = Number(lastInsertRowid);
     this.attachments.claim(report.attachmentIds, reporterId, id, null);
-    this.outbox.add(id, null, reporterId, ["new", candidates(this.db, report.categoryId, [reporterId])]);
+    // Whoever mails gets the number back: there is no page that shows it. On the page he does it himself, and then he gets no mail.
+    const received: Notice = [mail?.takenInBy ? "takenIn" : "received", [reporterId]];
+    this.outbox.add(id, null, mail ? (mail.takenInBy ?? null) : reporterId, received, ["new", candidates(this.db, report.categoryId, [reporterId])]);
     return id;
   }
 
-  /** A reply, a note for staff, or a question that waits for the reporter. */
-  write(t: TicketRow, byId: number, message: { body: string; note: boolean; waiting: boolean; attachmentIds: string[] }) {
+  /** A reply, a note for staff, or a question that waits for the reporter. `mail` and `limited` as in `create`. `hasIt`: the reporter got these words already. */
+  write(t: TicketRow, byId: number, message: { body: string; note: boolean; waiting: boolean; attachmentIds: string[]; mail?: StoredMail; hasIt?: boolean }, limited = true) {
     const kind = message.note ? "note" : "reply";
     const byReporter = t.reporterId === byId;
     const answers = byReporter && !message.note && t.status === "waiting";
     const status = message.waiting ? "waiting" : answers ? (t.assigneeId === null ? "new" : "busy") : t.status;
     // Without pictures the same words can be an answer to a new question. Then the status changes.
-    if (this.earlier(t, byId, kind, message) && (message.attachmentIds.length > 0 || status === t.status)) return;
+    if (!message.mail && this.earlier(t, byId, kind, message) && (message.attachmentIds.length > 0 || status === t.status)) return;
 
-    this.notTooMany(byId);
+    if (limited) this.notTooMany(byId);
     const asked = this.whoAsked(t, byId);
-    const id = this.addMessage(t.id, byId, kind, message.body, message.attachmentIds);
+    const id = this.addMessage(t.id, byId, kind, message.body, message.attachmentIds, message.mail);
     if (message.note) return this.outbox.add(t.id, id, byId, ["note", [...this.onIt(t), ...asked]]);
 
     this.setStatus(t.id, status);
     if (byReporter) this.outbox.add(t.id, id, byId, ["answer", [...this.onItOrCandidates(t, byId), ...asked]]);
-    else this.outbox.add(t.id, id, byId, [message.waiting ? "question" : "reply", [t.reporterId]]);
+    else this.outbox.add(t.id, id, byId, [message.waiting ? "question" : "reply", message.hasIt ? [] : [t.reporterId]]);
   }
 
   giveTo(t: TicketRow, personId: number, byId: number) {
@@ -289,19 +297,19 @@ export class TicketWork {
     return Number(this.db.prepare("DELETE FROM ticket_helpers WHERE ticket_id = ? AND user_id = ?").run(ticketId, personId).changes) === 1;
   }
 
-  private addMessage(ticketId: number, authorId: number, kind: "reply" | "note", body: string, files: string[] = []) {
-    const id = this.insertMessage(ticketId, authorId, kind, kind === "note", body, null);
+  private addMessage(ticketId: number, authorId: number, kind: "reply" | "note", body: string, files: string[] = [], mail?: StoredMail) {
+    const id = this.insertMessage(ticketId, authorId, kind, kind === "note", body, null, mail);
     this.attachments.claim(files, authorId, ticketId, id);
     return id;
   }
   private addEvent(ticketId: number, authorId: number | null, event: StoredEvent) {
     return this.insertMessage(ticketId, authorId, "event", INTERNAL_EVENTS.includes(event.type), "", JSON.stringify(event));
   }
-  private insertMessage(ticketId: number, authorId: number | null, kind: "reply" | "note" | "event", internal: boolean, body: string, event: string | null) {
+  private insertMessage(ticketId: number, authorId: number | null, kind: "reply" | "note" | "event", internal: boolean, body: string, event: string | null, mail?: StoredMail) {
     return Number(
       this.db
-        .prepare("INSERT INTO ticket_messages (ticket_id, author_id, kind, internal, body, event, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-        .run(ticketId, authorId, kind, Number(internal), body, event, now()).lastInsertRowid,
+        .prepare("INSERT INTO ticket_messages (ticket_id, author_id, kind, internal, body, event, created_at, mail) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(ticketId, authorId, kind, Number(internal), body, event, now(), mail ? JSON.stringify(mail) : null).lastInsertRowid,
     );
   }
 }

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { MailMessage, SentMessageInfo, Transport } from "nodemailer";
 import { graphBase } from "./backup/targets/onedrive.js";
 import { HttpError } from "./context.js";
@@ -6,12 +7,50 @@ import { authority, type SsoConfig, type SsoService } from "./sso.js";
 
 /**
  * Mail through Microsoft Graph, as the app that people sign in with: no mail server and no password. That app may only use
- * the mailbox that an administrator of Microsoft 365 opens for it.
+ * the mailbox that an administrator of Microsoft 365 opens for it. Reading changes nothing there: a mail stays unread.
  * https://learn.microsoft.com/graph/api/user-sendmail and https://learn.microsoft.com/exchange/permissions-exo/application-rbac
  */
 
 /** An access token is good for about an hour. This long before the end we ask for another one. */
 const RENEW_BEFORE_S = 5 * 60;
+
+type Who = { emailAddress?: { name?: string; address?: string } | null };
+/** What a list gives: no more than what is needed to know that a mail is there. */
+export type ListedMail = { id: string; internetMessageId?: string; receivedDateTime?: string; sentDateTime?: string; subject?: string | null; from?: Who | null };
+/** One mail as Graph gives it. The body is plain text; when it is not, `contentType` says so. */
+export type GraphMessage = ListedMail & {
+  "@odata.type"?: string;
+  sender?: Who | null;
+  toRecipients?: Who[];
+  ccRecipients?: Who[];
+  isDraft?: boolean;
+  body?: { contentType?: string; content?: string } | null;
+  internetMessageHeaders?: { name?: string | null; value?: string | null }[] | null;
+  /** The class of the mail (0x001A), In-Reply-To (0x1042) and References (0x1039). Graph writes the number in its own way. */
+  singleValueExtendedProperties?: { id: string; value?: string }[] | null;
+};
+export type ListedFile = { "@odata.type"?: string; id: string; name?: string | null; contentType?: string | null; size?: number; isInline?: boolean };
+
+/** Microsoft, the line or the settings: whoever reads stops for now. Anything else that is thrown is about the one mail. */
+export class MailboxTrouble extends HttpError {
+  declare code: "mailbox_denied" | "mailbox_missing" | "mailbox_unreachable" | "mail_needs_app" | "mail_app_secret" | "mail_app_unknown" | "mail_app_failed";
+  /** Microsoft said how long to wait. */
+  retryAfterS?: number;
+  /** It used up one of the attempts of the mail that was asked for, or that mail is first in line for ever. */
+  counts = false;
+  constructor(statusCode: number, code: MailboxTrouble["code"], { message, ...more }: { message?: string; cause?: unknown; retryAfterS?: number; counts?: boolean } = {}) {
+    super(statusCode, code, message);
+    Object.assign(this, more);
+  }
+}
+
+const MB = 1024 * 1024;
+const IN_A_LIST = "id,internetMessageId,receivedDateTime,sentDateTime,subject,from";
+const OF_ONE_MAIL = "id,internetMessageId,subject,from,sender,toRecipients,ccRecipients,receivedDateTime,sentDateTime,isDraft,body,internetMessageHeaders";
+/** `singleValueExtendedProperties` of a mail. A space is %20: nobody knows whether a + works between the quotes. */
+const PROPERTIES = `&$expand=singleValueExtendedProperties($filter=${["0x001A", "0x1042", "0x1039"].map((tag) => `id%20eq%20'String%20${tag}'`).join("%20or%20")})`;
+
+const box = (mailbox: string) => `${graphBase()}/users/${encodeURIComponent(mailbox)}`;
 
 interface Access {
   /** Tenant, app and secret that it is for. */
@@ -24,33 +63,48 @@ interface Access {
 /** With a code, there is a text that says what to do; what Microsoft said is then only for the log. */
 const failed = (said: string, code?: string) => (code ? Object.assign(new HttpError(502, code), { cause: new Error(said) }) : new HttpError(502, "mail_app_failed", said));
 
-const ask = (url: string, init: RequestInit) => fetch(url, init).catch((err: Error) => Promise.reject(failed(reason(err))));
-
 /** What Microsoft said, without the numbers at the end that only its helpdesk can use. */
 const words = (res: Response, code?: string, text = "") => [code ?? `HTTP ${res.status}`, text.split(/\s+Trace ID:/)[0]].filter(Boolean).join(": ");
 
+/** How long Microsoft wants to be left alone: a number of seconds or, by the rules of HTTP, a moment. */
+function retryAfter(res: Response) {
+  const said = res.headers.get("retry-after") ?? "";
+  const seconds = /^\d+$/.test(said) ? Number(said) : Math.ceil((Date.parse(said) - Date.now()) / 1000);
+  return seconds > 0 ? seconds : undefined;
+}
+
 async function askToken({ tenantId, clientId, clientSecret }: Readonly<SsoConfig>) {
-  const res = await ask(`${authority()}/${tenantId}/oauth2/v2.0/token`, {
+  const res = await fetch(`${authority()}/${tenantId}/oauth2/v2.0/token`, {
     method: "POST",
     body: new URLSearchParams({ grant_type: "client_credentials", client_id: clientId, client_secret: clientSecret, scope: "https://graph.microsoft.com/.default" }),
+    redirect: "error", // the secret goes nowhere else
     signal: AbortSignal.timeout(15_000),
-  });
+  }).catch((err: Error) => Promise.reject(failed(reason(err))));
   const answer = (await res.json().catch(() => null)) as { access_token?: string; expires_in?: number; error?: string; error_description?: string } | null;
   // Anything else than these characters cannot be sent, and `fetch` would put the whole token in its error.
   if (/^[\w.~+/-]+=*$/.test(answer?.access_token ?? "")) return { token: answer!.access_token!, seconds: answer!.expires_in ?? 0 };
   const said = words(res, answer?.error, answer?.error_description);
   if (/AADSTS(700016|90002)\b/.test(said)) throw failed(said, "mail_app_unknown");
   if (answer?.error === "invalid_client" || /AADSTS7000(215|222)\b/.test(said)) throw failed(said, "mail_app_secret");
-  throw failed(said);
+  throw Object.assign(failed(said), { refused: res.status === 400 || res.status === 401, retryAfterS: retryAfter(res) });
+}
+
+const NO_MAILBOX = /^(ErrorInvalidUser|ErrorNonExistentMailbox|(Error)?MailboxNot(Enabled|Supported)ForRESTAPI|ErrorGroupIsUsedInNonGroupURI)$/;
+/** What a refusal says about the mailbox. The code first: for the address of a group it is a 403 too, and that has nothing to do with permission. */
+function about(status: number, code = "") {
+  if (NO_MAILBOX.test(code)) return "missing";
+  // Without a single permission it is a 401.
+  if (code === "NoPermissionsInAccessToken" || (status === 403 && code !== "ErrorQuotaExceeded")) return "denied";
+  // Exchange says ErrorItemNotFound for something in a mailbox. In a list that can be one damaged mail.
+  return status === 404 && code !== "ErrorItemNotFound" ? "missing" : null;
 }
 
 /** Why Graph did not take a mail. For `mailFailure`, a refusal of this one mail or its address is the same as from a mail server. */
 async function refusal(res: Response) {
   const { code, message } = ((await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null)?.error ?? {};
   const said = words(res, code, message);
-  // Without a single permission it is a 401.
-  if (res.status === 403 || code === "NoPermissionsInAccessToken") return failed(said, "mail_app_denied");
-  if (res.status === 404 || /^(ErrorInvalidUser|ErrorNonExistentMailbox|MailboxNotEnabledForRESTAPI)$/.test(code ?? "")) return failed(said, "mail_app_mailbox");
+  const mailbox = about(res.status, code);
+  if (mailbox) return failed(said, mailbox === "denied" ? "mail_app_denied" : "mail_app_mailbox");
   if (res.status !== 400) return failed(said);
   return Object.assign(new Error(said), code === "ErrorInvalidRecipients" ? { code: "EENVELOPE", command: "RCPT TO", permanent: true } : { code: "EMESSAGE" });
 }
@@ -64,8 +118,62 @@ function claims(token: string): { oid?: string; roles?: string[] } {
   }
 }
 
+/** What came back on a question. */
+interface Answer {
+  status: number;
+  /** Null: larger than allowed. */
+  body: Buffer | null;
+  code?: string;
+  /** For the log. Without the words of Microsoft, because those can have an address in them. */
+  said: string;
+  retryAfterS?: number;
+  date: string | null;
+}
+
+/** All of it, or null when it is larger than allowed. Nobody says beforehand how large it is, so count. */
+async function whole(res: Response, atMost: number) {
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for await (const part of res.body ?? []) {
+    size += part.length;
+    if (size > atMost) return null; // this also stops the download
+    parts.push(part);
+  }
+  return Buffer.concat(parts);
+}
+
+/** Null when it is no JSON, such as a web page or half an answer. The error of JSON.parse has a piece of the text in it, so nobody gets that. */
+function parsed(body: Buffer | null) {
+  try {
+    return JSON.parse(String(body));
+  } catch {
+    return null;
+  }
+}
+
+/** For who reads, when there is no token. If Microsoft did not refuse the app, it is only too busy or not there. */
+const noToken = ({ statusCode, code, message, cause, refused, retryAfterS }: HttpError & { refused?: boolean; retryAfterS?: number }) =>
+  code === "mail_app_failed" && !refused
+    ? new MailboxTrouble(502, "mailbox_unreachable", { cause: new Error(message), retryAfterS })
+    : new MailboxTrouble(statusCode, code as MailboxTrouble["code"], { message, cause });
+
+/** What an answer means for the mailbox as a whole. `counts`: nobody can tell whether it was the one mail that was asked for. */
+function trouble({ status, code, said, retryAfterS }: Answer, counts = false) {
+  const what = status === 401 ? "denied" : (about(status, code) ?? "unreachable");
+  return new MailboxTrouble(what === "missing" ? 400 : 502, `mailbox_${what}`, { cause: new Error(said), retryAfterS, counts: counts && what === "unreachable" });
+}
+
+/** What it means for one mail or file. When it is about that one alone it is an ordinary error, and the next one can still work. A 200 is one that is too large. */
+function fault(got: Answer) {
+  const { status, code = "", said } = got;
+  // Also a refusal that we do not know. The list did come, and a mail that stops everything would do so for ever.
+  const itself = [200, 400, 405, 500].includes(status) || ([403, 404].includes(status) && /^Error(?!AccessDenied$)/.test(code));
+  return itself && !NO_MAILBOX.test(code) ? new Error(said) : trouble(got, status !== 429);
+}
+
 export class GraphMail {
   private access: Access | null = null;
+  private last: Promise<unknown> = Promise.resolve();
   constructor(private sso: SsoService) {}
 
   /** With the sign-in settings as they are now, so a new secret counts at once. */
@@ -90,25 +198,32 @@ export class GraphMail {
     if (this.access === access) this.access = null;
   }
 
+  /**
+   * The only place where a token goes along. What the app may do is in it, so after one of these answers it gets another one
+   * and one more try.
+   */
+  private async call(url: string, init: RequestInit & { headers: Record<string, string> }, renewAfter: number[]) {
+    for (let first = true; ; first = false) {
+      const access = this.signIn();
+      const headers = { ...init.headers, authorization: `Bearer ${await access.token}`, "client-request-id": randomUUID(), "user-agent": "Rond" };
+      const res = await fetch(url, { ...init, headers, redirect: "error" });
+      if (!renewAfter.includes(res.status)) return res;
+      this.forget(access);
+      if (!first) return res;
+      await res.body?.cancel();
+    }
+  }
+
   private async deliver(mailbox: string, { message, data }: MailMessage): Promise<SentMessageInfo> {
     // For a mail server nodemailer does this by itself. Exchange passes a bare line feed on, and then others refuse the mail.
     message!.newline = "\r\n";
     const body = (await message!.build()).toString("base64");
-    for (let first = true; ; first = false) {
-      const access = this.signIn();
-      const res = await ask(`${graphBase()}/users/${encodeURIComponent(mailbox)}/sendMail`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${await access.token}`, "content-type": "text/plain" },
-        body,
-        signal: data.signal,
-      });
-      if (res.status === 202) return { envelope: message!.getEnvelope(), messageId: message!.messageId() };
-      const refused = await refusal(res);
-      if (res.status !== 401 && res.status !== 403) throw refused;
-      // What the app may do is in its token, so when somebody has just given permission it needs another one.
-      this.forget(access);
-      if (!first) throw refused;
-    }
+    // Somebody can have given permission a moment ago, so also after a 403.
+    const res = await this.call(`${box(mailbox)}/sendMail`, { method: "POST", headers: { "content-type": "text/plain" }, body, signal: data.signal }, [401, 403]).catch((err: Error) =>
+      Promise.reject(err instanceof HttpError ? err : failed(reason(err))),
+    );
+    if (res.status !== 202) throw await refusal(res);
+    return { envelope: message!.getEnvelope(), messageId: message!.messageId() };
   }
 
   /** For nodemailer, which makes the message as it does for a mail server. */
@@ -136,5 +251,109 @@ export class GraphMail {
     const { clientId } = this.sso.getConfig();
     const { oid, roles } = claims(await this.signIn().token);
     return { clientId, objectId: oid ?? null, everyMailbox: !!roles?.includes("Mail.Send") };
+  }
+
+  /** One question at a time. A program may ask a mailbox four things at once, and sending counts too. */
+  private question(url: string, how: { text?: boolean; atMost?: number; minutes?: number } = {}) {
+    const answer = this.last.then(() => this.ask(url, how));
+    this.last = answer.then(() => null, () => null);
+    return answer;
+  }
+  private async ask(url: string, { text = false, atMost = 5 * MB, minutes = 1 }): Promise<Answer> {
+    const prefer = `IdType="ImmutableId"${text ? ', outlook.body-content-type="text"' : ""}`;
+    try {
+      const res = await this.call(url, { headers: { prefer }, signal: AbortSignal.timeout(minutes * 60_000) }, [401]);
+      const { status } = res;
+      const good = status === 200;
+      const body = await whole(res, good ? atMost : 65_536);
+      const code = good ? undefined : parsed(body)?.error?.code;
+      const wrong = good ? (body ? "not what was asked for" : "larger than allowed") : /^\w+$/.test(code) && code;
+      const id = res.headers.get("request-id");
+      const said = [`HTTP ${status}`, wrong, id && `request-id ${id}`].filter(Boolean).join(", ");
+      return { status, body, code, said, retryAfterS: retryAfter(res), date: res.headers.get("date") };
+    } catch (err) {
+      throw err instanceof HttpError ? noToken(err) : new MailboxTrouble(502, "mailbox_unreachable", { cause: new Error(reason(err as Error)), counts: true });
+    }
+  }
+  /** A list, page by page. `end`: how the address of every page ends. `toError`: what another answer means. */
+  private async *pages<T extends { id: string }>(url: string, end: string, toError: (got: Answer) => Error): AsyncGenerator<T[]> {
+    for (let next = url, left = 1000; ; left--) {
+      const got = await this.question(next);
+      if (got.status !== 200 || !got.body) throw toError(got);
+      const { value, "@odata.nextLink": link } = parsed(got.body) ?? {};
+      if (!Array.isArray(value) || value.some((one) => typeof one?.id !== "string")) throw trouble(got, true);
+      yield value;
+      if (!link) return;
+      // The token goes along, so only to the same place. And not for ever.
+      const to = URL.parse(link);
+      if (!left || !to?.href.startsWith(`${graphBase()}/`) || !to.pathname.endsWith(end)) throw trouble(got, true);
+      next = to.href;
+    }
+  }
+
+  /** Is it a mailbox, and may Rond read it? `now` is by the clock of Microsoft, which also puts the moment on every mail. */
+  async inbox(mailbox: string) {
+    const got = await this.question(`${box(mailbox)}/mailFolders/inbox?$select=id,totalItemCount`);
+    const total = parsed(got.body)?.totalItemCount;
+    if (got.status !== 200 || typeof total !== "number") throw trouble(got);
+    return { total, now: new Date(Date.parse(got.date ?? "") || Date.now()).toISOString() };
+  }
+
+  /** Page by page, newest first, from this moment on. */
+  list(mailbox: string, since: string, pageSize: number) {
+    const from = `${since.slice(0, 19)}Z`; // the moments of Exchange are whole seconds
+    // The field to sort by has to be in the filter too, or it is a 400.
+    return this.pages<ListedMail>(`${box(mailbox)}/mailFolders/inbox/messages?$filter=receivedDateTime%20ge%20${from}&$orderby=receivedDateTime%20desc&$select=${IN_A_LIST}&$top=${pageSize}`, "/messages", trouble);
+  }
+
+  /** null: it is not there any more. */
+  async read(mailbox: string, id: string): Promise<GraphMessage | null> {
+    const url = `${box(mailbox)}/messages/${encodeURIComponent(id)}?$select=${OF_ONE_MAIL}`;
+    const how = { text: true, atMost: 20 * MB };
+    let got = await this.question(url + PROPERTIES, how);
+    // Nobody saw yet that an app gets all three. The header lines say the same, as far as they are there.
+    if (got.status === 400) got = await this.question(url, how);
+    if (got.status === 404 && got.code === "ErrorItemNotFound") return null;
+    if (got.status !== 200 || !got.body) throw fault(got);
+    const mail = parsed(got.body);
+    if (typeof mail?.id !== "string") throw trouble(got, true);
+    return mail;
+  }
+
+  /** Always ask: `hasAttachments` of a mail is false for a picture that somebody pasted. */
+  async files(mailbox: string, id: string) {
+    const all: ListedFile[] = [];
+    // Without $select the files themselves are in the list.
+    for await (const page of this.pages<ListedFile>(`${box(mailbox)}/messages/${encodeURIComponent(id)}/attachments?$select=id,name,contentType,size,isInline`, "/attachments", fault)) {
+      all.push(...page);
+      if (all.length > 300) break; // nobody sends so many, and a list without an end fills the memory
+    }
+    return all;
+  }
+
+  /** null: larger than `atMost`, whatever Graph said about the size. */
+  async file(mailbox: string, id: string, fileId: string, atMost: number) {
+    const got = await this.question(`${box(mailbox)}/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(fileId)}/$value`, { atMost, minutes: 10 });
+    if (got.status !== 200) throw fault(got);
+    return got.body;
+  }
+
+  /** The permissions to read that somebody gave in Entra: those are for the mail of everybody. None too when the token cannot be read. */
+  async opensAll() {
+    try {
+      const { roles } = claims(await this.signIn().token);
+      return (Array.isArray(roles) ? roles : []).filter((role) => /^(Mail|Mail-Advanced|MailboxItem)\./.test(role) && role !== "Mail.Send");
+    } catch (err) {
+      throw noToken(err as HttpError);
+    }
+  }
+
+  /** Only for the mailbox of who turned reading on. null: Microsoft knows no mailbox with this address, so nobody can tell. */
+  async opens(address: string) {
+    const got = await this.question(`${box(address)}/mailFolders/inbox?$select=id`);
+    if (got.status === 200) return true;
+    const mailbox = about(got.status, got.code);
+    if (!mailbox) throw trouble(got);
+    return mailbox === "denied" ? false : null;
   }
 }

@@ -88,7 +88,7 @@ In the [Entra admin center](https://entra.microsoft.com), under **App registrati
 Then in the new registration:
 
 4. **Overview**: copy the *Application (client) ID* and the *Directory (tenant) ID*.
-5. **Certificates & secrets**: make a new client secret and copy its *Value*. It is shown once. Put the end date in your calendar, because nobody can sign in with Microsoft after that day.
+5. **Certificates & secrets**: make a new client secret and copy its *Value*. It is shown once. Put the end date in your calendar: after that day nobody can sign in with Microsoft, and mail through Microsoft 365 stops too.
 6. **API permissions**: only the delegated Microsoft Graph permissions `openid`, `profile` and `email`. Remove the rest and choose **Grant admin consent**.
 7. **Token configuration** (recommended): add the optional claim `acct` to the ID token. Rond then always recognises guests, who may not sign in.
 
@@ -105,7 +105,7 @@ Add your team on the page **Who can do what**: use their Microsoft sign-in addre
 Rond can send its mail from a mailbox in Microsoft 365, with the app registration of step 5. It needs no mail server and no password. A shared mailbox is fine. On the page **Mail** in Rond:
 
 1. Choose **Microsoft 365** and fill in the main address of the mailbox. Save, but not when Rond already sends mail in another way: then leave that for step 4, or mail stops until Microsoft is ready.
-2. Give the app permission for this one mailbox. The commands for that are on the page, with everything filled in. Run them in PowerShell on your own computer and sign in as an Exchange administrator or a global administrator. At the end it has to say `True` under `InScope`.
+2. Give the app permission for this one mailbox. The commands for that are on the page, with everything filled in. Run them in Windows PowerShell on your own computer and sign in as an Exchange administrator or a global administrator. At the end every line has to say `True` and `CustomRecipientScope`. `Organization` in that place means every mailbox.
 3. Wait 30 minutes to 2 hours: that is how long Microsoft needs. An attempt to send in between can make it take longer.
 4. Send a test mail. When it arrives, turn on sending and save.
 
@@ -115,7 +115,74 @@ What Rond sends is under *Sent Items* in the mailbox. When an address does not e
 
 Another mail server works as well: choose **Own mail server (SMTP)**.
 
-## 8. Backup to a NAS
+## 8. Mail that comes in
+
+People can also mail their report. Rond reads the mailbox that it sends from: the mail of a colleague becomes a ticket, and an answer lands in the ticket that it belongs to. What Rond is not sure about waits for an administrator, on the page **Mailbox**. Nobody outside your organisation gets a mail from Rond, whatever they send.
+
+Good to know before you begin:
+
+- Rond can read everything in this mailbox, also what was sent. Take one without private mail.
+- Whoever has the client secret of step 5 can read it too, from anywhere, and that secret is in every backup. Did you lose a backup? Make a new secret, fill it in and delete the old one.
+- Rond only looks in the Inbox, and changes nothing there. It does not see junk mail and what Microsoft holds in quarantine, so look there yourself now and then.
+- Answer in Rond and not from the mailbox: what you send from there never gets into the ticket.
+- A colleague who mails for the first time gets an account in Rond, as at a first sign-in.
+
+**First look at the mailbox itself.** Rond reads mail and no settings, so somebody has to check these once, in Windows PowerShell as in step 7:
+
+```powershell
+Connect-ExchangeOnline
+$box = "support@example.com"
+(Get-Mailbox $box).EmailAddresses
+Get-Mailbox $box | Format-List ForwardingAddress, ForwardingSmtpAddress
+Get-MailboxAutoReplyConfiguration $box | Format-List AutoReplyState
+Get-InboxRule -Mailbox $box | Format-List Name, Description
+Get-InboundConnector | Format-List Name, TreatMessagesAsInternal
+```
+
+| What it shows | What is right |
+|---|---|
+| The addresses, each with `smtp:` in front | Do people mail to another address in this list? Fill that in on the page **Mailbox**, or mail to it waits for an administrator |
+| `ForwardingAddress`, `ForwardingSmtpAddress` | Empty. Otherwise mail can go somewhere else without ever getting into the Inbox |
+| `AutoReplyState` | `Disabled`. Rond already tells people that their report is in |
+| Rules | None. Rond does not find a mail that a rule moves or deletes |
+| `TreatMessagesAsInternal` | Nowhere `True`. Otherwise a mail from outside looks like one of a colleague |
+
+**Then turn it on**, on the page **Mailbox**:
+
+1. Run the commands on that page. They give the app permission to read and to send, for this one mailbox. What is right already stays as it is. At the end both lines have to say `True` and `CustomRecipientScope`.
+2. Choose the category for new reports and turn reading on. Microsoft needs 30 minutes to 2 hours, and Rond begins by itself as soon as it may.
+3. Mail something yourself, and answer the mail that you get back. Both are in Rond within two minutes.
+4. Fill in on the page **Mail**, under **Warnings**, who gets a mail when Rond cannot read the mailbox any more, or when a mail waits.
+
+Keep rules and automatic replies out of this mailbox from then on. *Ignore conversation* in Outlook also throws away every later answer.
+
+**Do only colleagues mail this address?** Then let Microsoft refuse all others at the door. They hear that at once, and you have no spam to look at. A supplier, or a form on a website that sends from elsewhere, does not get in either. Let a colleague mail right after this, to see that it still works.
+
+```powershell
+Set-Mailbox -Identity "support@example.com" -RequireSenderAuthenticationEnabled $true
+```
+
+**When it does not work.** The page says what is wrong, and under **Does something go wrong?** are the usual causes. These are rare:
+
+| What you see | What to do |
+|---|---|
+| `You must be assigned a delegating role assignment` | `Add-RoleGroupMember "Organization Management" -Member you@example.com`, wait a few minutes and sign in again |
+| Microsoft keeps Rond out, also after two hours and after starting over | `Get-ApplicationAccessPolicy` shows whether an older rule for apps does that. Whoever made it decides whether it can go |
+| The mail of every colleague waits as "May not be real" | Your mail goes through another service first, such as a filter or a program that adds signatures. Let mail between colleagues go around it |
+| A file is missing now and then | *Dynamic Delivery* in Microsoft Defender delivers a file later than its mail. *Block* does not |
+
+**To stop**, turn reading off on the page **Mailbox**. That works at once. After that you can take the permission to read away as well, with the ID of step 5. Sending goes on:
+
+```powershell
+Connect-ExchangeOnline
+Get-ServicePrincipal | Where-Object AppId -eq "<Application (client) ID>" | ForEach-Object { Get-ManagementRoleAssignment -RoleAssignee $_.ObjectId } | Where-Object Role -eq "Application Mail.Read" | ForEach-Object { Remove-ManagementRoleAssignment $_.Name -Confirm:$false }
+```
+
+**A copy of the machine**, such as a clone to try something, reads the same mailbox. Everybody gets everything twice then. Give a copy no internet until reading is off there.
+
+A shared mailbox without a licence holds 50 GB, and when it is full Rond cannot send any more either. Empty old mail once a year.
+
+## 9. Backup to a NAS
 
 On the NAS, make a shared folder just for this, for example `rond-backup`, and a user who may only write there. In Rond, on the backup page:
 
@@ -129,9 +196,11 @@ A backup holds everything, including the key that protects stored passwords. Let
 
 **Restoring on a new machine:** install Rond, sign in as `admin` with the new first password, add the same location, choose the backup and restore it. Rond restarts, everybody has to sign in again, and from then on the accounts from the backup apply. `/etc/rond/env` is not in the backup.
 
+After every restore Rond does not read the mailbox any more, because the old machine may still do that. Turn it on again on the page **Mailbox** when no other Rond reads it. Reports that came by mail since the backup come in once more then, with a new number.
+
 A backup only goes back into the version that made it, or a newer one. If Rond says that a backup is newer, install that version first.
 
-## 9. Updates
+## 10. Updates
 
 Rond checks for new versions by itself. An administrator installs them with one click; Rond is away for a few seconds.
 

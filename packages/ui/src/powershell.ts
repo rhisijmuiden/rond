@@ -2,20 +2,29 @@
 const quoted = (text: string) => `'${text.replace(/['‘’‚‛]/g, "$&$&")}'`;
 
 /** The filter is in double quotes, with the address in single quotes inside it. The first go for PowerShell, the second for Exchange. */
-const only = (mailbox: string) => `-RecipientRestrictionFilter "PrimarySmtpAddress -eq '${mailbox.replace(/'/g, "''").replace(/[`$"“”„]/g, "`$&")}'"`;
+const only = (mailbox: string) => `"PrimarySmtpAddress -eq '${mailbox.replace(/'/g, "''").replace(/[`$"“”„]/g, "`$&")}'"`;
 
-/** A scope belongs to one app: another Rond in the same organisation has a mailbox of its own. */
-const scope = (name: string, clientId: string) => quoted(`${name} ${clientId.slice(0, 8)}`);
+/** A scope belongs to one app: another Rond in the same organisation has a mailbox of its own. Exchange takes 64 characters. */
+const scope = (name: string, clientId: string) => quoted(`${name.slice(0, 55)} ${clientId.slice(0, 8)}`);
 
-/** Lets an app send from one mailbox in Microsoft 365, and shows whether it may. `name` is what it is called there. */
-export const permissionCommands = (name: string, clientId: string, objectId: string, mailbox: string) =>
+/**
+ * Lets an app send from one mailbox in Microsoft 365, and read it when it does that too. Shows whether it may at the end.
+ * `name` is what it is called there. Whoever pastes this again, also for another mailbox, only changes what is not right yet.
+ */
+export const permissionCommands = (name: string, clientId: string, objectId: string, mailbox: string, reads: boolean) =>
   [
     "Connect-ExchangeOnline",
-    `New-ServicePrincipal -AppId ${quoted(clientId)} -ObjectId ${quoted(objectId)} -DisplayName ${quoted(name)}`,
-    `New-ManagementScope -Name ${scope(name, clientId)} ${only(mailbox)}`,
-    `New-ManagementRoleAssignment -App ${quoted(objectId)} -Role 'Application Mail.Send' -CustomResourceScope ${scope(name, clientId)}`,
-    `Test-ServicePrincipalAuthorization -Identity ${quoted(objectId)} -Resource ${quoted(mailbox)}`,
+    `$app = ${quoted(clientId)}; $id = ${quoted(objectId)}; $scope = ${scope(name, clientId)}; $only = ${only(mailbox)}`,
+    `if (-not (Get-ServicePrincipal | Where-Object AppId -eq $app)) { New-ServicePrincipal -AppId $app -ObjectId $id -DisplayName ${quoted(name)} | Out-Null }`,
+    "if (Get-ManagementScope | Where-Object Name -eq $scope) { Set-ManagementScope $scope -RecipientRestrictionFilter $only } else { New-ManagementScope -Name $scope -RecipientRestrictionFilter $only | Out-Null }",
+    `foreach ($role in ${reads ? "'Application Mail.Read', " : ""}'Application Mail.Send') { $has = Get-ManagementRoleAssignment -RoleAssignee $id -ErrorAction SilentlyContinue | Where-Object Role -eq $role; if ($has) { $has | Where-Object CustomResourceScope -ne $scope | ForEach-Object { Set-ManagementRoleAssignment $_.Name -CustomResourceScope $scope } } else { New-ManagementRoleAssignment -App $id -Role $role -CustomResourceScope $scope | Out-Null } }`,
+    `Test-ServicePrincipalAuthorization -Identity $id -Resource ${quoted(mailbox)} | Format-Table RoleName, InScope, ScopeType, AllowedResourceScope`,
   ].join("\n");
 
-/** The same permission, from now on for this mailbox instead of the one before. */
-export const otherMailboxCommand = (name: string, clientId: string, mailbox: string) => `Set-ManagementScope ${scope(name, clientId)} ${only(mailbox)}`;
+/** Takes away everything that Exchange knows about the app, also when that was made with a wrong object ID. */
+export const removeCommands = (name: string, clientId: string) =>
+  [
+    "Connect-ExchangeOnline",
+    `Get-ServicePrincipal | Where-Object AppId -eq ${quoted(clientId)} | ForEach-Object { $old = $_.ObjectId; Get-ManagementRoleAssignment -RoleAssignee $old | ForEach-Object { Remove-ManagementRoleAssignment $_.Name -Confirm:$false }; Remove-ServicePrincipal $old -Confirm:$false }`,
+    `Remove-ManagementScope ${scope(name, clientId)} -Confirm:$false`,
+  ].join("\n");

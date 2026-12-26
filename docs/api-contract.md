@@ -33,9 +33,9 @@ Server: `requireRole(req, role)` (403 `forbidden`), `hasRole(user, role)`. Web: 
 - First start: one local admin `admin` with a random password, written to `<confDir>/initial-password` (0600). The file is removed when that password changes. `ROND_DEFAULT_ADMIN=user:password` is only for development and tests. There is no public setup page: `POST /api/auth/setup` does not exist and `setupRequired` is always false. Lost password: `rond-admin reset-password` on the server.
 
 ## People (admin only)
-- `GET /api/users` -> `{ users: User[] }`, `User = { id, username, displayName, email, roles, language, authProvider, linked: boolean, createdAt, lastSeenAt: string | null, mailRefused: boolean }`. `mailRefused`: the mail server refused their address the last time, for example because of a typing error. It is `false` again once the address changes or a mail goes out
+- `GET /api/users` -> `{ users: User[] }`, `User = { id, username, displayName, email, roles, language, authProvider, linked: boolean, createdAt, lastSeenAt: string | null, mailRefused: boolean }`. `mailRefused`: the mail server refused their address the last time, for example because of a typing error, or a mail to them came back (see [Mailbox](#mailbox)). After a refusal it is `false` again once the address changes or a mail goes out. After a mail that came back that says nothing, so then it takes another address, a mail from them, or an administrator
 - `POST /api/users { username, authProvider: "entra" | "local", roles, displayName?, email?, language?, password? }`. For `entra`, `username` is the Microsoft sign-in address, must be in an allowed domain (400 `domain_not_allowed`, also when no domains are set up yet) and links at the first sign-in. For `local` it has only letters, digits and `_ . @ -`; if not, the message in `validation_failed` is `username_invalid`.
-- `PUT /api/users/:id { roles?, displayName?, email?, language?, password? }`, `DELETE /api/users/:id`. A field that is not sent stays as it is. So send only what somebody changed: a page can be hours old. `last_admin`: Microsoft accounts do not count as administrator before they have signed in, nor while the Microsoft sign-in is off. Errors: `username_taken`, `last_admin`, `cannot_delete_self`, `sso_account` (a password for a Microsoft account), `password_too_short`.
+- `PUT /api/users/:id { roles?, displayName?, email?, language?, password?, mailRefused?: false }`, `DELETE /api/users/:id`. A field that is not sent stays as it is. So send only what somebody changed: a page can be hours old. `last_admin`: Microsoft accounts do not count as administrator before they have signed in, nor while the Microsoft sign-in is off. Errors: `username_taken`, `last_admin`, `cannot_delete_self`, `sso_account` (a password for a Microsoft account), `password_too_short`.
 
 ## Microsoft sign-in (admin only)
 - `GET | PATCH /api/settings/sso`, `POST /api/settings/sso/test { config? }` (what is on the screen, saved or not) -> 200 `{ ok: true, issuer } | { ok: false, error: string }`, and 400 `validation_failed` for a wrong field
@@ -47,7 +47,7 @@ Server: `requireRole(req, role)` (403 `forbidden`), `hasRole(user, role)`. Web: 
 ## Mail, backup, updates (admin only)
 Routes as in the code: `/api/settings/mail*`, `/api/backup/*`, `/api/system/update*`. All of them are admin only, reading included.
 - `PATCH` saves settings: `/api/settings/mail`, `/api/settings/sso`, `/api/backup/schedule` and `/api/system/update/settings`. A field that is not sent stays as it is. So send only what somebody changed: a page can be hours old. `auth` and `dkim` go as a whole. `PUT` does the same, for a page of the first test version that is still open.
-- `via` in the mail settings is how Rond sends: `smtp` (default) or `microsoft`, from the address in `mailbox` in Microsoft 365. With `microsoft` that address is required (the message in `validation_failed` is `mail_needs_mailbox`), and the settings for the server, its sign-in and certificate, `fromAddress` and DKIM do nothing. They stay as they are, for who goes back.
+- `via` in the mail settings is how Rond sends: `smtp` (default) or `microsoft`, from the address in `mailbox` in Microsoft 365. With `microsoft` that address is required (the message in `validation_failed` is `mail_needs_mailbox`), and the settings for the server, its sign-in and certificate, `fromAddress` and DKIM do nothing. They stay as they are, for who goes back. While Rond reads that mailbox (see [Mailbox](#mailbox)), answers go there and `replyTo` does nothing either.
 - Passwords and other secrets come as `********`. Send that back and the stored one stays, but it only goes to the server that it was saved for: with another `host`, `port` or `security`, or for OAuth 2.0 another `oauth2TokenUrl`, saving, `verify` and `test` answer 400 `secret_needed`. The password of a backup location is needed again after another `protocol`, `host` or `port`; `POST /api/backup/targets/test` then gives `secret_needed` as `error`. A secret that is not in use is dropped in that case. Private keys never leave, so they stay.
 - `POST /api/settings/mail/verify { config? }` connects and signs in, `POST /api/settings/mail/test { to, config? }` sends a mail. `config` is what is on the screen, saved or not. Both answer 200 `{ ok: true } | { ok: false, error: string }`, and 400 `validation_failed` for a wrong field, as when saving. `error` is `mail_not_configured` (no server address), `mail_timeout` (the test mail was not away after 30 seconds), a code from the table below or else what the mail server or Microsoft said, in English.
 - `mail_disabled` never comes from a route. It is what `mail.open()` and `mail.send()` on the server throw when outgoing mail is off.
@@ -103,6 +103,17 @@ type Name = { en: string; nl: string };            // both always filled; the se
 type Person = { id: number; name: string };         // displayName, or else username
 type Status = "new" | "busy" | "waiting" | "done"; // Nieuw, Mee bezig, Wacht op melder, Rond
 type Attachment = { id: string; name: string; type: "image/png" | "image/jpeg" | "image/webp"; size: number; width: number; height: number };
+type MailFile = { id: string; name: string; size: number };   // came along with a mail, only to download
+type ByMail = {                 // it came by mail (see Mailbox)
+  at: string;                   // when Exchange got it. Not when the sender sent it: the clock of a phone can be wrong
+  // Files that did not come along. kind: Rond does not take these, or it is another mail. size: too large, or a picture with too many
+  // pixels. count: there were too many. link: something in OneDrive or SharePoint that was shared and not sent along. failed: Microsoft
+  // did not give it, or the disk is full. An empty name: Rond could not find out which files there were.
+  leftOut?: { name: string; why: "kind" | "size" | "count" | "link" | "failed" }[];
+  small?: number;               // how many small pictures were left out
+  cut?: true;                   // not all of the text is here: it was too long, or a mail of somebody else stood in it. The rest is in the mailbox
+  takenInBy?: Person | null;    // only for staff: an administrator took it in by hand, so Rond did not check the sender
+};
 
 type TicketSummary = {
   id: number; title: string; category: { id: number; name: Name };
@@ -115,12 +126,13 @@ type TicketSummary = {
 type Message = {
   id: number; kind: "reply" | "note" | "event";
   author: Person | null;        // null: account was deleted, or Rond did it itself (someone lost their role)
-  body: string; createdAt: string; attachments: Attachment[];
+  body: string; createdAt: string; attachments: Attachment[]; files: MailFile[]; mail?: ByMail;
   event?: { type: "taken" | "assigned" | "released" | "help" | "helpEnded" | "status" | "category" | "urgent" | "closed" | "reopened";
             person?: Person | null; status?: Status; category?: Name; urgent?: boolean };
 };
 type Ticket = TicketSummary & {
-  body: string; attachments: Attachment[]; messages: Message[];   // oldest first
+  body: string; attachments: Attachment[]; files: MailFile[]; mail?: ByMail;
+  messages: Message[];                                            // oldest first
   reporterReachable?: boolean;                                    // only for staff
   can: { reply: boolean; note: boolean; take: boolean; release: boolean; assign: boolean; help: boolean;
          status: boolean; category: boolean; urgent: boolean; close: boolean; reopen: boolean; delete: boolean };
@@ -128,7 +140,7 @@ type Ticket = TicketSummary & {
 ```
 `can` is the only thing the web app looks at to show a button. A customer never gets notes, nor the events `help`, `helpEnded` and `urgent`, nor `urgent: true` and `helpers`: those are about how staff divide the work. They do not count for `unread` and `updatedAt` of a customer either.
 
-`reporterReachable` is whether there is an address to mail to (see [Mail](#mail)) and the mail server did not refuse it the last time. Otherwise the reporter only sees a question on the next visit, so say that to whoever asks something.
+`reporterReachable` is whether there is an address to mail to (see [Mail](#mail)) and it is not `mailRefused` (see [People](#people-admin-only)). Otherwise the reporter only sees a question on the next visit, so say that to whoever asks something.
 
 What is in an event, next to `author` (who did it):
 
@@ -142,11 +154,11 @@ What is in an event, next to `author` (who did it):
 `person` is null only when that account was deleted. Giving a ticket back is always `released`, also when a lead does it with `PUT .../assignee`. Only `PATCH` gives a `status` event. Taking, asking, answering, closing and so on change the status as well, but there the message or event itself tells it.
 
 ## Categories
-- `GET /api/categories` (everybody) -> `{ categories: { id, name: Name, goesTo: Person[] }[] }` without archived ones, in order. `goesTo` is who gets your report: the fixers of that category; nobody there: all fixers; no fixers at all: the administrators. It is chosen as if you are not there, because your report has to reach somebody else. Only when there is nobody else, it is you. Somebody without a mail address (`reachable: false`, see [Team](#team)) would not hear about it, so they only count when nobody with a role has an address. Until then it rather is you, or a project lead.
+- `GET /api/categories` (everybody) -> `{ categories: { id, name: Name, goesTo: Person[] }[], mailbox: string | null }` without archived ones, in order. `mailbox` is where people can mail instead, while that works (see [Mailbox](#mailbox)). `goesTo` is who gets your report: the fixers of that category; nobody there: all fixers; no fixers at all: the administrators. It is chosen as if you are not there, because your report has to reach somebody else. Only when there is nobody else, it is you. Somebody without a mail address (`reachable: false`, see [Team](#team)) would not hear about it, so they only count when nobody with a role has an address. Until then it rather is you, or a project lead.
 - `GET /api/settings/categories` (admin) -> `{ categories: { id, name: Name, fixerIds: number[], archived: boolean, tickets: number }[], staff: { id, name, reachable: boolean }[] }`. `staff` is everybody with a role.
 - `POST /api/settings/categories { name: { en?, nl? }, fixerIds }`, `PUT /api/settings/categories/:id { name?, fixerIds?, archived? }`, `DELETE /api/settings/categories/:id` (409 `category_in_use` when it has tickets: archive it), `PUT /api/settings/categories/order { ids: number[] }` (all ids, once each). All answer the same as the GET.
 - `PUT` leaves what is not sent as it is. So send only what somebody changed: with the whole list of when the page was loaded, you undo who joined or left the category since then.
-- 400 `category_name_required`, 409 `category_name_taken`, 409 `last_category` (one must stay open for reports), 400 `not_staff` (someone in `fixerIds` has no role), 404 `not_found`. A name has at most 60 characters. It is taken when another category has it in the same language, archived ones included.
+- 400 `category_name_required`, 409 `category_name_taken`, 409 `last_category` (one must stay open for reports), 409 `category_for_mail` (archiving or deleting the one that is picked for [mail](#mailbox)), 400 `not_staff` (someone in `fixerIds` has no role), 404 `not_found`. A name has at most 60 characters. It is taken when another category has it in the same language, archived ones included.
 - `category_in_use` also comes when a ticket was moved to this category once: its history shows the name. So it can happen with `tickets: 0`.
 - A new installation starts with: Studio and broadcast, Workplace and account, Website and app, Studio and building, Software bug, New idea, Not sure.
 
@@ -155,18 +167,18 @@ What is in an event, next to `author` (who did it):
 - 507 `disk_full` when the server has less than 500 MB free. Only uploads stop then, so there is room for everything else, and an administrator can still clear up.
 - The browser makes the picture smaller first by drawing it again: the longest side is at most 2560 px for a screenshot (the file was a PNG) and 1920 px for a photo (any other file). A capture of a whole page may be longer, up to 16,000 px, so that it stays 960 px wide. Drawing it again also removes the location that phones put in a photo.
 - `name` in the answer is the file name without folders and with the extension that fits the content. Without a name it is `screenshot`.
-- `GET /api/attachments/:id` -> the image; `HEAD` gives only the headers. Only for who uploaded it as long as it is not in a ticket; after that for who may read the message it belongs to. Otherwise 404.
+- `GET /api/attachments/:id` -> the image; `HEAD` gives only the headers. A `MailFile` comes as `application/octet-stream` and always as a download, so no browser opens it by itself. Only for who uploaded it as long as it is not in a ticket; after that for who may read the message it belongs to. Otherwise 404.
 - `DELETE /api/attachments/:id` -> `{ ok: true }`: your own, not yet used, with its small version. 403 when it is in a ticket, 404 when you may not see it.
 - `PUT /api/attachments/:id/small` with a small version for the tiles as the raw body -> `{ ok: true }`. For the same pictures as `DELETE`, with the same 403 and 404. JPEG by content (415), at most 100 kB (413) and 1000 px a side (400 `attachment_dimensions`). 400 `attachment_incomplete` and 507 are as above. A second one changes nothing. The browser sends it right after the picture: what a tile shows, so cut from the top to a shape between 1:2 and 2:1, 288 px on the short side. A picture of less than 40 kB gets none.
 - `GET /api/attachments/:id/small` -> the small version, or the image itself when there is none. For who may see the image.
-- A report or message has at most 6 (`attachmentIds`), shown in that order. An unknown, used or someone else's id: 400 `attachment_unknown`.
+- A report or message has at most 6 (`attachmentIds`), shown in that order. One that came by mail can have more. An unknown, used or someone else's id: 400 `attachment_unknown`.
 
 ## Tickets
-- `POST /api/tickets { categoryId, title, body, attachmentIds? }` -> 201 `{ id, goesTo: Person[] }`, with the same people as in `GET /api/categories`. `title` 3 to 120 characters on one line, `body` 1 to 5000. Before the server counts, it cleans every title and text: characters that turn the reading direction go out, and so do control characters (a space comes in their place in a title; line breaks and tabs stay in a text). 400 `category_unknown` (also archived). At most 20 reports an hour for one person: 429 `too_many_tickets`. The same report again within 10 minutes (same person, category, title, text and pictures) answers with the number that is there: an answer can get lost on its way back, and then people try again. That gives no second mail and does not count for the hour. Without pictures the earlier report has to be open still: after it was closed the same words are a new report. When somebody moved it to another category meanwhile, it is still the same report.
+- `POST /api/tickets { categoryId, title, body, attachmentIds? }` -> 201 `{ id, goesTo: Person[] }`, with the same people as in `GET /api/categories`. `title` 3 to 120 characters on one line, `body` 1 to 5000 (by [mail](#mailbox) 20,000). Before the server counts, it cleans every title and text: characters that turn the reading direction go out, and so do control characters (a space comes in their place in a title; line breaks and tabs stay in a text). 400 `category_unknown` (also archived). At most 20 reports an hour for one person: 429 `too_many_tickets`. The same report again within 10 minutes (same person, category, title, text and pictures) answers with the number that is there: an answer can get lost on its way back, and then people try again. That gives no second mail and does not count for the hour. Without pictures the earlier report has to be open still: after it was closed the same words are a new report. When somebody moved it to another category meanwhile, it is still the same report.
 - `GET /api/tickets/mine` -> `{ tickets: TicketSummary[], older: number }`: what you reported, open ones first (last changed on top), then the 20 last closed. `older` is how many closed ones are not in it. With `?all=1` you get those too, and `older` is 0.
 - `GET /api/tickets` (staff) -> `{ tickets: TicketSummary[] }`: all open ones, urgent first, then oldest first.
 - `GET /api/tickets/done?q=&before=&beforeId=` (staff) -> `{ tickets: TicketSummary[], more: boolean }`: 50 at a time, last closed first. For the next ones, `before` and `beforeId` are `closedAt` and `id` of the last one you have: both or neither (400). They are a place in the list, so it does not matter when that ticket is reopened or deleted. `q` looks in number (`12` or `#12`), title and report: all words have to be there. Capitals make no difference, accents do: `café` finds `CAFÉ`, but not `cafe`. Only the first 100 characters count.
-- `GET /api/tickets/counts` -> `{ mineUnread: number, open?: number, free?: number, assigned?: number, assignedUnread?: number }`; the last four for staff only, about open tickets (`assigned`: yours or asked for help). `mineUnread` counts what is in `mine` without `all`, so also what was just closed.
+- `GET /api/tickets/counts` -> `{ mineUnread: number, open?: number, free?: number, assigned?: number, assignedUnread?: number, mailCheck?: number }`; the last five for staff only, about open tickets (`assigned`: yours or asked for help). `mailCheck` is only for administrators, once reading the [mailbox](#mailbox) was turned on: how many mails wait for them. `mineUnread` counts what is in `mine` without `all`, so also what was just closed.
 - `GET /api/tickets/:id` -> `Ticket`, and marks it as read for you.
 
 Every call below answers with the changed `Ticket`, and marks it as read for you. Every `body` has at most 5000 characters. Where it is optional, an empty one counts as none. Someone without a role can add 60 lines an hour to the history of tickets, all together: replies, closing and reopening. After that: 429 `too_many_messages`.
@@ -192,6 +204,7 @@ Only when outgoing mail is turned on. In the language of the reader, with a link
 | When | To |
 |---|---|
 | New report | Its `goesTo`, those with `mailNew` on |
+| A mail became a report | The reporter: the number, and what did not come along. It answers that mail |
 | Given back or made free, also when Rond does it because someone lost their role | As with a new report, but chosen as if who had it and who gives it back are not there: the others in the category, else all other fixers, else the other administrators. And its helpers, who have to know that nobody has it any more |
 | Somebody else gave your ticket to a colleague, took it over or made it free | Who had it |
 | Moved to another category while nobody works on it (no assignee, no helpers) | Who gets the new category, those with `mailNew` on, except who already hears about it through the old one. As with a new report, it is chosen as if the person who reported it is not there. Unless they move it themselves: who moves it to a category of their own wants to do it, and then nobody else hears about it |
@@ -210,7 +223,17 @@ Only when outgoing mail is turned on. In the language of the reader, with a link
 
 Assignees and helpers without a role do not count: a closed ticket can still have them. One change gives nobody more than one mail. When staff reopens a ticket, the reporter gets the text as a reply, unless that reply was in already. Mail goes to the address of the account, or else to the user name when that is an address.
 
-Every mail has a plain text and an HTML version (`apps/rond/server/mail/layout.ts`), and the headers `Auto-Submitted: auto-generated` and `X-Auto-Response-Suppress: OOF, AutoReply` against holiday replies. Microsoft 365 takes out the first one when Rond sends through it. The second one is not `All`, because then Exchange does not report either that a mail did not arrive. A mail has no pictures: when they belong to what it shows, it says how many there are in Rond. It also says that answers belong in Rond, because nobody reads replies yet. The link is `<public address>/tickets/<id>`, with the public address from the settings and never from the request. The subject is `[#12] Title`.
+Every mail has a plain text and an HTML version (`apps/rond/server/mail/layout.ts`), and the headers `Auto-Submitted: auto-generated` (`auto-replied` when it answers a mail) and `X-Auto-Response-Suppress: OOF, AutoReply` against holiday replies. Microsoft 365 takes out the first one when Rond sends through it. The second one is not `All`, because then Exchange does not report either that a mail did not arrive. A mail has no pictures or files: when they belong to what it shows, it says how many there are in Rond. Of a text it shows at most 5000 characters. The link is `<public address>/tickets/<id>`, with the public address from the settings and never from the request. The subject is `[#12] Title`.
+
+While Rond reads the [mailbox](#mailbox), a mail begins with a line that says "type your answer above this line" and who will read it. At the end it says from which address this person can answer: from another one, Rond does not know who it is. The mail that a report is done does not ask for an answer. Otherwise it says that answers belong in Rond, because nobody reads them. Which of the two is decided when it goes out.
+
+| To | About | Who reads the answer |
+|---|---|---|
+| The reporter | everything | It is a reply: whoever works on it |
+| A colleague | what the reporter says: a new report, a reply, opened again or closed by the reporter | It is a reply: the reporter. The mail also says that with somebody else in To or Cc it is a note |
+| A colleague | everything else | It is a note: colleagues only |
+
+Nobody takes a ticket by answering. So a mail that asks who can take one says that this is done in Rond.
 
 Mail waits in the database until the mail server takes it: tried again after 1, 5, 15 and 60 minutes and 6, 12, 24 and 24 hours, then dropped with a warning in the log. That is almost three days. When somebody saves the settings for mail or for the Microsoft sign-in, or when a test mail arrives, everything that waits is tried again at once and starts from the beginning. An address that the mail server refuses for good is dropped at once, also with a warning. A refusal about the sender or about Rond itself is not about the address, so then it is tried again. Through Microsoft 365, only `ErrorInvalidRecipients` counts as such a refusal. A secret that has expired, a permission that is not there yet and an answer that Rond does not know count as no contact. After two mails in a row without contact with the mail server, all others wait a minute; that does not count as an attempt. The first mail that goes out after such an outage takes along everything that waits, although the next attempt can be hours away. When Rond has just started it does not know any more why mail waits, so then the same happens once.
 
@@ -222,3 +245,96 @@ Mail waits in the database until the mail server takes it: tried again after 1, 
 - Saved settings count from the next mail on. When outgoing mail is turned off, everything that waits is dropped, with a warning in the log. The page says so before somebody saves that.
 - Mail whose turn was more than 3 days ago is dropped: it comes from an old backup, or Rond was off for days.
 - `GET /api/settings/mail/waiting` (admin) -> `{ waiting: number, error: string | null }`, for the warning on the start page. `waiting` is 0 until one mail was tried twice, so a hiccup does not show. From then on it is everything that waits. `error` is why it went wrong the last time, with the same codes as a [test mail](#mail-backup-updates-admin-only), only `mail_timeout` comes after 5 minutes here. It is null when `waiting` is 0, and after a restart until the next attempt. Except when the mail server was away for so long that mails were given up: then it stays until a mail goes out, or until a repair as above. An address that is refused for good is not in it: that mail does not wait.
+
+## Mailbox
+People can also mail. Rond reads the mailbox that it sends from, so only with `via: "microsoft"`, and only after an administrator turned it on. It only reads: nothing changes in the mailbox, and a mail stays unread. It looks in the Inbox, so not at junk mail, and it does not see what Microsoft holds back.
+
+What becomes of a mail? The first line that fits. The "own domains" are the `allowedDomains` of the Microsoft sign-in. Without one everybody is a stranger, so then Rond does not look, and says why (`mailbox_needs_domain`).
+
+| | The mail | What Rond does |
+|---|---|---|
+| 1 | Its sender has an address outside the own domains, and is not Exchange itself | Pile `other`, `outside`. The mail itself is not even fetched |
+| 2 | Rond sent it | Nothing |
+| 3 | It says that a mail of Rond did not arrive | Who that was for gets `mailRefused`. Nobody knows who that is: pile `check`, `bounce` |
+| 4 | The same one again, and the first became a ticket or an answer | Nothing |
+| 5 | A program made it: an out-of-office message, a newsletter, a meeting, a mail that a rule passed on | Pile `other`, `automatic` |
+| 6 | Exchange says that it came from outside | Pile `other`, `outside` |
+| 7 | Exchange does not say for sure that this colleague sent it | Pile `check`, `unsure` |
+| 8 | It is not addressed to the mailbox (To or Cc) | Pile `check`, `notForUs` |
+| 9 | Rond does not know the sender and cannot make the account | Pile `check`, `unknown` |
+| 10 | It answers a mail of Rond, or one that became a ticket | A reply or a note in that ticket, or pile `check` (below) |
+| 11 | All others | A new ticket |
+
+- "The first" in 4 is the first mail with that `Message-ID`, also for an answer to it: a sender can use the ID of somebody else's mail again.
+- What Exchange says is in the lines that Exchange Online itself puts on a mail, `X-MS-Exchange-Organization-AuthAs` above all. It takes such lines off mail from outside. Results of SPF, DKIM and DMARC say nothing here: mail between colleagues has none.
+- Nobody outside the organisation ever gets a mail, whatever they send. Nobody is added from To or Cc, and a mail holds no commands.
+- **The sender** is the one Microsoft account that has the address as user name or as `email`. Local accounts do not count: anybody can put any address in there. Nobody has it: then Rond makes the account for a new ticket, without a role and in the language that most people have. It only does that when everybody who has signed in with Microsoft has the same user name and address. If not, this person would get a second account at the first sign-in.
+- **A new ticket** goes in the category that was picked for mail. The title is the subject without `RE:`, `FW:` and the like. Shorter than 3 characters: the first line of the text, or else "Mail from ...". Longer than 120: cut, with all of the subject on top of the text.
+- **Which ticket an answer is for** follows from the mails that it answers (`In-Reply-To`, `References`), or else from `[#12]` in the subject together with the title of ticket 12. When these say different things, or the ticket is gone: `whichReport`. An old mail that is answered with another subject becomes a new ticket. The sender must be allowed to see the ticket: if not, `notInReport`. Somebody without an account never is, also not when the account of the reporter was deleted. Rond keeps which mail it sent to whom, also while reading is off. So an answer to a mail from before that moment finds its ticket too.
+- **Who reads an answer:** what the reporter mails is a reply. For a colleague it is what the mail right above their words said (see [Mail](#mail)). When that is not a mail of Rond, because colleagues were writing to each other, or when somebody else is in To or Cc: a note. Is that somebody else the reporter, then it is a reply, and the reporter gets no mail about it, because that would be the second one. Somebody without a role who answers a mail that was for colleagues only: `forwardedNote`.
+- An answer does the same as `POST /api/tickets/:id/messages`, so a closed ticket stays closed.
+- **The text** is plain text, at most 20,000 characters. Of an answer only the own words of the sender are in it: those on top, those right above the line of Rond, and those below it or between the quoted lines when these begin with a `>`. When they answer somebody else, with a mail of Rond further down, the mails in between stay out and `cut` says so. A mail that they put in themselves comes along as long as the line of Rond is below it. Without that line it stays out in the same way. Rond cannot always see what is new. When the answer has nothing on top, or only a greeting, a signature or "see below", it waits: `empty`. Without words the text is "(only a picture)", "(only a file)" or, of a new ticket, "(only a subject)", in the language of the sender. A new mail with nothing in it at all, or an encrypted one: `empty` as well. An administrator who takes that in gets "(an empty mail)". An address that Microsoft Defender rewrote becomes the real one again.
+- **Files**: at most 20 and 35 MB for one mail. Pictures are those of [Screenshots](#screenshots), with the same limits. Small ones (a side under 32 pixels, or less than 20,000 pixels in all) are taken for a part of a signature, and stay out, unless there is nothing else in the mail. A JPEG loses its location, and which phone or camera took it. A PNG, WebP, HEIC or video stays as it came, so whoever may see the ticket can find in it where it was made. Of other files, these come along as a `MailFile`: `pdf docx xlsx pptx odt ods odp doc xls txt csv log rtf zip mp3 wav m4a flac ogg mp4 mov heic`. What stays out is in `leftOut`, and in the mail to the reporter. It is still in the mailbox. Of a mail with more than 300 files Rond does not look at the rest.
+- The limits of the web count: 20 reports an hour, and 60 messages for somebody without a role. The rest waits: `tooMany`.
+- When a mail cannot be read, Rond tries again after 1, 5 and 15 minutes. After that it is `unreadable`, or the ticket comes without the file that did not work. The other mails do not wait for it.
+- Rond remembers every mail that it saw for good, so a deleted ticket does not come back. Of a mail in one of the piles, the sender, subject and text go 30 days after Rond first saw it, and then it is off the list. Of a mail that became a ticket or an answer it keeps the address of the sender, until the account with that address is gone.
+
+**When reading turns itself off.** After every restore of a backup: a second copy of Rond that reads along would give everybody two tickets. When Rond sends from another mailbox, or no longer through Microsoft 365. And when it turns out that the app can read other mailboxes too: then the recipients of alerts get a mail, because nobody did something. An administrator turns it on again. After a restore it goes on where the backup was, so tickets that came by mail since then come in once more, under new numbers. In all other cases it begins with mail from the moment that it is turned on. What came in before that, also while reading failed, never becomes a ticket. The page and the mail to the recipients of alerts say so. When the clock of Rond is ahead, that moment is by the clock of Microsoft, which also puts the time on a mail.
+
+**When it does not work.** Rond tries again after 1, 2, 5, 10 and then every 15 minutes, or later when Microsoft asks for that (at most an hour). When Microsoft refuses (`mailbox_denied`), it tries once more after a minute and from then on every 35 minutes: Exchange remembers a refusal for as long as somebody keeps asking. So when somebody has Rond look in between, those 35 minutes begin again. After 15 minutes the state is `failing`. After an hour the recipients of alerts get a mail. When that cannot go out either, because Microsoft is gone for both, Rond tries it again at every look. When it works again after an hour or more, they get a mail that says how long it took. They also get a mail when something new waits in the pile `check`, at most once a day.
+
+- `GET /api/settings/mailbox` -> `Mailbox`. `PATCH { categoryId?, own? }` -> the same. A field that is not sent stays as it is. `own` are whole addresses. When they change, Rond looks again at what waits as `notForUs`.
+- `POST /api/settings/mailbox/on { categoryId?, own? }` -> `Mailbox`. Without a category, sent or saved: 400 `category_unknown`. Asks Microsoft whether it works, and whether other mailboxes stay closed. For that, Rond tries the one of the administrator who asks. Reading is on after this when all is right, or when Microsoft says "not yet" (`waiting`). In that case Rond asks about the other mailboxes as soon as it gets in, before it takes the first mail. Otherwise there is an error, and nothing has changed.
+- `POST /api/settings/mailbox/off` -> `Mailbox`. When it is off already, `off` stays what it was. `POST /api/settings/mailbox/look` -> `Mailbox`: looks now, and answers when Microsoft has answered.
+- `GET /api/settings/mailbox/mails` -> `{ check: MailInPile[], other: MailInPile[] }`, newest first: the last 100 of `check` and the last 50 of `other`. The numbers in `Mailbox` count them all.
+- `POST /api/settings/mailbox/mails/:id/ticket { personId? }` -> `{ ticketId }`: makes a ticket of it, reported by this person. Without `personId` by the sender, with a new account when there is none yet: 400 `person_needed` when the sender is not in an own domain, when Rond cannot tell whose address it is, or when it is the program of Microsoft that says that a mail did not arrive. The reporter gets a mail about it. Was the sender not checked (`unsure`, `bounce`, `unreadable` and the pile `other`), or is the reporter somebody else, then that mail says that an administrator made the report, and it is not an answer to the mail.
+- `POST /api/settings/mailbox/mails/:id/add { ticketId, personId? }` -> `{ ticketId, note }`: adds it to a ticket, as a reply when that person reported it, else as a note (`note: true`). Without `personId` it is the sender, as above. When the title of that ticket is not in the subject, the subject stands above the text. When Rond finds no new words in it, all of the mail goes in, as a note: there can be words in it that were only for colleagues. 404 `ticket_unknown`.
+- `POST /api/settings/mailbox/mails/:id/again` -> `{ check, other }`: Rond looks at the mail once more.
+- `POST /api/settings/mailbox/mails/done { ids }` -> `{ check, other }`: nothing needs to happen with these. What somebody else did with one meanwhile stays.
+- For `ticket`, `add` and `again`: 409 `mail_done` when somebody else was first, 404 `not_found`. `ticket` and `add` do not count for the limits. They fetch what Rond does not have yet: 502 `mailbox_unreachable` when that fails. When the mail is not in the mailbox any more, the text that Rond has is used, without files. There is no text: 404 `mail_gone`.
+
+```ts
+type Mailbox = {
+  address: string | null;       // the one that Rond sends from. null: not through Microsoft 365, or sending is off
+  state: "off" | "waiting" | "ok" | "failing";   // waiting: Microsoft has not let Rond in since it was turned on
+  // Why it is off. moved: Rond sends from another mailbox now. movedAway: not through Microsoft 365 any more, or not at all.
+  // movedBack: from the same mailbox again, after something else in between.
+  off: "never" | "byHand" | "restored" | "moved" | "movedAway" | "movedBack" | "tooWide" | null;
+  error: string | null;         // a code from the table below. With "ok" as well: the last time went wrong, but not for long yet
+  nextAt: string | null;        // when Rond looks again
+  lastOkAt: string | null; failingSince: string | null;
+  startAt: string | null;       // mail from before this moment stays where it is. More than 2 hours ago and still "waiting": that is too long
+  inbox: number | null;         // how many mails were in the Inbox when it was turned on: is it the right mailbox?
+  lastMail: { at: string; ticketId: number | null } | null;   // the last one of a colleague
+  othersClosed: boolean | null; // the app cannot open the mailbox of who turned it on. null: Rond could not find out
+  categoryId: number | null;    // for new tickets
+  own: string[];                // other addresses of this mailbox, at most 20
+  domains: string[];            // the own domains
+  check: number; other: number; // how many mails are in the piles
+  allUnsure: boolean;           // the last four mails, of different colleagues, all ended as `unsure`: that is not about them
+  alerts: boolean;              // there is somebody who gets a mail when something is wrong
+};
+type MailInPile = {
+  id: number;
+  reason: "unsure" | "unknown" | "notForUs" | "whichReport" | "notInReport" | "forwardedNote" | "tooMany" | "empty" | "unreadable" | "bounce"
+        | "outside" | "automatic";              // these two are in `other`
+  sender: { address: string | null; name: string | null; person: Person | null };   // words of a stranger. person: who has this address
+  subject: string; receivedAt: string;
+  text: string | null;                          // the first 2000 characters. null in `other`, and when it could not be read
+  ticket: { id: number; title: string } | null; // where it seems to belong
+  detail: string | null;                        // with `unsure`: the header lines that made Rond doubt
+};
+```
+
+| Code | What |
+|---|---|
+| `mailbox_needs_microsoft` | 409: Rond does not send through Microsoft 365, or sending is off |
+| `mailbox_needs_domain` | 409: the Microsoft sign-in has no allowed domain, so Rond cannot tell who is a colleague |
+| `mailbox_denied` | The app may not read this mailbox, or not yet. Never as an answer to `on`: that is `waiting` |
+| `mailbox_missing` | 400: there is no mailbox with this address. It is a group or a list, or the account has none |
+| `mailbox_too_wide` | 400: the app can read other mailboxes too. `message` is where that comes from: `entra` or `exchange` |
+| `mailbox_unreachable` | 502: Microsoft does not answer, is too busy or has an error |
+| `category_unknown` | 400: also archived |
+| `mail_needs_app`, `mail_app_secret`, `mail_app_unknown`, `mail_app_failed` | As with sending |
+
+Rond reads with the client secret of the Microsoft sign-in. So whoever has that secret, or a backup of Rond, can read this mailbox.

@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 /** The five steps from the plan. Move CURRENT along with every step that is released. */
 const STEPS = ["foundation", "tickets", "mailbox", "projects", "software"] as const;
-const CURRENT = 1;
+const CURRENT = 2;
 
 const RADIUS = 44;
 const STROKE = 12;
@@ -33,7 +33,7 @@ export function Coming() {
           {STEPS.map((step, i) => (
             <li key={step} aria-current={i === CURRENT ? "step" : undefined} className={cx("border-t-[3px] pt-2.5", i <= CURRENT ? "border-accent" : "border-sidebar-fg/22", (i < CURRENT || i > CURRENT + 1) && "@max-[37.5rem]:hidden")}>
               <h3 className="font-semibold">{t(`coming.steps.${step}.name`)}</h3>
-              <p className="text-small text-sidebar-fg">{i === CURRENT ? t("coming.now") : t(`coming.steps.${step}.text`)}</p>
+              <p className="text-small text-sidebar-fg">{t(`coming.steps.${step}.text`)}</p>
             </li>
           ))}
         </ol>

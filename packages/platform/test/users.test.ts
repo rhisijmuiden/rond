@@ -40,14 +40,20 @@ test("people: create, change, delete", async () => {
   assert.equal((await admin("DELETE", `/api/users/${made.body.id}`)).status, 404);
 });
 
-test("people: whose address the mail server refuses, until there is another one", async () => {
+test("people: whose address does not work, until there is another one or an administrator says so", async () => {
   const { id } = (await admin("POST", "/api/users", { username: "eva@example.com", authProvider: "local", password: "0123456789ab", roles: [], email: "vea@example.com" })).body;
-  const refuse = (address: string) => t.p.ctx.db.prepare("UPDATE users SET mail_refused = ? WHERE id = ?").run(address, id);
-  refuse("vea@example.com");
-  assert.equal((await admin("PUT", `/api/users/${id}`, { displayName: "Eva" })).body.mailRefused, true);
-  assert.equal((await admin("PUT", `/api/users/${id}`, { email: null })).body.mailRefused, false);
-  refuse("eva@example.com"); // without an address in the account it is the user name
-  assert.equal((await admin("PUT", `/api/users/${id}`, { displayName: null })).body.mailRefused, true);
+  const save = async (changes: object) => (await admin("PUT", `/api/users/${id}`, changes)).body.mailRefused;
+  for (const column of ["mail_refused", "mail_bounced"]) {
+    const mark = (address: string) => t.p.ctx.db.prepare(`UPDATE users SET ${column} = ? WHERE id = ?`).run(address, id);
+    mark("vea@example.com");
+    assert.equal(await save({ email: "vea@example.com", displayName: "Eva" }), true);
+    assert.equal(await save({ email: null }), false);
+    mark("eva@example.com"); // without an address in the account it is the user name
+    assert.equal(await save({ displayName: null }), true);
+    assert.equal((await admin("PUT", `/api/users/${id}`, { mailRefused: true })).status, 400, "only mail itself says that");
+    assert.equal(await save({ mailRefused: false }), false);
+    assert.equal((await list()).filter((u) => "mailRefused" in u && u.mailRefused).length, 0);
+  }
 });
 
 test("a name is one line that reads in one direction, or it could pose as something else in a mail", async () => {

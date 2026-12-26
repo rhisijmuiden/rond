@@ -1,24 +1,24 @@
-import { HttpError, line, requireStaff, type Db, type Platform, type SessionUser } from "@rond/platform";
+import { HttpError, hasRole, line, requireStaff, type Db, type Platform, type SessionUser } from "@rond/platform";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import * as z from "zod";
 import { attachmentIds, type AttachmentStore } from "./attachments.js";
 import { optionalText, rowId, text } from "./input.js";
-import type { Outbox } from "./mail/outbox.js";
+import type { Mails } from "./mailbox/mails.js";
+import type { Mailbox } from "./mailbox/state.js";
 import { goesTo, staffIds, type Person } from "./people.js";
 import { maySee, refusal } from "./ticket-rules.js";
 import { doneTickets, findTicket, markSeen, myTickets, openTickets, readTicket, ticketCounts, type Ticket, type TicketRow } from "./ticket-view.js";
-import { TicketWork } from "./ticket-work.js";
+import type { TicketWork } from "./ticket-work.js";
 
 type IdParam = { Params: { id: string } };
 
 /** The routes: who may do it and with what input. What a change does is in ticket-work.ts, what people see in ticket-view.ts. */
-export function registerTickets(server: FastifyInstance, platform: Platform, attachments: AttachmentStore, outbox: Outbox) {
+export function registerTickets(server: FastifyInstance, platform: Platform, work: TicketWork, attachments: AttachmentStore, mailbox: Mailbox, mails: Mails) {
   const { db } = platform.ctx;
-  const work = new TicketWork(db, attachments, outbox);
   const freeWork = () => db.transaction(() => work.freeWork());
   platform.onPeopleChanged(freeWork);
   freeWork(); // roles can also change while Rond is not running
-  registerReading(server, db);
+  registerReading(server, db, mailbox, mails);
   registerChanges(server, db, work, attachments);
 }
 
@@ -34,13 +34,17 @@ function show(db: Db, id: number, me: SessionUser): Ticket {
   return readTicket(db, me, id)!;
 }
 
-function registerReading(server: FastifyInstance, db: Db) {
+function registerReading(server: FastifyInstance, db: Db, mailbox: Mailbox, mails: Mails) {
   server.get("/api/tickets/mine", async (req) => {
     const { all } = z.object({ all: z.stringbool().default(false) }).parse(req.query);
     return myTickets(db, req.user!, all);
   });
 
-  server.get("/api/tickets/counts", async (req) => ticketCounts(db, req.user!));
+  server.get("/api/tickets/counts", async (req) => ({
+    ...ticketCounts(db, req.user!),
+    // Once reading the mailbox was turned on: how many mails wait for an administrator.
+    ...(hasRole(req.user!, "admin") && mailbox.choice.startAt ? { mailCheck: mails.waiting } : {}),
+  }));
 
   server.get("/api/tickets", async (req) => {
     requireStaff(req);

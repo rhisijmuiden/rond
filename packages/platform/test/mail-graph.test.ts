@@ -92,6 +92,8 @@ const ANSWERS: ["loginSays" | "mailSays", number, unknown, string, ReturnType<ty
   ["mailSays", 400, api("ErrorInvalidUser"), "mail_app_mailbox", "server"],
   ["mailSays", 400, api("ErrorNonExistentMailbox"), "mail_app_mailbox", "server"],
   ["mailSays", 400, api("MailboxNotEnabledForRESTAPI"), "mail_app_mailbox", "server"],
+  ["mailSays", 403, api("ErrorGroupIsUsedInNonGroupURI"), "mail_app_mailbox", "server"],
+  ["mailSays", 403, api("ErrorQuotaExceeded"), "ErrorQuotaExceeded: Says Microsoft.", "server"],
   ["mailSays", 429, api("ApplicationThrottled"), "ApplicationThrottled: Says Microsoft.", "server"],
   ["mailSays", 503, "<h1>Busy</h1>", "HTTP 503", "server"],
   ["mailSays", 200, "<h1>Welcome</h1>", "HTTP 200", "server"],
@@ -132,11 +134,16 @@ test("too slow or not there: the next mail will run into the same", async () => 
   t.p.sso.saveConfig({ ...APP, clientSecret: "another secret" });
   assert.deepEqual(await slow(), ["EABORT", "server"], "while it waits for a token");
 
-  await graph.close();
+  Object.assign(graph, { mailSays: null, loginSays: null });
   t.p.sso.saveConfig(APP);
-  const [message, meaning] = (await failure())!;
-  assert.match(message!, /ECONNREFUSED/);
-  assert.equal(meaning, "server");
+  assert.equal(await failure(), null);
+  await graph.close();
+  for (const clientSecret of [APP.clientSecret, "a third secret"]) {
+    t.p.sso.saveConfig({ ...APP, clientSecret }); // with a token already, and without one
+    const [message, meaning] = (await failure())!;
+    assert.match(message!, /ECONNREFUSED/);
+    assert.equal(meaning, "server");
+  }
 });
 
 test("the page gets what its commands need, and what the app may do right now", async () => {

@@ -1,0 +1,12 @@
+{
+  "apps": ["rond", "platform"],
+  "changes": [
+    { "kind": "added", "en": "Prefer to mail? When an admin turns this on, your mail to the shared mailbox becomes a report, with your photos and files. The address is on the report page.", "nl": "Liever mailen? Als een beheerder dit aanzet, wordt je mail naar de gedeelde mailbox een melding, met je foto's en bestanden erbij. Het adres staat op de pagina Melden." },
+    { "kind": "added", "en": "When that is on, you can answer a mail from Rond as well. Your answer is in the ticket then.", "nl": "Staat dat aan, dan kun je ook een mail van Rond beantwoorden. Je antwoord staat dan in het ticket." },
+    { "kind": "added", "en": "A ticket shows what came by mail, with files to download. When something did not come along, it says so.", "nl": "In een ticket zie je wat per mail kwam, met bestanden om te downloaden. Is er iets niet meegekomen, dan staat dat erbij." },
+    { "kind": "added", "en": "Admins: the new page Mailbox shows step by step how to turn this on, and whether it works.", "nl": "Beheerders: op de nieuwe pagina Mailbox staat stap voor stap hoe je dit aanzet, en of het werkt." },
+    { "kind": "added", "en": "A mail that Rond is not sure about waits for an admin, who makes a report of it or adds it to a ticket. Nobody outside your organisation gets an answer.", "nl": "Een mail waar Rond niet zeker van is, wacht op een beheerder. Die maakt er een melding van of zet hem bij een ticket. Niemand buiten je organisatie krijgt antwoord." },
+    { "kind": "improved", "en": "When a mail from Rond comes back, Who can do what shows that too. Is the address right again? Then you take the mark away there.", "nl": "Komt een mail van Rond terug, dan zie je ook dat bij Wie mag wat. Klopt het adres weer? Dan haal je het teken daar weg." },
+    { "kind": "improved", "en": "The commands for Microsoft 365 can be pasted again when something went wrong, and show whether the app can only open this one mailbox.", "nl": "De opdrachten voor Microsoft 365 kun je gerust opnieuw plakken als er iets misging, en ze laten zien of de app alleen bij deze ene mailbox kan." }
+  ]
+}

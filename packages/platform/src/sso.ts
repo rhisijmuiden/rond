@@ -210,6 +210,41 @@ export class SsoService {
     db.prepare("UPDATE users SET external_id = ?, display_name = COALESCE(?, display_name), email = ? WHERE id = ?").run(externalId, name, email, user.id);
     return { ok: true, userId: user.id };
   }
+
+  /** Whose address this is. `id: null`: nobody has it, but `addPerson` may make the account. null: Rond cannot tell. */
+  whoHas(address: string): { id: number | null } | null {
+    // Plain ASCII only: the Kelvin sign in small letters is an ordinary k, and then a look-alike is one of us.
+    if (!/^[!-?A-~]+@[!-?A-~]+$/.test(address) || !this.domainAllowed(address)) return null;
+    const { db } = this.ctx;
+    // Local accounts do not count: anybody can put any address in there.
+    const found = db
+      .prepare("SELECT id FROM users WHERE auth_provider = 'entra' AND (username = ? OR email = ? COLLATE NOCASE)")
+      .all(address, address) as { id: number }[];
+    if (found.length) return found.length === 1 ? { id: found[0]!.id } : null;
+    // The first sign-in finds an account by its user name. So not when a local account has that name, or when people sign in
+    // with something else than their address.
+    const lost = db
+      .prepare("SELECT 1 FROM users WHERE username = ? OR (external_id IS NOT NULL AND email <> username COLLATE NOCASE)")
+      .get(address);
+    return lost ? null : { id: null };
+  }
+
+  /** An account without a role for somebody who mails before the first sign-in. In the language that most people have. */
+  addPerson(address: string, name: string | null): number {
+    const person = this.whoHas(address);
+    if (!person) throw new HttpError(400, "person_needed");
+    if (person.id) return person.id; // somebody else made it meanwhile
+    const login = address.toLowerCase();
+    const r = this.ctx.db
+      .prepare(
+        `INSERT INTO users (username, password_hash, display_name, email, auth_provider, language)
+         VALUES (?, '!', ?, ?, 'entra', (SELECT language FROM users GROUP BY language ORDER BY count(*) DESC, language LIMIT 1))`,
+      )
+      .run(login, oneLine(name ?? "").slice(0, 120) || null, login);
+    const id = Number(r.lastInsertRowid);
+    this.ctx.log.info({ user: id }, "created account from a mail");
+    return id;
+  }
 }
 
 interface FlowState {

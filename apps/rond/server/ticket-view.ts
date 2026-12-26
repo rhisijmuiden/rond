@@ -37,6 +37,28 @@ export interface TicketEvent {
   category?: Name;
   urgent?: boolean;
 }
+/** A file that came along with a mail, only to download. */
+export interface MailFile {
+  id: string;
+  name: string;
+  size: number;
+}
+/** A file that did not come along. The name is empty when nobody knows which files there were. */
+export interface LeftOut {
+  name: string;
+  why: "kind" | "link" | "size" | "count" | "failed";
+}
+/** How something came in by mail. */
+interface ByMail {
+  at: string;
+  leftOut?: LeftOut[];
+  small?: number;
+  cut?: true;
+  /** For staff only: an administrator took it in by hand, and Rond did not check who sent it. */
+  takenInBy?: Person | null;
+}
+/** The same in the database. */
+export type StoredMail = Omit<ByMail, "takenInBy"> & { takenInBy?: number };
 export interface Message {
   id: number;
   kind: "reply" | "note" | "event";
@@ -44,14 +66,18 @@ export interface Message {
   body: string;
   createdAt: string;
   attachments: Attachment[];
+  files: MailFile[];
+  mail?: ByMail;
   event?: TicketEvent;
 }
 
 export interface Ticket extends TicketSummary {
   body: string;
   attachments: Attachment[];
+  files: MailFile[];
+  mail?: ByMail;
   messages: Message[];
-  /** For staff only: there is an address to mail to and the mail server takes it, so whoever reported it also hears about a question. */
+  /** For staff only: there is an address to mail to and mail arrives there, so whoever reported it also hears about a question. */
   reporterReachable?: boolean;
   can: ReturnType<typeof can>;
 }
@@ -63,11 +89,13 @@ export interface TicketRow extends TicketState {
   categoryId: number;
   urgent: number;
   createdAt: string;
+  /** JSON of `StoredMail`. */
+  mail: string | null;
 }
 
 export const findTicket = (db: Db, id: number) =>
   db
-    .prepare("SELECT id, title, body, category_id AS categoryId, status, urgent, reporter_id AS reporterId, assignee_id AS assigneeId, created_at AS createdAt FROM tickets WHERE id = ?")
+    .prepare("SELECT id, title, body, category_id AS categoryId, status, urgent, reporter_id AS reporterId, assignee_id AS assigneeId, created_at AS createdAt, mail FROM tickets WHERE id = ?")
     .get(id) as TicketRow | undefined;
 
 export const helperIds = (db: Db, ticketId: number) => (db.prepare("SELECT user_id AS id FROM ticket_helpers WHERE ticket_id = ?").all(ticketId) as { id: number }[]).map((r) => r.id);
@@ -204,16 +232,31 @@ export function readTicket(db: Db, me: SessionUser, id: number): Ticket | undefi
   const row = findTicket(db, id);
   if (!row || !maySee(row, me)) return undefined;
   const [summary] = summaries(db, me, "WHERE t.id = :id", { id });
-  const reporter = db.prepare("SELECT email, username, mail_refused AS refused FROM users WHERE id = ?").get(row.reporterId) as { email: string | null; username: string; refused: string | null } | undefined;
+  const reporter = db.prepare("SELECT email, username, mail_refused AS refused, mail_bounced AS bounced FROM users WHERE id = ?").get(row.reporterId) as
+    | { email: string | null; username: string; refused: string | null; bounced: string | null }
+    | undefined;
 
   const rows = db
-    .prepare("SELECT id, kind, author_id, body, event, created_at FROM ticket_messages WHERE ticket_id = ? AND (internal = 0 OR ?) ORDER BY id")
-    .all(id, Number(isStaff(me))) as { id: number; kind: Message["kind"]; author_id: number | null; body: string; event: string | null; created_at: string }[];
-  const files = db.prepare("SELECT id, name, type, size, width, height, message_id FROM attachments WHERE ticket_id = ? ORDER BY position").all(id) as unknown as (Attachment & { message_id: number | null })[];
-  const attachmentsOf = (messageId: number | null): Attachment[] => files.filter((f) => f.message_id === messageId).map(({ message_id: _, ...file }) => file);
+    .prepare("SELECT id, kind, author_id, body, event, created_at, mail FROM ticket_messages WHERE ticket_id = ? AND (internal = 0 OR ?) ORDER BY id")
+    .all(id, Number(isStaff(me))) as { id: number; kind: Message["kind"]; author_id: number | null; body: string; event: string | null; created_at: string; mail: string | null }[];
+  const files = db.prepare("SELECT id, name, type, size, width, height, message_id FROM attachments WHERE ticket_id = ? ORDER BY position").all(id) as unknown as ((Attachment | (MailFile & { type: "file" })) & { message_id: number | null })[];
+  /** Pictures and other files apart: a page of an older version makes a picture of everything in `attachments`. */
+  const filesOf = (messageId: number | null) => {
+    const its = files.filter((f) => f.message_id === messageId);
+    return {
+      attachments: its.flatMap(({ message_id: _, ...file }) => (file.type === "file" ? [] : [file])),
+      files: its.filter((f) => f.type === "file").map(({ id, name, size }) => ({ id, name, size })),
+    };
+  };
 
   const events = rows.map((r) => (r.event ? (JSON.parse(r.event) as StoredEvent) : null));
-  const person = peopleById(db, [...rows.map((r) => r.author_id), ...events.map((e) => e?.personId)]);
+  const mails = [row, ...rows].map((r) => (r.mail ? (JSON.parse(r.mail) as StoredMail) : null));
+  const person = peopleById(db, [...rows.map((r) => r.author_id), ...events.map((e) => e?.personId), ...mails.map((m) => m?.takenInBy)]);
+  const viewMail = (mail: StoredMail | null | undefined): { mail?: ByMail } => {
+    if (!mail) return {};
+    const { takenInBy, ...rest } = mail;
+    return { mail: { ...rest, ...(takenInBy !== undefined && isStaff(me) ? { takenInBy: person(takenInBy) } : {}) } };
+  };
   const names = categoryNames(db);
   const view = ({ personId, categoryId, ...rest }: StoredEvent): TicketEvent => ({
     ...rest,
@@ -223,17 +266,19 @@ export function readTicket(db: Db, me: SessionUser, id: number): Ticket | undefi
   return {
     ...summary!,
     body: row.body,
-    attachments: attachmentsOf(null),
+    ...filesOf(null),
+    ...viewMail(mails[0]),
     messages: rows.map((r, i) => ({
       id: r.id,
       kind: r.kind,
       author: person(r.author_id),
       body: r.body,
       createdAt: r.created_at,
-      attachments: attachmentsOf(r.id),
+      ...filesOf(r.id),
+      ...viewMail(mails[i + 1]),
       ...(events[i] ? { event: view(events[i]) } : {}),
     })),
-    ...(isStaff(me) ? { reporterReachable: !!reporter && ![null, reporter.refused].includes(mailAddress(reporter)) } : {}),
+    ...(isStaff(me) ? { reporterReachable: !!reporter && ![null, reporter.refused, reporter.bounced].includes(mailAddress(reporter)) } : {}),
     can: can(row, me),
   };
 }

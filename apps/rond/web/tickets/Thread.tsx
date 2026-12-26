@@ -2,9 +2,10 @@ import { At, Avatar, Button, Card, askedAt, cx, lastUsed, useKeepPlace, useSessi
 import { ArrowDown, ArrowUp, Lock } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type { Attachment, Message, Person, Ticket } from "../contract";
+import type { Message, Person, Ticket } from "../contract";
 import { Gallery } from "../screenshots/Gallery";
 import { ticketUrl } from "./actions";
+import { Files, MailMark, MailNotes } from "./ByMail";
 import { sentenceOf } from "./events";
 import { splitLinks } from "./links";
 import { lastOf, moveMark, newIn, type Mark } from "./mark";
@@ -27,7 +28,15 @@ function Text({ children }: { children: string }) {
   );
 }
 
-function Post({ author, at, body, attachments, mark, className }: { author: Person | null; at: string; body: string; attachments: Attachment[]; /** Shown with the name. */ mark?: ReactNode; className?: string }) {
+interface PostProps extends Pick<Message, "body" | "attachments" | "files" | "mail"> {
+  author: Person | null;
+  at: string;
+  /** Shown with the name. */
+  mark?: ReactNode;
+  className?: string;
+}
+
+function Post({ author, at, body, attachments, files, mail, mark, className }: PostProps) {
   const { t } = useTranslation();
   const name = author?.name ?? t("who.deleted");
   return (
@@ -38,10 +47,13 @@ function Post({ author, at, body, attachments, mark, className }: { author: Pers
           <h3 className="max-w-full min-w-[min(100%,7rem)] flex-1 font-semibold [overflow-wrap:anywhere] @min-[460px]:min-w-0 @min-[460px]:flex-none">{name}</h3>
           <At iso={at} className="text-small whitespace-nowrap text-muted @min-[460px]:order-last @min-[460px]:ml-auto" />
           {mark}
+          {mail && <MailMark mail={mail} at={at} />}
         </div>
       </header>
       {body && <Text>{body}</Text>}
       {attachments.length > 0 && <Gallery attachments={attachments} className={body ? "mt-3.5" : ""} />}
+      {files.length > 0 && <Files files={files} className={body || attachments.length > 0 ? "mt-3.5" : ""} />}
+      {mail && <MailNotes mail={mail} />}
     </Card>
   );
 }
@@ -76,6 +88,8 @@ function Entry({ message, names }: { message: Message; names: ReadonlyMap<number
       at={message.createdAt}
       body={message.body}
       attachments={message.attachments}
+      files={message.files}
+      mail={message.mail}
       className={note ? "border-warn/35 bg-warn-soft" : ""}
       mark={
         note && (
@@ -147,7 +161,7 @@ export function Thread({ ticket }: { ticket: Ticket }) {
     <>
       <ol ref={list} aria-label={t("ticket.thread")} className="space-y-3">
         <li>
-          <Post author={ticket.reporter} at={ticket.createdAt} body={ticket.body} attachments={ticket.attachments} />
+          <Post author={ticket.reporter} at={ticket.createdAt} body={ticket.body} attachments={ticket.attachments} files={ticket.files} mail={ticket.mail} />
         </li>
         {ticket.messages.map((message) => (
           <li key={message.id} tabIndex={-1} className="scroll-mt-4">
