@@ -40,7 +40,7 @@ export function ArticleLink({ article, ...link }: Omit<LinkProps, "to" | "state"
 
 /** The words that somebody looked for stand out. */
 export const Marked = ({ text, q }: { text: string; q: string }) => (
-  <span key={`${q} ${text}`}>{marked(text, q).map((piece, i) => (piece.hit ? <mark key={i} className="rounded-sm bg-[color-mix(in_srgb,var(--brand-primary-light)_30%,transparent)] px-px text-fg">{piece.text}</mark> : piece.text))}</span>
+  <span key={`${q} ${text}`}>{marked(text, q).map((piece, i) => (piece.hit ? <mark key={i} className="rounded-sm bg-[color-mix(in_srgb,transparent,var(--brand-primary-light)_30%)] px-px text-fg">{piece.text}</mark> : piece.text))}</span>
 );
 
 export type Sayings = ReturnType<typeof useSayings>;

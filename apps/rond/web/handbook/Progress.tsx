@@ -29,7 +29,7 @@ export function Progress({ steps, done, onDone, answer }: { /** Their names. */ 
     const observer = new IntersectionObserver(([first]) => (first!.isIntersecting || first!.boundingClientRect.top < 0) && setSeen(true), { rootMargin: "0px 0px -25% 0px" });
     observer.observe(document.getElementById("step-1")!);
     return () => observer.disconnect();
-  }, [seen]);
+  }, [seen, steps]);
 
   const count = closed ? total : done.size;
   const asks = !closed && !next;
@@ -39,7 +39,7 @@ export function Progress({ steps, done, onDone, answer }: { /** Their names. */ 
       aria-label={t("handbook.steps.title")}
       className={cx(
         "border-line bg-surface min-[75rem]:sticky min-[75rem]:top-[calc(var(--standstill,0px)+1.5rem)] min-[75rem]:flex min-[75rem]:flex-col min-[75rem]:items-center min-[75rem]:gap-3.5 min-[75rem]:rounded-lg min-[75rem]:border min-[75rem]:px-3.5 min-[75rem]:pt-5.5 min-[75rem]:pb-4 min-[75rem]:text-center min-[75rem]:shadow-card print:hidden",
-        "max-[75rem]:sticky max-[75rem]:bottom-0 max-[75rem]:z-10 max-[75rem]:-mx-4 max-[75rem]:-mb-7 max-[75rem]:flex max-[75rem]:items-center max-[75rem]:gap-3 max-[75rem]:border-t max-[75rem]:px-4 max-[75rem]:py-2.5 max-[75rem]:shadow-[0_-8px_24px_color-mix(in_srgb,var(--brand-ink)_12%,transparent)] md:max-[75rem]:-mx-10 md:max-[75rem]:-mb-10 md:max-[75rem]:px-10",
+        "max-[75rem]:sticky max-[75rem]:bottom-0 max-[75rem]:z-10 max-[75rem]:-mx-4 max-[75rem]:-mb-7 max-[75rem]:flex max-[75rem]:items-center max-[75rem]:gap-3 max-[75rem]:border-t max-[75rem]:px-4 max-[75rem]:py-2.5 max-[75rem]:shadow-[0_-8px_24px_color-mix(in_srgb,transparent,var(--brand-ink)_12%)] md:max-[75rem]:-mx-10 md:max-[75rem]:-mb-10 md:max-[75rem]:px-10",
       )}
     >
       <div ref={room} aria-hidden className="pointer-events-none absolute inset-0 min-[75rem]:hidden" />
