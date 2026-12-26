@@ -16,7 +16,7 @@ function common(a: readonly string[], b: readonly string[], limit = 4_000_000): 
   while (end < a.length - start && end < b.length - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
   const [n, m] = [a.length - start - end, b.length - start - end];
   const pairs: [number, number][] = Array.from({ length: start }, (_, i) => [i, i]);
-  if (n && m && n * m <= limit) {
+  if (n * m <= limit) {
     const width = m + 1;
     const table = new Uint32Array((n + 1) * width);
     for (let i = n - 1; i >= 0; i--)
@@ -36,7 +36,7 @@ function common(a: readonly string[], b: readonly string[], limit = 4_000_000): 
 function walk(a: readonly string[], b: readonly string[], same: (i: number, j: number) => void, between: (a: [from: number, to: number], b: [from: number, to: number]) => void) {
   let [i, j] = [0, 0];
   for (const [x, y] of [...common(a, b), [a.length, b.length] as const]) {
-    if (x > i || y > j) between([i, x], [j, y]);
+    between([i, x], [j, y]);
     if (x < a.length) same(x, y);
     [i, j] = [x + 1, y + 1];
   }

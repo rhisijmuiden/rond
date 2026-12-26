@@ -323,7 +323,9 @@ export default function Editor({
                 }}
               />
             )}
-            <SecretStrips secret={secret} onDone={goBack} />
+            <fieldset disabled={locked} className="min-w-0">
+              <SecretStrips secret={secret} onDone={goBack} />
+            </fieldset>
           </>
         )}
         {remark && (

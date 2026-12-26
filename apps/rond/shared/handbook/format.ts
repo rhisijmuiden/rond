@@ -53,7 +53,7 @@ const SCHEMES = new Set(["http:", "https:", "mailto:", "tel:"]);
 export function safeHref(href: unknown): string | null {
   if (typeof href !== "string" || href.length > LIMITS.href) return null;
   // Within Rond. Not "//host" and not "/\host": those go somewhere else.
-  if (/^\/(?![/\\])[^\s\\]*$/.test(href)) return href;
+  if (/^\/(?!\/)[^\s\\]*$/.test(href)) return href;
   let url: URL;
   try {
     url = new URL(href);
@@ -121,15 +121,14 @@ export function readDoc(input: unknown): Doc {
     only(value, Object.keys(spec), where);
     const attrs: Record<string, unknown> = {};
     for (const [name, read] of Object.entries(spec)) {
-      const read_ = read(Object.hasOwn(value, name) ? value[name] : undefined);
-      if (read_ === undefined) throw new Refused("wrong_value", `${where}.${name}`);
-      attrs[name] = read_;
+      attrs[name] = read(value[name]);
+      if (attrs[name] === undefined) throw new Refused("wrong_value", `${where}.${name}`);
     }
     return attrs;
   }
 
   function readMarks(value: unknown, where: string): Mark[] {
-    if (!Array.isArray(value) || value.length > MARKS.length) throw new Refused("wrong_type", where);
+    if (!Array.isArray(value)) throw new Refused("wrong_type", where);
     const found = new Map<string, Mark>();
     value.forEach((mark: unknown, i) => {
       const at = `${where}.${i}`;
@@ -165,7 +164,7 @@ export function readDoc(input: unknown): Doc {
   function readNode(node: unknown, allowed: readonly string[], where: string, depth: number, marked: boolean): AnyNode | null {
     if (!isRecord(node)) throw new Refused("wrong_type", where);
     if (++nodes > LIMITS.nodes) throw new Refused("too_long", where);
-    if (depth > LIMITS.depth) throw new Refused("too_deep", where.slice(0, 80));
+    if (depth > LIMITS.depth) throw new Refused("too_deep", where);
     const { type } = node;
     if (typeof type !== "string" || !allowed.includes(type)) throw new Refused("unknown_block", where);
     if (type === "text") return readText(node, where, marked);

@@ -14,6 +14,7 @@ const h = (words: string) => ({ type: "heading", ...(words && { content: [text(w
 const li = (...content: unknown[]) => ({ type: "listItem", content });
 const ul = (...content: unknown[]) => ({ type: "bulletList", content });
 const ol = (...content: unknown[]) => ({ type: "orderedList", content });
+const ticks = (...content: unknown[]) => ({ type: "taskList", content: [{ type: "taskItem", content }] });
 const box = (kind: unknown, ...content: unknown[]) => ({ type: "callout", attrs: { kind }, content });
 const ID = "0123456789abcdef0123456789abcdef";
 const image = (attrs = {}) => ({ type: "image", attrs: { id: ID, alt: "", width: 10, height: 10, ...attrs } });
@@ -36,9 +37,9 @@ test("an address that runs something, or goes somewhere else than it seems, is r
   const bad = [
     "javascript:alert(1)", "JaVaScRiPt:alert(1)", " javascript:alert(1)", "\u0001javascript:alert(1)", "java\tscript:alert(1)", "java\nscript:alert(1)", "javascript:https://example.com",
     "data:text/html,<script>alert(1)</script>", "vbscript:x", "blob:https://example.com/x", "file:///etc/passwd", "view-source:https://example.com", "about:blank", "ftp://example.com",
-    "//example.com/x", "/\\example.com/x", "/\t/example.com", "\\\\server\\share", "example.com", "x", "", "#top", "https://", `https://example.com/${"a".repeat(LIMITS.href)}`, `https://example.com/${"é".repeat(1500)}`, 5, null, {}, ["https://example.com"], true,
+    "//example.com/x", "/\\example.com/x", "/\t/example.com", "\\\\server\\share", "example.com", "x", "", "#top", "https://", `https://example.com/${"a".repeat(LIMITS.href)}`, `/${"a".repeat(LIMITS.href)}`, `https://example.com/${"é".repeat(1500)}`, 5, null, {}, ["https://example.com"], true,
     // With a password or a name in it.
-    "https://kim:geheim@example.com", "https://kim@example.com/",
+    "https://kim:geheim@example.com", "https://kim@example.com/", "https://:geheim@example.com/",
   ];
   for (const href of bad) {
     assert.equal(safeHref(href), null, String(href));
@@ -66,12 +67,15 @@ test("what is not on the list is refused, with the place", () => {
     // A field that it does not know, also one that JavaScript has a meaning for.
     [raw(JSON.parse('{"type":"paragraph","__proto__":{"content":[]}}')), "unknown_field content.0.__proto__"],
     [raw({ ...p(), html: "<b>" }), "unknown_field content.0.html"],
+    [raw(p({ ...text("x"), html: "<b>" })), "unknown_field content.0.content.0.html"],
+    [raw(p({ ...br, text: "x" })), "unknown_field content.0.content.0.text"],
     [raw({ ...h("x"), attrs: { level: 2 } }), "unknown_field content.0.attrs"],
     [raw({ ...ol(li(p())), attrs: { start: 3 } }), "unknown_field content.0.attrs"],
     [raw({ type: "taskList", content: [{ type: "taskItem", attrs: { checked: true }, content: [p()] }] }), "unknown_field content.0.content.0.attrs"],
     [raw(table({ type: "tableRow", content: [{ type: "tableCell", attrs: { colspan: 2 }, content: [p()] }] })), "unknown_field content.0.content.0.content.0.attrs"],
     [raw({ ...image(), attrs: { ...image().attrs, src: "https://example.com/pixel" } }), "unknown_field content.0.attrs.src"],
     [raw(p(text("x", { ...bold, attrs: { style: 1 } }))), "unknown_field content.0.content.0.marks.0.attrs"],
+    [raw(p(text("x", { ...link("https://example.com"), title: "x" }))), "unknown_field content.0.content.0.marks.0.title"],
     [raw(p(text("x", { type: "link", attrs: { href: "https://example.com", target: "_top" } }))), "unknown_field content.0.content.0.marks.0.attrs.target"],
     // Something else where words, a list or a mark belong.
     ...[5, ["x"], { toString: 1 }, undefined].map((words): [unknown, string] => [raw(p(text(words))), "wrong_type content.0.content.0.text"]),
@@ -81,18 +85,24 @@ test("what is not on the list is refused, with the place", () => {
     [raw(p(text("x", { type: "link" }))), "wrong_type content.0.content.0.marks.0.attrs"],
     ...["italic", "underline"].map((type): [unknown, string] => [raw(p(text("x", { type }))), "unknown_mark content.0.content.0.marks.0"]),
     [raw(p(text("x", bold, bold))), "unknown_mark content.0.content.0.marks.1"],
+    [raw(p({ ...br, marks: [{ type: "italic" }] })), "unknown_mark content.0.content.0.marks.0"],
     // The right thing in the wrong place.
     [raw(code(text("x", bold))), "unknown_mark content.0.content.0.marks"],
+    [raw(code(br)), "unknown_block content.0.content.0"],
     [raw(ul(p())), "unknown_block content.0.content.0"],
     [raw(ul(li(code("x")))), "unknown_block content.0.content.0.content.0"],
+    [raw(ticks(code("x"))), "unknown_block content.0.content.0.content.0"],
     [raw(ul(li(p(), h("x")))), "unknown_block content.0.content.0.content.1"],
     [raw(box("careful", box("need", p()))), "unknown_block content.0.content.0"],
     [raw(table(row(table(row(p()))))), "unknown_block content.0.content.0.content.0.content.0"],
-    ...[ul(), box("need"), table()].map((block): [unknown, string] => [raw(block), "empty content.0"]),
+    ...[ul(), ol(), { type: "taskList", content: [] }, box("need"), table()].map((block): [unknown, string] => [raw(block), "empty content.0"]),
+    ...[ul(li()), ticks(), table(row())].map((block): [unknown, string] => [raw(block), "empty content.0.content.0"]),
+    [raw(table({ type: "tableRow", content: [{ type: "tableCell", content: [] }] })), "empty content.0.content.0.content.0"],
     ...["tip", 5, null, undefined].map((kind): [unknown, string] => [raw(box(kind, p())), "wrong_value content.0.attrs.kind"]),
-    ...["../../auth/logout", "a/b", "", ID.toUpperCase(), `${ID}0`, `${ID}\n`, 'x" onerror="alert(1)', 7, null].map((id): [unknown, string] => [raw(image({ id })), "wrong_value content.0.attrs.id"]),
+    ...["../../auth/logout", "a/b", "", ID.toUpperCase(), `${ID}0`, `${ID}\n`, 'x" onerror="alert(1)', 7, null, [ID]].map((id): [unknown, string] => [raw(image({ id })), "wrong_value content.0.attrs.id"]),
     ...["x".repeat(LIMITS.alt + 1), 5, undefined].map((alt): [unknown, string] => [raw(image({ alt })), "wrong_value content.0.attrs.alt"]),
     ...[0, -1, 1.5, 1e9, "2", null].map((width): [unknown, string] => [raw(image({ width })), "wrong_value content.0.attrs.width"]),
+    [raw(image({ height: 0 })), "wrong_value content.0.attrs.height"],
   ];
   for (const [input, answer] of cases) assert.equal(why(input), answer, JSON.stringify(input));
 });
@@ -118,10 +128,11 @@ test("too much of it is refused, and that does not take long", () => {
 test("characters that nobody sees go out, and a piece with nothing left goes along", () => {
   assert.deepEqual(doc(p("a\u0000b\u202ec\u0007\r\nd", "\u0000", "\ud800", "\u{1f469}\u200d\u{1f4bb}")).content, [p("abc\nd\ufffd\u{1f469}\u200d\u{1f4bb}")]);
   assert.deepEqual(doc(p("\u0000")).content, [p()]);
+  assert.deepEqual(doc(p("a\u0008\u000b\u000c\u000e\u001f\u007f\u009f\u061c\u200e\u200f\u202a\u2066\u2069\ufffe\uffff\tb")).content, [p("a\tb")]);
 });
 
 test("a command is what somebody has to type", () => {
-  assert.equal(toText(doc(code("ls\u00a0-l\u200b /mnt\u202e\r\n  next"))), "ls -l /mnt\n  next");
+  assert.equal(toText(doc(code("ls\u00a0-l\u200b /m\u00ad\u2060\ufeffnt\u202e\r\n  next"))), "ls -l /mnt\n  next");
   assert.equal(toText(doc(p("a\u00a0b"))), "a\u00a0b"); // only in a command
 });
 
@@ -129,11 +140,12 @@ test("the same article is always the same JSON, and what comes out goes in again
   const out = doc(
     h("Start"),
     p(text("a", bold, link("https://EXAMPLE.com")), text("b", link("https://example.com/"), bold), br, { ...br, marks: [bold] }, text("c", { type: "code" })),
-    box("careful", ol(li(p("x"), image({ alt: "  two\n words " })))),
+    box("careful", ol(li(p("x"), image({ alt: "  two\n\u202e words " })))),
     code("ls"),
     table(row(p("x"), p())),
   );
   assert.deepEqual(out.content[1], p(text("ab", link("https://example.com/"), bold), br, br, text("c", { type: "code" })));
+  assert.equal(out.v, 1);
   assert.equal(imagesOf(out).length, 1);
   assert.match(JSON.stringify(out), /"alt":"two words"/);
   assert.equal(JSON.stringify(readDoc(structuredClone(out))), JSON.stringify(out));
@@ -141,7 +153,7 @@ test("the same article is always the same JSON, and what comes out goes in again
 });
 
 test("an empty template leaves nothing", () => {
-  const empty = doc(p(), box("need", ul(li(p()), li(p()))), h("Steps"), ol(li(p())), h("Good to know"), p(), h("Done?"), { type: "taskList", content: [{ type: "taskItem", content: [p(" ")] }] });
+  const empty = doc(p(), box("need", ul(li(p()), li(p()))), h("Steps"), ol(li(p())), h("Good to know"), p(), h("Done?"), ticks(p(" ")), table(row(p(), p(" "))), code(" \n"));
   assert.deepEqual(tidy(empty).content, []);
 });
 
@@ -153,8 +165,8 @@ test("what somebody filled in stays, and an empty part goes with the heading abo
 });
 
 test("a heading that somebody typed right above another one stays, an empty one goes", () => {
-  const out = tidy(doc(h("Faults"), h("No picture"), p("Check the cable"), h("Empty"), p(), h(""), h("The end")));
-  assert.deepEqual(headingsOf(out).map((heading) => heading.text), ["Faults", "No picture", "The end"]);
+  const out = tidy(doc(h("Faults"), h("No picture"), p("Check the cable"), h("Empty"), p(), h("Later"), p(), p("Then this"), h(""), h(" "), h("The end")));
+  assert.deepEqual(headingsOf(out).map((heading) => heading.text), ["Faults", "No picture", "Later", "The end"]);
 });
 
 test("a picture, a command and a table are never thrown away", () => {
@@ -178,6 +190,8 @@ test("the name of a step: bold words that are a sentence or a line, otherwise th
   };
   assert.deepEqual(parts(text("Wait", bold), br, "20 seconds"), ["Wait", "20 seconds"]);
   assert.deepEqual(parts(text("Open it.", bold), " Then wait."), ["Open it", "Then wait."]);
+  assert.deepEqual(parts(text("Is it on?", bold)), ["Is it on?", ""]);
+  assert.deepEqual(parts(text("Wait", bold)), ["Wait", ""]);
   assert.deepEqual(parts(text("Wait", bold), " ", br, "20 seconds"), ["Wait", "20 seconds"]);
   assert.deepEqual(parts(text("Go to the ", bold), text("schedule.", bold, link("https://example.com")), " Then wait."), ["Go to the schedule", null]); // a link does not get lost
   assert.deepEqual(parts(text("Never", bold), " press twice."), ["Never press twice", null]);
@@ -187,9 +201,14 @@ test("a heading has the place of its block as its name, for the links beside an 
   assert.deepEqual(headingsOf(doc(p("x"), h("One"), p(), h("Two"))), [{ id: "part-1", text: "One" }, { id: "part-3", text: "Two" }]);
 });
 
+test("the words of an article: a line per block", () => {
+  assert.equal(toText(doc(h("Start"), p(br, "a", text("b", bold)), table(row(p("Port"), p("8000")), row(p(), p())), image({ alt: "The desk" }))), "Start\n\nab\nPort | 8000\nThe desk");
+});
+
 test("searching finds the address behind a word, not the letters by chance behind it", () => {
-  const all = doc(p(text("Stream status", link("https://status.example.com/live?x=1")), " and ", text("Mixer", link("/handbook/12")), " and ", text("Rota", link("https://rota.example.com/#/week/9f3a"))));
-  assert.equal(searchText(all), "Stream status and Mixer and Rota\nhttps://status.example.com/live\nhttps://rota.example.com/");
+  const status = (words: string) => text(words, link("https://status.example.com/live?x=1"));
+  const all = doc(p(status("Stream status"), " and ", text("Mixer", link("/handbook/12")), " and ", text("Rota", link("https://rota.example.com/#/week/9f3a")), " and ", status("again")));
+  assert.equal(searchText(all), "Stream status and Mixer and Rota and again\nhttps://status.example.com/live\nhttps://rota.example.com/");
 });
 
 test("every picture with its place", () => {
@@ -205,9 +224,15 @@ test("the difference: the words within a part, and whole parts that came or went
   const after = doc(p("Turn the ", text("mixing desk", bold), " off and wait twenty counts."), p("Stays."), ul(li(p("New"))));
   assert.deepEqual(told(before, after), [["same: Turn the ", "new: mixing ", "same: desk off and wait ", "gone: ten", "new: twenty", "same:  counts."], "same: Stays.", "gone: Goes.", "new: New"]);
   assert.ok(compare(howto(before), howto(structuredClone(before))).every((change) => change.kind === "same"));
+  assert.deepEqual(told(doc(p("De reünie begint")), doc(p("De reünies begint"))), [["same: De ", "gone: reünie", "new: reünies", "same:  begint"]]);
+  // Only bold: the words are the same, and it still tells.
+  assert.deepEqual(told(doc(p("Wait")), doc(p(text("Wait", bold)))), ["gone: Wait", "new: Wait"]);
 });
 
-test("a word in one step says nothing about the others, and a step keeps its number", () => {
+test("a word in one item says nothing about the others, and a step has the number that it has now", () => {
+  const list = (type: string, ...words: string[]) => doc({ type, content: words.map((word) => ({ type: type === "taskList" ? "taskItem" : "listItem", content: [p(word)] })) });
+  for (const type of ["bulletList", "orderedList", "taskList"]) assert.deepEqual(told(list(type, "One", "Two"), list(type, "Zero", "One", "Three")), ["new: Zero", "same: One", ["gone: Two", "new: Three"]]);
+  assert.equal(compare(howto(list("orderedList", "One", "Two")), howto(list("orderedList", "Zero", "One", "Three"))).at(-1)!.step, 3);
   const steps = (third: string) => doc(ol(li(p("One")), li(p("Two"))), p("Between"), ol(li(p(third)), li(p("Four"))));
   const numbers = (kind: "howto" | "explanation") => compare({ kind, doc: steps("Three") }, { kind, doc: steps("Five") }).map((change) => `${change.step} ${change.kind}`);
   assert.deepEqual(numbers("howto"), ["1 same", "2 same", "0 same", "3 changed", "4 same"]);
@@ -225,6 +250,8 @@ test("another picture or another address is never hidden behind words that chang
 });
 
 test("the difference between two very long articles does not take long, and keeps every word", () => {
+  const lines = (middle: string) => doc(...Array.from({ length: 5000 }, (_, i) => p(i === 2500 ? middle : `${i}`)));
+  assert.deepEqual(told(lines("one"), lines("three")).filter((change) => !change.includes("same: ")), [["gone: one", "new: three"]]);
   const long = (word: string) => doc(...Array.from({ length: 1000 }, (_, i) => p(`${i} ${`${word} `.repeat(12)}`)), p(`${word} `.repeat(20_000)));
   const [before, after] = [long("one"), long("three")];
   const at = performance.now();

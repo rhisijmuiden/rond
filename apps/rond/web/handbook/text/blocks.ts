@@ -93,7 +93,7 @@ export const blocks = [
   }),
   // Without the view of Tiptap, that has a class of its own instead of "wide".
   Table.extend({ ...top, renderHTML: () => ["div", { class: "wide" }, ["table", ["tbody", 0]]], addNodeView: null }),
-  TableRow,
+  TableRow.extend({ content: "(tableCell | tableHeader)+" }),
   TableHeader.extend({ content: "plain+" }),
   TableCell.extend({ content: "plain+" }),
   Picture,
@@ -120,7 +120,7 @@ export function kept({ attrs, marks, content, ...node }: JSONContent): JSONConte
   return {
     ...node,
     ...(known && { attrs: Object.fromEntries(Object.keys(known).map((name) => [name, attrs?.[name]])) }),
-    ...(marks && { marks: marks.map((mark) => (mark.type === "link" ? { type: "link", attrs: { href: hrefOf(mark.attrs!.href) } } : { type: mark.type })) }),
+    ...(marks && { marks: marks.map((mark) => (mark.type === "link" ? { type: "link", attrs: { href: hrefOf(mark.attrs!.href) } } : mark)) }),
     ...(inside && { content: inside }),
   };
 }

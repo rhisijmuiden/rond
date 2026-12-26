@@ -62,9 +62,8 @@ export function putBelow(tr: Transaction, node: Node): number {
   for (let depth = $to.depth; depth > 0; depth--) {
     const parent = $to.node(depth);
     const index = $to.indexAfter(depth);
-    const inside = depth < $to.depth;
-    if (inside && isEmpty(depth + 1) && parent.canReplace(index - 1, index, only)) return put($to.before(depth + 1), $to.after(depth + 1));
-    if (parent.canReplace(index, index, only)) return put(inside ? $to.after(depth + 1) : $to.pos);
+    if (depth < $to.depth && isEmpty(depth + 1) && parent.canReplace(index - 1, index, only)) return put($to.before(depth + 1), $to.after(depth + 1));
+    if (parent.canReplace(index, index, only)) return put($to.after(depth + 1));
     if (depth > 1 || !isList(parent) || isEmpty(1)) continue;
     let end = $to.after(2);
     if (isEmpty(2)) {
