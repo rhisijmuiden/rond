@@ -213,18 +213,20 @@ test("without a token: Microsoft refuses the app, or it is only not there", asyn
 
 test("no more than allowed: a page of a list, a mail and a file, whatever Microsoft says about the size", async () => {
   const MB = 1024 * 1024;
-  const { graph: mail, graph: { file } } = t.p.mail;
+  const { graph: mail } = t.p.mail;
   const { id } = graph.mailbox.deliver({ subject: "x".repeat(5 * MB), files: [{ bytes: Buffer.alloc(30 * MB), size: 5 }, { bytes: Buffer.alloc(100) }] });
   const [large, small] = await mail.files(BOX, id);
-  assert.equal(await file.call(mail, BOX, id, large!.id, 10 * MB), null);
+  // Sizes, because an assertion that fails on 30 MB takes all the memory there is.
+  const size = async (file: typeof large, atMost: number) => (await mail.file(BOX, id, file!.id, atMost))?.length ?? null;
+  assert.equal(await size(large, 10 * MB), null);
   await mail.inbox(BOX); // two at the same time, when the download did not stop
-  assert.equal(await file.call(mail, BOX, id, small!.id, 99), null);
-  assert.equal((await file.call(mail, BOX, id, small!.id, 100))?.length, 100);
-  assert.deepEqual(await outcome(pages()), ["mailbox_unreachable", false]);
-  assert.equal(((await mail.read(BOX, id)) as ListedMail).subject!.length, 5 * MB);
-  assert.equal(await outcome(mail.read(BOX, graph.mailbox.deliver({ text: "x".repeat(20 * MB) }).id)), "this one");
+  assert.deepEqual([await size(small, 99), await size(small, 100)], [null, 100]);
+  assert.deepEqual(await outcome(pages().then((all) => all.length)), ["mailbox_unreachable", false]);
+  assert.equal((await mail.read(BOX, id))!.subject!.length, 5 * MB);
+  const long = graph.mailbox.deliver({ text: "x".repeat(20 * MB) });
+  assert.equal(await outcome(mail.read(BOX, long.id).then((all) => typeof all)), "this one");
   graph.mailbox.play(/value$/, [429, "x".repeat(1000)]);
-  assert.deepEqual(await outcome(mail.file(BOX, id, small!.id, 100)), ["mailbox_unreachable", false], "too busy is not too large");
+  assert.deepEqual(await outcome(size(small, 100)), ["mailbox_unreachable", false], "too busy is not too large");
 });
 
 test("a file that breaks off or cannot be opened", async () => {
@@ -257,7 +259,7 @@ test("one question at a time, whoever asks", async () => {
   const [file] = await mail.files(BOX, id);
   graph.mailbox.play(/inbox\?/, "line");
   const all = await Promise.all([mail.file(BOX, id, file!.id, 5_000_000), outcome(mail.inbox(BOX)), pages(), mail.read(BOX, id), mail.opens("jan@example.com")]);
-  assert.deepEqual([all[0]!.length, all[1], all[2].length, all[4]], [5_000_000, busy, 1, false], "one that fails does not stop the next");
+  assert.deepEqual([all[0]?.length, all[1], all[2].length, all[4]], [5_000_000, busy, 1, false], "one that fails does not stop the next");
 });
 
 test("without the properties when Microsoft does not give them, until the next start", async () => {
