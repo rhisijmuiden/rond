@@ -12,6 +12,7 @@ Rond is for teams that find a big service desk too much. No service levels, no e
 - The team sees what is open and who is on it, takes a ticket with one click and asks each other for help
 - Mail when something happens, for everybody in their own language
 - Rather mail than a form? A mail to your shared mailbox in Microsoft 365 becomes a ticket, and an answer ends up in it
+- A handbook for the team: explanations, how-tos to tick off on a phone, and all the links you need
 - Everybody signs in with the Microsoft 365 account of the organisation
 - Dutch and English, light and dark
 - Mail goes out through your own mail server or through Microsoft 365

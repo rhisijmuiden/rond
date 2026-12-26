@@ -12,6 +12,7 @@ Rond is voor teams die een grote servicedesk te veel vinden. Geen servicetijden 
 - Het team ziet wat er openstaat en wie ermee bezig is, pakt een ticket op met één klik en vraagt elkaar om hulp
 - Mail als er iets gebeurt, voor iedereen in de eigen taal
 - Liever mailen dan een formulier? Een mail naar je gedeelde mailbox in Microsoft 365 wordt een ticket, en een antwoord komt erin
+- Een handboek voor het team: uitleg, how-to's om af te vinken op je telefoon, en alle links die je nodig hebt
 - Iedereen logt in met het Microsoft 365-account van de organisatie
 - Nederlands en Engels, licht en donker
 - Mail gaat via je eigen mailserver of via Microsoft 365

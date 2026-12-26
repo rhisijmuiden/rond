@@ -1,0 +1,13 @@
+{
+  "apps": ["rond"],
+  "changes": [
+    { "kind": "added", "en": "The handbook: what fixers know together, in one place. An explanation tells how something fits together, a how-to how you do it.", "nl": "Het handboek: wat Rondmakers samen weten, op één plek. Uitleg vertelt hoe iets in elkaar zit, een how-to hoe je het doet." },
+    { "kind": "added", "en": "Tick off the steps on your phone while you work. Did it not work? Say so, and the next one knows.", "nl": "Vink de stappen af op je telefoon terwijl je bezig bent. Lukt het niet? Zeg het, dan weet de volgende het ook." },
+    { "kind": "added", "en": "One search field finds articles and links, even with a typo in it.", "nl": "Eén zoekveld vindt artikelen en links, ook met een typfout erin." },
+    { "kind": "added", "en": "Everybody in the team can write: with headings, lists, tables and screenshots. It is kept while you type, and only you see it until you publish it.", "nl": "Iedereen in het team kan schrijven: met koppen, lijstjes, tabellen en screenshots. Het blijft bewaard terwijl je typt, en alleen jij ziet het tot je het plaatst." },
+    { "kind": "added", "en": "Every earlier version stays. You see what changed, and put an old one back with one click.", "nl": "Elke vorige versie blijft bewaard. Je ziet wat er veranderde, en zet een oude met één klik terug." },
+    { "kind": "added", "en": "The handbook shows what nobody looked at for a year, and what is still to write.", "nl": "Het handboek laat zien wat een jaar niet is nagekeken, en wat nog geschreven moet worden." },
+    { "kind": "added", "en": "Print an article to put next to the equipment.", "nl": "Druk een artikel af om naast de apparatuur te leggen." },
+    { "kind": "added", "en": "Admins choose the main categories, for the handbook and the links.", "nl": "Beheerders kiezen de hoofdcategorieën, voor het handboek en de links." }
+  ]
+}
