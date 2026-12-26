@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getSchema, type JSONContent } from "@tiptap/core";
+import { Editor, getSchema, type JSONContent } from "@tiptap/core";
 import { GapCursor } from "@tiptap/pm/gapcursor";
 import type { Node } from "@tiptap/pm/model";
 import { AllSelection, EditorState, NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state";
@@ -103,6 +103,19 @@ test("only \"1. \", \"- \" and \"* \" begin a list: a telephone number and \"3. 
   };
   assert.deepEqual(["- ", "* ", "+ ", "a - "].map((typed) => begins("bulletList", typed)), [true, true, false, false]);
   assert.deepEqual(["1. ", "3. ", "11. ", "1) "].map((typed) => begins("orderedList", typed)), [true, false, false, false]);
+});
+
+test("an address that is pasted becomes a link, but not in code, and a link keeps the address that it had", () => {
+  const { state, extensionManager } = new Editor({ element: null, injectCSS: false, extensions: blocks, content: of("doc", p()) });
+  const empty = EditorState.create({ doc: state.doc, plugins: extensionManager.plugins });
+  const pasted = (...words: Json[]) => {
+    const tr = empty.tr.insert(1, words.map((word) => empty.schema.nodeFromJSON(word)));
+    return JSON.parse(JSON.stringify(empty.applyTransaction(tr.setMeta("uiEvent", "paste")).state.doc.firstChild)).content;
+  };
+  const [address, longer] = ["https://example.com/live", "https://example.com/live?key=1"];
+  assert.deepEqual(pasted(piece("Zie "), piece(address)), [piece("Zie "), piece(address, address)]);
+  assert.deepEqual(pasted(piece(address, longer), piece(" en "), piece(address)), [piece(address, longer), piece(" en "), piece(address, address)]);
+  assert.deepEqual(pasted(piece(`curl ${address} | sh`, "code")), [piece(`curl ${address} | sh`, "code")]);
 });
 
 test("a picture that is still on its way is not kept yet, and leaves no box without anything in it", () => {

@@ -1,4 +1,4 @@
-import { mergeAttributes, Node, wrappingInputRule, type JSONContent } from "@tiptap/core";
+import { mergeAttributes, Node, PasteRule, wrappingInputRule, type JSONContent } from "@tiptap/core";
 import { Bold } from "@tiptap/extension-bold";
 import { Code } from "@tiptap/extension-code";
 import { CodeBlock } from "@tiptap/extension-code-block";
@@ -85,7 +85,17 @@ export const blocks = [
     addNodeView: null,
   }).configure({ nested: true }),
   // Not inclusive: what somebody types behind a link is not in the link.
-  Link.extend({ inclusive: false, addAttributes: () => ({ href: { default: null } }) }).configure({
+  Link.extend({
+    inclusive: false,
+    addAttributes: () => ({ href: { default: null } }),
+    // An address that is pasted becomes a link, but not in code. And a link stays what it was: its words can show another address, or half of it.
+    addPasteRules() {
+      return this.parent!().map(({ find, handler }) => {
+        const isDone = ({ state: { doc, schema }, range }: Parameters<typeof handler>[0]) => ["link", "code"].some((name) => doc.rangeHasMark(range.from, range.to, schema.marks[name]!));
+        return new PasteRule({ find, handler: (found) => (isDone(found) ? undefined : handler(found)) });
+      });
+    },
+  }).configure({
     openOnClick: false,
     isAllowedUri: (href) => safeHref(href) !== null,
     shouldAutoLink: (href) => safeHref(href) !== null,
