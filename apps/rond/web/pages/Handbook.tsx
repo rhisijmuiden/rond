@@ -64,7 +64,7 @@ function LinkRows({ links, q }: { links: WebLink[]; q: string }) {
 }
 
 /** Nothing has what somebody looked for: that is a reason to write it. */
-function Nothing({ q, everything, onWrite }: { q: string; /** Looks in the other kind as well. Not there when it does already. */ everything?: () => void; onWrite: () => void }) {
+function Nothing({ q, title, everything, onWrite }: { q: string; title: string; /** Looks in the other kind as well. Not there when it does already. */ everything?: () => void; onWrite: () => void }) {
   const { t } = useTranslation();
   const errorText = useErrorText();
   const [busy, setBusy] = useState(false);
@@ -76,12 +76,10 @@ function Nothing({ q, everything, onWrite }: { q: string; /** Looks in the other
     void refreshLive(HANDBOOK);
   };
   return (
-    <div className="space-y-4 py-9">
-      <div role="status">
-        <h2 className="text-lg leading-snug tracking-tight [overflow-wrap:anywhere]">{t("handbook.none.title", { q })}</h2>
-        <p className="mt-1.5 text-muted">{t("handbook.none.text")}</p>
-      </div>
-      <div className="flex flex-wrap gap-2.5">
+    <div className="py-9">
+      <h2 className="text-lg leading-snug tracking-tight [overflow-wrap:anywhere]">{title}</h2>
+      <p className="mt-1.5 text-muted">{t("handbook.none.text")}</p>
+      <div className="mt-4 flex flex-wrap gap-2.5">
         <Button onClick={onWrite}>{t("handbook.none.write")}</Button>
         {everything ? (
           <Button variant="secondary" onClick={everything}>
@@ -96,43 +94,30 @@ function Nothing({ q, everything, onWrite }: { q: string; /** Looks in the other
           {t("handbook.none.list")}
         </Button>
       </div>
-      {said && <p role="status">{said}</p>}
+      <p role="status" className="not-empty:mt-4">
+        {said}
+      </p>
     </div>
   );
 }
 
-interface ResultsProps {
-  q: string;
-  found: Found;
-  /** With the choice of the kind that is on. */
-  articles: Found["articles"];
-  kind: Kind | null;
-  categories: HandbookCategory[];
-  nameOf: (person: Person) => string;
-  onEverything: () => void;
-  onWrite: () => void;
-}
-function Results({ q, found, articles, kind, categories, nameOf, onEverything, onWrite }: ResultsProps) {
-  const { t, i18n } = useTranslation();
+function Results({ title, articles, links, categories, q, nameOf }: { title: string; articles: Found["articles"]; links: WebLink[]; categories: HandbookCategory[]; /** What to mark. */ q: string; nameOf: (person: Person) => string }) {
+  const { t } = useTranslation();
   const name = useNameOf();
-  const links = kind ? [] : found.links;
-  if (articles.length + links.length === 0) return <Nothing key={q} q={q} everything={kind ? onEverything : undefined} onWrite={onWrite} />;
-  const what = [articles.length > 0 && t("handbook.articles", { count: articles.length }), links.length > 0 && t("handbook.links", { count: links.length })].filter((words) => words !== false);
-  const mark = found.loose ? "" : q;
   return (
     <>
-      <p role="status" className="py-3.5 text-muted">
-        {found.loose ? t("handbook.didYouMean") : t("handbook.found", { what: new Intl.ListFormat(i18n.language).format(what) })} <span className="max-md:hidden">{t("handbook.enterOpens")}</span>
+      <p className="py-3.5 text-muted">
+        {title} <span className="max-md:hidden">{t("handbook.enterOpens")}</span>
       </p>
       <div className="space-y-4.5 *:border-t *:border-line *:pt-4">
         {groupsOf(byBest(categories, articles), articles).map(({ category, items }) => (
           <Group key={category.id} title={name(category.name)}>
-            <ArticleRows articles={items} nameOf={nameOf} q={mark} />
+            <ArticleRows articles={items} nameOf={nameOf} q={q} />
           </Group>
         ))}
         {links.length > 0 && (
           <Group title={t("links.title")}>
-            <LinkRows links={links} q={mark} />
+            <LinkRows links={links} q={q} />
           </Group>
         )}
       </div>
@@ -159,7 +144,7 @@ function Contents({ book, articles, isAll, nameOf }: { book: Handbook; articles:
 
 /** What the team knows. */
 export function HandbookPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const from = useFrom();
   const { q, params, show } = useAsked();
@@ -183,6 +168,10 @@ export function HandbookPage() {
   const articles = everything.filter((article) => !article.archived);
   const aside = everything.filter((article) => article.archived);
   const shown = ofKind(found?.articles ?? [], kind);
+  const links = kind ? [] : (found?.links ?? []);
+  const isNothing = shown.length + links.length === 0;
+  const what = [shown.length > 0 && t("handbook.articles", { count: shown.length }), links.length > 0 && t("handbook.links", { count: links.length })].filter((words) => words !== false);
+  const outcome = !found ? "" : isNothing ? t("handbook.none.title", { q: last!.q }) : found.loose ? t("handbook.didYouMean") : t("handbook.found", { what: new Intl.ListFormat(i18n.language).format(what) });
   useEffect(() => {
     if (opens !== q || !answer.data) return;
     setOpens(null);
@@ -209,7 +198,7 @@ export function HandbookPage() {
         <div className="space-y-5">
           {!isEmpty && (
             <div role="search" className="flex flex-wrap items-center gap-3">
-              <SearchField label={t("handbook.search")} query={q} onQuery={find} onEnter={(words) => setOpens(words.length > 1 ? words : null)} />
+              <SearchField label={t("handbook.search")} query={q} outcome={outcome} onQuery={find} onEnter={(words) => setOpens(words.length > 1 ? words : null)} />
               <Filters label={t("handbook.kind")}>
                 {[null, ...KINDS].map((k) => (
                   <Filter key={k} on={kind === k} icon={k && <KindIcon kind={k} />} count={ofKind(found?.articles ?? articles, k).length} onClick={() => show({ kind: k })}>
@@ -225,8 +214,10 @@ export function HandbookPage() {
               <Empty text={t("handbook.empty")} action={t("handbook.new")} onClick={() => setBegins({})} />
             ) : !asks ? (
               <Contents book={book} articles={ofKind(articles, kind)} isAll={!kind} nameOf={said.nameOf} />
+            ) : found && isNothing ? (
+              <Nothing key={outcome} q={last!.q} title={outcome} everything={kind ? () => show({ kind: null }) : undefined} onWrite={() => setBegins({ title: last!.q[0]!.toUpperCase() + last!.q.slice(1, 120) })} />
             ) : found ? (
-              <Results q={last!.q} found={found} articles={shown} kind={kind} categories={book.categories} nameOf={said.nameOf} onEverything={() => show({ kind: null })} onWrite={() => setBegins({ title: q[0]!.toUpperCase() + q.slice(1, 120) })} />
+              <Results title={outcome} articles={shown} links={links} categories={book.categories} q={found.loose ? "" : last!.q} nameOf={said.nameOf} />
             ) : answer.error ? (
               <LoadFailed onRetry={answer.refresh} />
             ) : (

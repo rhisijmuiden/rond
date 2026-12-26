@@ -60,7 +60,7 @@ export function NewArticle({ book, title: given = "", missing, onClose }: { book
             </Alert>
           )}
         </div>
-        <fieldset className="grid grid-cols-3 gap-2.5">
+        <fieldset className="grid grid-cols-[repeat(auto-fit,minmax(5.25rem,1fr))] gap-2.5">
           <legend className="mb-1.5 font-semibold">{t("handbook.begin.what")}</legend>
           {(Object.keys(BEGIN) as (keyof typeof BEGIN)[]).map((key) => (
             <label key={key} className="relative flex min-w-0 cursor-pointer flex-col gap-0.5 rounded-lg border border-line p-3 [overflow-wrap:anywhere] hover:border-brand-light has-checked:border-brand has-checked:bg-surface-2 has-checked:inset-ring-1 has-checked:inset-ring-brand has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-(--ui-focus) max-md:p-2.5">

@@ -117,6 +117,7 @@ export function LinksPage() {
   const open = data?.links.find((link) => link.id === editing) ?? null;
   const under = added && data?.categories.find((category) => category.id === added.categoryId);
   const isEmpty = data?.links.length === 0;
+  const outcome = links.length === 0 ? t("links.none") : !q ? "" : loose ? t("handbook.didYouMean") : t("handbook.found", { what: t("handbook.links", { count: links.length }) });
   const button = <Button onClick={() => setEditing("new")}>{t("links.add")}</Button>;
   return (
     <>
@@ -136,6 +137,7 @@ export function LinksPage() {
               <SearchField
                 label={t("links.search")}
                 query={q}
+                outcome={outcome}
                 onQuery={find}
                 onEnter={(words) => {
                   const [first] = findLinks(data.links, words).found.filter((link) => !where || link.onlyHere === (where === "here"));
@@ -161,9 +163,7 @@ export function LinksPage() {
               <Empty text={t("links.empty")} action={t("links.add")} onClick={() => setEditing("new")} />
             ) : links.length === 0 ? (
               <div className="space-y-4 py-9">
-                <h2 role="status" className="text-lg leading-snug tracking-tight">
-                  {t("links.none")}
-                </h2>
+                <h2 className="text-lg leading-snug tracking-tight">{t("links.none")}</h2>
                 <div className="flex flex-wrap gap-2.5">
                   <Button variant="secondary" onClick={() => show({ q: null, where: null })}>
                     {t("handbook.clear")}
@@ -175,11 +175,7 @@ export function LinksPage() {
               </div>
             ) : (
               <>
-                {q && (
-                  <p role="status" className={cx(loose ? "border-b border-line py-3.5 text-muted" : "sr-only")}>
-                    {loose ? t("handbook.didYouMean") : t("handbook.found", { what: t("handbook.links", { count: links.length }) })}
-                  </p>
-                )}
+                {loose && <p className="border-b border-line py-3.5 text-muted">{t("handbook.didYouMean")}</p>}
                 <div className="divide-y divide-line">
                   {groupsOf(q ? byBest(data.categories, links) : data.categories, links).map(({ category, items }) => (
                     <section key={category.id} className="py-3 max-md:not-first:pt-4.5 min-[88.5rem]:grid min-[88.5rem]:grid-cols-[168px_minmax(0,1fr)] min-[88.5rem]:gap-x-7">

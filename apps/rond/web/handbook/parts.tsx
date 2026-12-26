@@ -155,14 +155,16 @@ interface SearchProps {
   label: string;
   /** What to look for, from the address of the page. */
   query: string;
+  /** What came out of it, for who cannot see the list change. */
+  outcome: string | null;
   onQuery: (query: string) => void;
-  onEnter?: (query: string) => void;
+  onEnter: (query: string) => void;
 }
 /**
  * What somebody looks for goes into the address a moment after the last key. What comes out of it, such as with the
  * button Back, goes into the field. Apart from the list, so a key does not draw all of that again.
  */
-export function SearchField({ label, query, onQuery, onEnter }: SearchProps) {
+export function SearchField({ label, query, outcome, onQuery, onEnter }: SearchProps) {
   const { t } = useTranslation();
   const [text, setText] = useState(query);
   const field = useRef<HTMLInputElement>(null);
@@ -198,7 +200,7 @@ export function SearchField({ label, query, onQuery, onEnter }: SearchProps) {
         onKeyDown={(e) => {
           if (e.key !== "Enter") return;
           if (wanted !== query) send();
-          onEnter?.(wanted);
+          onEnter(wanted);
         }}
         className="h-13 min-w-0 flex-1 appearance-none bg-transparent text-[1.0625rem] text-fg outline-none placeholder:text-muted [&::-webkit-search-cancel-button]:hidden"
       />
@@ -215,6 +217,9 @@ export function SearchField({ label, query, onQuery, onEnter }: SearchProps) {
           <X className="size-5" strokeWidth={1.8} aria-hidden />
         </button>
       )}
+      <p role="status" className="sr-only">
+        {outcome}
+      </p>
     </div>
   );
 }

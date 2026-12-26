@@ -1,6 +1,6 @@
 import { cx, useLive } from "@rond/ui";
 import { ChevronRight } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router-dom";
 import type { Article, Handbook } from "../../shared/handbook/contract";
@@ -64,7 +64,8 @@ export function OnThisPage({ headings, className }: { headings: ReturnType<typeo
   const { t } = useTranslation();
   const { state } = useLocation();
   const [current, setCurrent] = useState<string | null>(null);
-  useEffect(() => {
+  // Not a moment later: a page that makes room for the next one still scrolls to the top.
+  useLayoutEffect(() => {
     const look = () => {
       const atEnd = window.scrollY > 0 && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
       const above = headings.filter(({ id }) => document.getElementById(id)!.getBoundingClientRect().top < 140);
