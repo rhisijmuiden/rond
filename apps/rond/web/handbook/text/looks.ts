@@ -65,6 +65,15 @@ function handleTextInput(view: EditorView, from: number, to: number, text: strin
   return true;
 }
 
+/** Typing over words that are selected. A browser gives the new letter the look of those words as an inline style, and those are not allowed here. */
+function handleKeyPress(view: EditorView, { key }: KeyboardEvent) {
+  const { empty, from, to } = view.state.selection;
+  if (empty || key.length > 1) return false;
+  const type = () => view.state.tr.insertText(key).scrollIntoView();
+  if (!view.someProp("handleTextInput", (handle) => handle(view, from, to, key, type))) view.dispatch(type());
+  return true;
+}
+
 /** How the text looks while somebody writes, and what the keys do that Tiptap does not do by itself. `onShown` hears where the pictures are, for what React shows with them. */
 export const looks = (around: () => Around, onShown: (dom: HTMLElement, shown: Shown | null) => void) => {
   const picture: NodeViewConstructor = (first, _view, getPos) => {
@@ -119,6 +128,7 @@ export const looks = (around: () => Around, onShown: (dom: HTMLElement, shown: S
           nodeViews: { image: picture },
           handleKeyDown,
           handleTextInput,
+          handleKeyPress,
           handleDOMEvents: {
             compositionstart: (view) => void (isPicture(view.state) && view.dispatch(belowPicture(view.state))),
           },
