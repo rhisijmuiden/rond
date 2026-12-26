@@ -172,8 +172,6 @@ function fault(got: Answer) {
 export class GraphMail {
   private access: Access | null = null;
   private last: Promise<unknown> = Promise.resolve();
-  /** Until the next start, once Microsoft has refused them. The header lines have the same, if they are there. */
-  private withProperties = true;
   constructor(private sso: SsoService) {}
 
   /** With the sign-in settings as they are now, so a new secret counts at once. */
@@ -310,11 +308,9 @@ export class GraphMail {
   async read(mailbox: string, id: string): Promise<GraphMessage | null> {
     const url = `${box(mailbox)}/messages/${encodeURIComponent(id)}?$select=${OF_ONE_MAIL}`;
     const how = { text: true, atMost: 20 * MB };
-    let got = await this.question(this.withProperties ? url + PROPERTIES : url, how);
-    if (got.status === 400 && this.withProperties) {
-      got = await this.question(url, how);
-      this.withProperties = got.status !== 200;
-    }
+    let got = await this.question(url + PROPERTIES, how);
+    // Nobody saw yet that an app gets all three. The header lines say the same, as far as they are there.
+    if (got.status === 400) got = await this.question(url, how);
     if (got.status === 404 && got.code === "ErrorItemNotFound") return null;
     if (got.status !== 200 || !got.body) throw fault(got);
     const mail = parsed(got.body);
