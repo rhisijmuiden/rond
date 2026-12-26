@@ -128,7 +128,10 @@ export default function Editor({
       const waiting = waitingIn(now().doc).length;
       const json = JSON.stringify([doc, waiting]);
       if (json === told) return;
-      if (told) latest.current.onChange(doc, waiting);
+      if (told) {
+        latest.current.onChange(doc, waiting);
+        timer = window.setTimeout(flush, 300);
+      }
       told = json;
       if (!left) page = location.pathname + location.search;
     };
@@ -215,7 +218,8 @@ export default function Editor({
         },
       },
       onUpdate() {
-        timer ||= window.setTimeout(flush, 300);
+        // The first letter at once: whoever closes the page right after it is asked whether they are sure.
+        if (!timer) flush();
         void uploads.next();
       },
       // A picture that came in goes on its place again after "undo", and when somebody copied it before.
@@ -323,7 +327,9 @@ export default function Editor({
                 }}
               />
             )}
-            <SecretStrips secret={secret} onDone={goBack} />
+            <fieldset disabled={locked} className="min-w-0">
+              <SecretStrips secret={secret} onDone={goBack} />
+            </fieldset>
           </>
         )}
         {remark && (

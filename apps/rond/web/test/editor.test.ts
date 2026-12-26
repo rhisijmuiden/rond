@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getSchema, type JSONContent } from "@tiptap/core";
+import { GapCursor } from "@tiptap/pm/gapcursor";
 import type { Node } from "@tiptap/pm/model";
 import { AllSelection, EditorState, NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state";
+import type { Kind } from "../../shared/handbook/contract";
 import { FORMAT, readDoc, SPEC } from "../../shared/handbook/format";
 import { blocks, kept } from "../handbook/text/blocks";
 import en from "../handbook/text/i18n/en.json";
@@ -16,14 +18,14 @@ const schema = getSchema(blocks);
 const ID = "0123456789abcdef0123456789abcdef";
 
 type Json = JSONContent;
-const t = (text: string, ...marks: string[]): Json => ({ type: "text", text, ...(marks.length && { marks: marks.map((mark) => (/^(bold|code)$/.test(mark) ? { type: mark } : { type: "link", attrs: { href: mark } })) }) });
-const p = (...words: (string | Json)[]): Json => ({ type: "paragraph", ...(words.length && { content: words.map((word) => (typeof word === "string" ? t(word) : word)) }) });
+const piece = (text: string, ...marks: string[]): Json => ({ type: "text", text, ...(marks.length && { marks: marks.map((mark) => (/^(bold|code)$/.test(mark) ? { type: mark } : { type: "link", attrs: { href: mark } })) }) });
+const p = (...words: (string | Json)[]): Json => ({ type: "paragraph", ...(words.length && { content: words.map((word) => (typeof word === "string" ? piece(word) : word)) }) });
 const of = (type: string, ...content: Json[]): Json => ({ type, content });
 const li = (...content: Json[]) => of("listItem", ...content);
 const steps = (...items: Json[]) => of("orderedList", ...items);
 const picture: Json = { type: "image", attrs: { id: ID, alt: "", width: 640, height: 480 } };
 const waiting = (key: string): Json => ({ type: "image", attrs: { waiting: key } });
-const command = (text: string) => of("codeBlock", t(text));
+const command = (text: string) => of("codeBlock", piece(text));
 const box = (kind: string, ...content: Json[]): Json => ({ type: "callout", attrs: { kind }, content });
 
 /** An editor with this text. A "|" in it is the cursor, and two of them are around what is selected. */
@@ -77,14 +79,41 @@ test("an article that the check lets through goes into the editor and comes out 
   }
 });
 
+test("the editor can hold what the check takes, and nothing else", () => {
+  for (const [name, { content = [], first, min, marks }] of SPEC) {
+    const { contentMatch, markSet } = schema.nodes[name]!;
+    const fits = (match: typeof contentMatch) => Object.keys(schema.nodes).filter((child) => match.matchType(schema.nodes[child]!)).sort();
+    assert.deepEqual(fits(first ? contentMatch.matchType(schema.nodes[first]!)! : contentMatch), [...content].sort(), name);
+    if (first) assert.deepEqual(fits(contentMatch), [first], name);
+    assert.equal(contentMatch.validEnd, !min, name);
+    if (marks === false) assert.deepEqual(markSet, [], name);
+  }
+});
+
+test("a heading has the level of the button, and behind code or a link the text is ordinary again", () => {
+  assert.equal(schema.nodeFromJSON(of("heading", piece("Zo werkt het"))).attrs.level, 2);
+  const goesOn = (mark: string) => editorWith(p(piece("ls|", mark))).selection.$from.marks().length > 0;
+  assert.deepEqual(["bold", "code", "https://example.com/"].map(goesOn), [true, false, false]);
+});
+
+test("only \"1. \", \"- \" and \"* \" begin a list: a telephone number and \"3. \" stay what they are", () => {
+  const begins = (name: string, typed: string) => {
+    const { config } = blocks.find((block) => block.name === name)! as unknown as { config: { addInputRules(this: object): { find: RegExp }[] } };
+    return config.addInputRules.call({ type: schema.nodes[name] }).some(({ find }) => find.test(typed));
+  };
+  assert.deepEqual(["- ", "* ", "+ ", "a - "].map((typed) => begins("bulletList", typed)), [true, true, false, false]);
+  assert.deepEqual(["1. ", "3. ", "11. ", "1) "].map((typed) => begins("orderedList", typed)), [true, false, false, false]);
+});
+
 test("a picture that is still on its way is not kept yet, and leaves no box without anything in it", () => {
   const doc = kept(editorWith(p("een"), waiting("a"), box("careful", waiting("b")), steps(li(p("twee"), waiting("c"), picture))).doc.toJSON());
   assert.deepEqual(readDoc(doc).content, readDoc(of("doc", p("een"), box("careful", p()), steps(li(p("twee"), picture)))).content);
 });
 
 test("an address of Rond itself is kept as a path", () => {
-  const href = (address: string) => kept(schema.nodeFromJSON(of("doc", p(t("dit", address)))).toJSON()).content![0]!.content![0]!.marks![0]!.attrs!.href;
+  const href = (address: string) => kept(schema.nodeFromJSON(of("doc", p(piece("dit", address)))).toJSON()).content![0]!.content![0]!.marks![0]!.attrs!.href;
   assert.equal(href("https://rond.example.com/handbook/12#step-3"), "/handbook/12#step-3");
+  assert.equal(href("HTTPS://Rond.Example.com/handbook/12"), "/handbook/12");
   assert.equal(href("https://rond.example.com.evil.example/handbook/12"), "https://rond.example.com.evil.example/handbook/12");
   assert.equal(href("https://rond.example.com//evil.example/"), "https://rond.example.com//evil.example/");
 });
@@ -92,15 +121,27 @@ test("an address of Rond itself is kept as a path", () => {
 test("an empty place says what belongs there, in the language of who reads it", () => {
   const speaks = (texts: object) => (key: string) => key.split(".").reduce<unknown>((at, name) => (at as Record<string, unknown>)[name], texts) as string;
   const parts = partsIn(speaks(en), speaks(nl));
-  const hints = (which: "explanation" | "howto" | "empty", texts: object, kind = which === "howto" ? ("howto" as const) : ("explanation" as const)) => hintsIn(schema.nodeFromJSON(template(which, speaks(texts))), kind, parts).map(({ hint }) => hint);
+  const hintsOf = (doc: Node, kind: Kind) =>
+    hintsIn(doc, kind, parts).map(({ at, size, hint }) => {
+      assert.equal(doc.nodeAt(at)!.isTextblock && !doc.nodeAt(at)!.content.size && doc.nodeAt(at)!.nodeSize, size);
+      return hint;
+    });
+  const hints = (which: "explanation" | "howto" | "empty", texts: object) => hintsOf(schema.nodeFromJSON(template(which, speaks(texts))), which === "howto" ? "howto" : "explanation");
   for (const texts of [en, nl]) {
     assert.deepEqual(hints("explanation", texts), ["explanation", "purpose", "inside", "place", "broken"]);
     assert.deepEqual(hints("howto", texts), ["howto", "need", "first", "next", "last", "worked", "stuck"]);
     assert.deepEqual(hints("empty", texts), ["start"]);
     for (const hint of [...hints("explanation", texts), ...hints("howto", texts), "start", "tick", "command", "what", "address"]) assert.ok(speaks(texts)(`articleText.hints.${hint}`), hint);
   }
-  const rest = hintsIn(editorWith(p("al iets"), p(), steps(li(p("een")), li(p())), putTable(editorWith(p())).doc.firstChild!.toJSON()).doc, "howto", parts);
-  assert.deepEqual(rest.map(({ hint }) => hint), ["last", "what", "address"], "not where somebody wrote already, and not in an empty line");
+  const alone = (kind: Kind, ...content: Json[]) => hintsOf(editorWith(...content).doc, kind);
+  assert.deepEqual(alone("howto", p("al iets"), p(), steps(li(p("een")), li(p())), putTable(editorWith(p())).doc.firstChild!.toJSON()), ["last", "what", "address"], "not where somebody wrote already, and not in an empty line");
+  const place = of("heading", piece(`${speaks(nl)("articleText.parts.place")} `));
+  assert.deepEqual(alone("explanation", place, p()), ["place"]);
+  assert.deepEqual(alone("explanation", place, p("al iets"), p()), []);
+  assert.deepEqual(alone("explanation", steps(li(p()))), []);
+  assert.deepEqual(alone("howto", of("codeBlock"), of("taskList", of("taskItem", p()))), ["command", "tick"]);
+  assert.deepEqual(alone("howto", box("careful", p()), box("need", p()), box("need", picture)), ["need"]);
+  assert.deepEqual(alone("howto", of("table", of("tableRow", of("tableHeader", p())), of("tableRow", of("tableCell", p("al iets"))))), []);
 });
 
 test("a picture goes below the line with the cursor, and stays in its step", () => {
@@ -110,6 +151,8 @@ test("a picture goes below the line with the cursor, and stays in its step", () 
   assert.equal(put(steps(li(p("een|")), li(p("twee")))), "OL[-[P(een) IMG x P(|)] -[P(twee)]]");
   assert.equal(put(box("careful", p("pas op|"))), "careful[P(pas op) IMG x P(|)]");
   assert.equal(put(command("ls|"), p("erna")), "CMD(ls) IMG x P(|) P(erna)");
+  assert.equal(put(steps(li(p("een"), p("|")))), "OL[-[P(een) IMG x P(|)]]", "an empty line makes way for it");
+  assert.equal(put(p("een|"), p()), "P(een) IMG x P(|)", "and one that is there already gets the cursor");
 });
 
 test("a table goes below its step, and the steps go on after it", () => {
@@ -118,6 +161,10 @@ test("a table goes below its step, and the steps go on after it", () => {
   assert.equal(put(p("|"), p("erna")), `${table} P(erna)`);
   assert.equal(put(steps(li(p("een|")), li(p("twee")))), `OL[-[P(een)]] ${table} OL[-[P(twee)]]`);
   assert.equal(put(steps(li(p("een")), li(p("|")))), `OL[-[P(een)]] ${table}`);
+  assert.equal(put(steps(li(p("|")), li(p("twee")))), `${table} OL[-[P(twee)]]`);
+  assert.equal(put(steps(li(p("|")))), table);
+  const { doc } = editorWith(picture, p("erna"));
+  assert.equal(show(putTable(EditorState.create({ doc, selection: NodeSelection.create(doc, 0) }))), `IMG ${table} P(erna)`, "below a picture that is selected");
 });
 
 test('"Mind this" and "What you need" around lines, off again, and into each other', () => {
@@ -127,14 +174,19 @@ test('"Mind this" and "What you need" around lines, off again, and into each oth
   assert.equal(toggle("need", box("careful", p("pas| op"))), "need[P(pas| op)]");
   assert.equal(toggle("need", p("|")), "need[UL[-[P(|)]]]");
   assert.equal(toggle("careful", steps(li(p("een|")), li(p("twee")))), "OL[-[P(een)]] careful[P(|)] OL[-[P(twee)]]");
+  assert.equal(toggle("need", of("bulletList", li(p("een|")))), "need[UL[-[P(een|)]]]");
+  assert.equal(toggle("careful", of("bulletList", li(p("een|")))), "UL[-[P(een)]] careful[P(|)]");
 });
 
 test("a command of whole lines, and only the look of it for a few words", () => {
   const toggle = (...content: Json[]) => show(toggleCommand(editorWith(...content)));
   assert.equal(toggle(p("|cd /opt"), p("./start.sh --all|")), "CMD(cd /opt\n./start.sh --all|)");
   assert.equal(toggle(p("druk op |F5| nu")), "P(druk op <code:F5> nu) 9-11");
-  assert.equal(toggle(p("druk op ", t("|F5|", "code"), " nu")), "P(druk op F5 nu) 9-11");
+  assert.equal(toggle(p("druk op ", piece("|F5|", "code"), " nu")), "P(druk op F5 nu) 9-11");
   assert.equal(toggle(command("ls| -l")), "P(ls| -l)");
+  assert.equal(toggle(p("|cd /opt", { type: "hardBreak" }, "ls|")), "CMD(cd /opt\nls|)");
+  assert.equal(toggle(p("een|")), "P(een) CMD(|)");
+  assert.equal(toggle(p("|een"), picture, p("twee|")), "P(een) IMG P(twee) CMD(|)", "a picture does not get lost");
   assert.equal(toggle(steps(li(p("|ls -l|")))), "OL[-[P() CMD(ls -l|)]]", "a step begins with a line of text");
 });
 
@@ -144,6 +196,12 @@ test("Enter in a step with a picture begins the next one, and the picture stays 
   assert.equal(enter(steps(li(p("een"), picture, p("|")))), "OL[-[P(een) IMG] -[P(|)]]");
   assert.equal(enter(steps(li(p("ee|n"), picture))), "nothing");
   assert.equal(enter(steps(li(p("een|")))), "nothing", "without a picture Tiptap does it");
+  assert.equal(enter(steps(li(p("een"), picture, p("twee|")))), "nothing");
+  assert.equal(enter(steps(li(p("een"), p("|"), picture))), "nothing");
+  assert.equal(enter(steps(li(p("een"), p("twee|"), picture))), "nothing");
+  assert.equal(enter(steps(li(p("een|"), picture, p("twee|")))), "nothing", "it takes the place of what is selected");
+  assert.equal(enter(steps(li(p("een|"), of("bulletList", li(p("a")))))), "nothing", "a list within it goes along");
+  assert.equal(enter(box("careful", p("een|"), picture)), "nothing");
 });
 
 test("Backspace below a picture and Delete above it first select it", () => {
@@ -154,16 +212,27 @@ test("Backspace below a picture and Delete above it first select it", () => {
   const above = editorWith(p("een|"), picture, p("twee"));
   assert.match(after(above, pictureBeside(above, 1)), / \*5$/);
   assert.equal(after(above, pictureBeside(above, -1)), "nothing");
+  const nothing = (side: -1 | 1, ...around: Json[]) => assert.equal(pictureBeside(editorWith(...around), side), null, JSON.stringify(around));
+  nothing(-1, p("een"), picture, p("|twee|"));
+  nothing(-1, p("een"), picture, p("tw|ee"));
+  nothing(-1, p("een"), picture, p("|")); // the empty line goes
+  nothing(-1, p("|een"), picture);
+  nothing(1, p("een|"), command("ls"));
+  const { doc } = editorWith(picture, p("een"));
+  assert.equal(pictureBeside(EditorState.create({ doc, selection: new GapCursor(doc.resolve(0)) }), -1), null);
 });
 
 test('"Select all" and then a button leaves the empty line at the end alone', () => {
   const { doc } = editorWith(p("een"), p("twee"), p());
   const all = withoutLastLine(EditorState.create({ doc, selection: new AllSelection(doc) }));
   assert.deepEqual([all.selection.from, all.selection.to], [1, 10]);
+  assert.equal(show(withoutLastLine(editorWith(p("ee|n"), p()))), "P(ee|n) P()", "a cursor stays where it is");
+  const nothing = editorWith(p()).doc;
+  assert.equal(show(withoutLastLine(EditorState.create({ doc: nothing, selection: new AllSelection(nothing) }))), "P(|)");
 });
 
 test("a word that looks like a password is found when half of it is bold, and in the address behind other words", () => {
-  const { doc } = editorWith(p("het is ", t("Example", "bold"), "2026!"), steps(li(p("zie ", t("hier", "https://example.com/#Example99")))));
+  const { doc } = editorWith(p("het is ", piece("Example", "bold"), "2026!"), steps(li(p("zie ", piece("hier", "https://example.com/#Example99")))));
   const at = (word: string) => {
     const place = placeOf(doc, word);
     return place && doc.textBetween(place.from, place.to);
@@ -171,23 +240,26 @@ test("a word that looks like a password is found when half of it is bold, and in
   assert.equal(at("Example2026!"), "Example2026!");
   assert.equal(at("Example99"), "hier");
   assert.equal(at("elders"), null);
+  const twice = editorWith(p("ww: Example99, ", piece("hier", "https://example.com/#Example99")), p("Example99")).doc;
+  assert.deepEqual(placeOf(twice, "Example99"), { from: 5, to: 14 }, "the first place");
 });
 
 test("what the server refused gets the cursor, also when a picture above it was not sent along", () => {
-  const { doc } = editorWith(p("een"), waiting("a"), steps(li(p("twee")), li(p("drie ", t("vier", "/x")), waiting("b"), picture)));
+  const { doc } = editorWith(p("een"), waiting("a"), steps(li(p("twee")), li(p("drie ", piece("vier", "/x")), waiting("b"), picture)), picture, p("vijf"));
   const at = (...path: (string | number)[]) => {
     const selection = selectionAt(doc, ["doc", ...path]);
     return selection instanceof NodeSelection ? selection.node.type.name : doc.textBetween(selection.from, selection.to) || doc.textBetween(selection.from, selection.$from.end());
   };
   assert.equal(at("content", 1, "content", 1, "content", 0, "content", 1, "marks", 0, "attrs", "href"), "vier");
   assert.equal(at("content", 1, "content", 1, "content", 1, "attrs", "alt"), "image");
+  assert.equal(at("content", 2, "attrs", "alt"), "image");
   assert.equal(at("content", 1, "content", 0), "twee");
   assert.equal(at("content", 0), "een");
   assert.ok(selectionAt(doc, ["doc", "content", 9]), "a place that is not there any more");
 });
 
 test("the name of a step is marked while somebody writes, as on the page", () => {
-  const { doc } = editorWith(p(t("Geen stap.", "bold")), steps(li(p(t("Zet hem ", "bold"), t("uit.", "bold", "code"), " Wacht dan.")), li(p(t("Druk", "bold"), " op de knop")), li(p("Klaar"))));
+  const { doc } = editorWith(p(piece("Geen stap.", "bold")), of("bulletList", li(p(piece("Ook niet.", "bold")))), steps(li(p(piece("Zet hem ", "bold"), piece("uit.", "bold", "code"), " Wacht ", piece("dan.", "bold"))), li(p(piece("Druk", "bold"), " op de knop")), li(p("Klaar"))));
   assert.deepEqual(namesIn(doc).map(({ from, to }) => doc.textBetween(from, to)), ["Zet hem uit."]);
 });
 
@@ -225,6 +297,12 @@ test("pictures go one after the other, and one that fails does not stop the othe
   goes.a!({ id: ID.replace("0", "f"), width: 10, height: 20 });
   await settled();
   const pictures: unknown[] = [];
-  state.doc.descendants(({ type, attrs }) => void (type.name === "image" && pictures.push([attrs.id?.[0], attrs.width, attrs.waiting])));
-  assert.deepEqual(pictures, [["f", 10, null], ["0", 640, null], ["f", 10, null]]);
+  state.doc.descendants(({ type, attrs }) => void (type.name === "image" && pictures.push([attrs.id?.[0], attrs.width, attrs.height, attrs.waiting])));
+  assert.deepEqual(pictures, [["f", 10, 20, null], ["0", 640, 480, null], ["f", 10, 20, null]]);
+  assert.equal(uploads.fill(state), null);
+  // One that came in while it was taken out, and is back with "undo". And one that nobody knows.
+  state = state.apply(state.tr.insert(0, [waiting(keys[2]!), waiting("elders")].map((json) => schema.nodeFromJSON(json))));
+  await uploads.next();
+  assert.equal(sent.length, 3, "it does not go again");
+  assert.equal(uploads.fill(state)!.doc.firstChild!.attrs.id, ID);
 });
