@@ -183,11 +183,13 @@ test("how long Rond waits: what Microsoft asks for counts, but never more than a
 test("the secret has ended: that is said, no attempt of a mail is used up, and with another one Rond goes on by itself", async (context) => {
   const go = clock(context);
   await w.on();
-  w.box.play(MAIL, [429]);
   w.box.deliver();
   const tries = () => w.db.prepare("SELECT tries, next_try_at AS nextTryAt FROM mail_in").all().map((row) => ({ ...row }));
-  assert.equal((await w.look()).error, "mailbox_unreachable");
-  assert.deepEqual(tries(), [{ tries: 0, nextTryAt: null }], "too busy is not the fault of this mail");
+  for (const [says, error] of [["ApplicationThrottled", "mailbox_unreachable"], ["ErrorAccessDenied", "mailbox_denied"]] as const) {
+    w.box.play(MAIL, says);
+    assert.equal((await w.look()).error, error);
+    assert.deepEqual(tries(), [{ tries: 0, nextTryAt: null }], "that is not the fault of this mail");
+  }
   go(120);
   w.graph.loginSays = [401, { error: "invalid_client", error_description: "AADSTS7000222: The provided client secret keys for app are expired. Trace ID: 1" }];
   assert.equal((await w.look()).error, "mail_app_secret");
