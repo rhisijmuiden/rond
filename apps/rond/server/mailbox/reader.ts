@@ -7,7 +7,8 @@ import { findTicket, type StoredMail } from "../ticket-view.js";
 import type { TicketWork } from "../ticket-work.js";
 import { bring, chosen, howMany, type Along } from "./files.js";
 import type { MailRow, Mails } from "./mails.js";
-import type { Mailbox } from "./state.js";
+import { isAbout } from "./place.js";
+import { at, type Mailbox } from "./state.js";
 import { decide, isStranger, textOf, wordsOf } from "./take.js";
 import { words } from "./words.js";
 
@@ -26,7 +27,8 @@ interface Taken {
   /** Null: a new ticket. */
   ticketId: number | null;
   note: boolean;
-  subject: string;
+  /** Null: the ticket says it already. */
+  subject: string | null;
   text: string;
   along: Along;
   /** The administrator who did it. */
@@ -53,9 +55,6 @@ export class Reader {
   }
   private get graph() {
     return this.platform.mail.graph;
-  }
-  private at(minutes = 0) {
-    return new Date(Date.now() + minutes * 60_000).toISOString();
   }
 
   /** Looks now. Never two at once: whoever asks in the meantime waits for the same. */
@@ -102,7 +101,7 @@ export class Reader {
   private async workOff(address: string, row: MailRow) {
     if (row.tries > WAITS.length) return this.wait(row, { reason: "unreadable", text: row.text ?? undefined });
     // First the attempt, then the work: a mail that makes Rond fall over counts as well.
-    this.mails.attempt(row.id, row.tries + 1, this.at(WAITS[row.tries] ?? 0));
+    this.mails.attempt(row.id, row.tries + 1, at(WAITS[row.tries] ?? 0));
     try {
       const mail = await this.graph.read(address, row.graph_id);
       if (mail) await this.take(address, row, mail, row.tries === WAITS.length);
@@ -136,7 +135,7 @@ export class Reader {
       // The words of such a mail are those of Microsoft.
       if (along.locked && outcome.to !== "quiet") outcome = { to: "check", reason: "empty", ticketId: "ticketId" in outcome ? outcome.ticketId : undefined };
     }
-    if (outcome.to === "later") return this.mails.attempt(row.id, row.tries, this.at(1));
+    if (outcome.to === "later") return this.mails.attempt(row.id, row.tries, at(1));
     if (outcome.to === "check") return this.wait(row, outcome);
     if (outcome.to === "quiet") {
       const { reason, ticketId, bounced } = outcome;
@@ -148,7 +147,7 @@ export class Reader {
     const personId = outcome.from.id ?? this.platform.sso.addPerson(outcome.from.address, row.sender_name);
     const ticketId = outcome.to === "ticket" ? outcome.ticketId : null;
     try {
-      await this.become(row, { personId, ticketId, note: outcome.to === "ticket" && outcome.as === "note", subject: mail.subject ?? "", text: outcome.text, along });
+      await this.become(row, { personId, ticketId, note: outcome.to === "ticket" && outcome.as === "note", subject: ticketId === null ? (mail.subject ?? "") : null, text: outcome.text, along });
     } catch (err) {
       if ((err as HttpError).statusCode !== 429) throw err;
       this.wait(row, { reason: "tooMany", ticketId: ticketId ?? undefined, text: outcome.whole });
@@ -180,7 +179,7 @@ export class Reader {
         else leftOut.push({ name: file.name, why: "failed" });
       }
       const sent = [...taken.map((file) => ({ picture: file.type !== "file" })), ...left.filter((file) => file.name).map(() => ({ picture: false }))];
-      const { title, body, cut } = words({ subject: ticketId === null ? subject : undefined, text, name: person.name, files: sent }, person.language);
+      const { title, body, cut } = words({ opens: ticketId === null, subject, text, name: person.name, files: sent }, person.language);
       const mail: StoredMail = {
         at: row.received_at,
         ...(leftOut.length > 0 && { leftOut }),
@@ -234,14 +233,15 @@ export class Reader {
     const found = wordsOf(whole, subject, this.mails.world(row), true).text;
     // Nothing new in it, and nothing else either: then all of it.
     const text = found || (howMany(along) > 0 ? "" : whole);
+    const ticket = ticketId === null ? undefined : findTicket(this.db, ticketId)!;
     const senderId = this.mails.whoHas(row.sender)?.id ?? null;
     const reporterId = personId ?? senderId ?? this.platform.sso.addPerson(row.sender!, row.sender_name);
     return this.become(row, {
       personId: reporterId,
       ticketId,
       // All of it can hold words that were only for colleagues.
-      note: ticketId !== null && (findTicket(this.db, ticketId)!.reporterId !== reporterId || text !== found),
-      subject,
+      note: !!ticket && (ticket.reporterId !== reporterId || text !== found),
+      subject: ticket && isAbout(subject, ticket.title) ? null : subject,
       text,
       along,
       byHand: { id: adminId, unchecked: NOT_CHECKED.includes(row.reason!) || (personId !== undefined && personId !== senderId) },

@@ -649,7 +649,8 @@ test("by hand: added to a ticket, as a reply of who reported it or else as a not
   assert.equal(w.became().at(-1), "waiting empty #1");
   await add("empty", { ticketId: 1 });
   const said = await w.said();
-  assert.deepEqual(said.slice(0, 2), [["reply", "jan", "Het is ook in studio 3."], ["note", "Kees", "Bij mij ook."]]);
+  // The ticket does not say "Nog iets" anywhere else. It does say what kees answers to.
+  assert.deepEqual(said.slice(0, 2), [["reply", "jan", "Nog iets\n\nHet is ook in studio 3."], ["note", "Kees", "Bij mij ook."]]);
   assert.deepEqual([said[2]![0], /Ja, die\./.test(said[2]![2]!)], ["note", true]);
   // Only a photo: then the quote below it is nothing that anybody has to see.
   w.box.answer(mails()[0]!.raw, { headers: unsure, words: "", files: [{ name: "a.png", contentType: "image/png", bytes: png() }] });

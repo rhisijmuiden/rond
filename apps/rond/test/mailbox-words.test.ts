@@ -54,6 +54,7 @@ const PROGRAMS: [name: string, language: "nl" | "en", between: string, quote?: b
   ["Thunderbird", "nl", "Op 21-12-2026 om 10:15 schreef Support:\n", true],
   ["Thunderbird, below", "nl", "Op 21-12-2026 om 10:15 schreef Support:\n", true, false],
   ["Thunderbird, below", "en", "On 21/12/2026 10:15, Support wrote:\n", true, false],
+  ["Thunderbird, below, and the mailbox has a name that Rond does not know", "nl", "Op 21-12-2026 om 10:15 schreef Geluidsdienst:\n", true, false],
   ["Mail for Windows", "nl", `Verzonden vanuit Mail voor Windows\n\nVan: Support\nVerzonden: maandag 21 december 2026 10:15\nAan: Jan Jansen\nOnderwerp: [#12] Geen geluid\n\n`],
   ["Outlook in German", "nl", "-----Ursprüngliche Nachricht-----\nVon: Support <support@example.com> \nGesendet: Montag, 21. Dezember 2026 10:15\nAn: Jan Jansen <jan@example.com>\nBetreff: [#12] Geen geluid\n\n"],
 ];
@@ -161,7 +162,7 @@ test("a link that Defender rewrote becomes the real one, and one that stands the
 });
 
 test("title and text of a new ticket", () => {
-  const make = (subject: string, text: string, files: boolean[] = [], language: "en" | "nl" = "nl") => words({ subject, text, name: "Anna Smit", files: files.map((picture) => ({ picture })) }, language);
+  const make = (subject: string, text: string, files: boolean[] = [], language: "en" | "nl" = "nl") => words({ opens: true, subject, text, name: "Anna Smit", files: files.map((picture) => ({ picture })) }, language);
   assert.deepEqual(make("FW: RE: Geen geluid", "Hij doet niets.\r\n\r\n[cid:image001.png@01DC]\r\n\r\nGroet"), { title: "Geen geluid", body: "Hij doet niets.\n\nGroet", cut: false });
   assert.deepEqual(make("", "\nHi\nDe lamp is stuk."), { title: "De lamp is stuk.", body: "Hi\nDe lamp is stuk.", cut: false }, "no subject: the first line that says something");
   assert.deepEqual(make("TV", "Het beeld is weg."), { title: "Het beeld is weg.", body: "TV\n\nHet beeld is weg.", cut: false }, "too short for a title, but nothing gets lost");
@@ -177,5 +178,7 @@ test("title and text of a new ticket", () => {
   const text = make("Lang", "a".repeat(MOST_TEXT + 1));
   assert.deepEqual([text.body.length, text.cut], [MOST_TEXT, true]);
   assert.equal(make("Lang", "a".repeat(MOST_TEXT)).cut, false);
-  assert.deepEqual(words({ text: "", name: "", files: [{ picture: true }] }, "en"), { title: "", body: "(only a picture)", cut: false }, "an answer has no title");
+  const answer = { opens: false, name: "", files: [{ picture: true }] };
+  assert.deepEqual(words({ ...answer, subject: null, text: "" }, "en"), { title: "", body: "(only a picture)", cut: false }, "an answer has no title");
+  assert.deepEqual(words({ ...answer, subject: "RE: Kapotte lamp", text: "" }, "en"), { title: "", body: "Kapotte lamp", cut: false }, "but it can have a subject of its own");
 });

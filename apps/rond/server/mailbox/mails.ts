@@ -3,7 +3,7 @@ import { HttpError, isStaff, oneLine, parseRoles, type GraphMessage, type Listed
 import { clean } from "../input.js";
 import { peopleById, type Person } from "../people.js";
 import { plainAddress } from "./place.js";
-import type { Mailbox } from "./state.js";
+import { at, type Mailbox } from "./state.js";
 import { isExchange, isStranger, type CheckReason, type World } from "./take.js";
 import { MOST_TEXT } from "./words.js";
 
@@ -57,9 +57,6 @@ export class Mails {
   private get db() {
     return this.platform.ctx.db;
   }
-  private at(minutes = 0) {
-    return new Date(Date.now() + minutes * 60_000).toISOString();
-  }
 
   /** Only that it is there: from here on it cannot be forgotten. What a stranger sent is finished with this. Gives whether it is news. */
   writeDown(mail: ListedMail) {
@@ -75,7 +72,7 @@ export class Mails {
         mail.id,
         mail.internetMessageId ?? null,
         mail.sentDateTime ?? null,
-        mail.receivedDateTime ?? this.at(),
+        mail.receivedDateTime ?? at(),
         sender,
         oneLine(mail.from?.emailAddress?.name ?? "").slice(0, 200) || null,
         oneLine(mail.subject ?? "").slice(0, 1000),
@@ -87,7 +84,7 @@ export class Mails {
 
   /** The oldest that is due. */
   next() {
-    return this.db.prepare("SELECT * FROM mail_in WHERE state = 'new' AND (next_try_at IS NULL OR next_try_at <= ?) ORDER BY received_at, id LIMIT 1").get(this.at()) as MailRow | undefined;
+    return this.db.prepare("SELECT * FROM mail_in WHERE state = 'new' AND (next_try_at IS NULL OR next_try_at <= ?) ORDER BY received_at, id LIMIT 1").get(at()) as MailRow | undefined;
   }
   attempt(id: number, tries: number, nextTryAt: string | null) {
     this.db.prepare("UPDATE mail_in SET tries = ?, next_try_at = ? WHERE id = ?").run(tries, nextTryAt, id);
@@ -142,7 +139,7 @@ export class Mails {
   cleanUp() {
     this.db
       .prepare("UPDATE mail_in SET state = 'quiet', reason = NULL, sender = NULL, sender_name = NULL, subject = NULL, text = NULL, detail = NULL WHERE state IN ('waiting', 'quiet') AND received_at < ? AND (state = 'waiting' OR reason IS NOT NULL)")
-      .run(this.at(-DAYS_ON_THE_LIST * 24 * 60));
+      .run(at(-DAYS_ON_THE_LIST * 24 * 60));
   }
 
   get waiting() {

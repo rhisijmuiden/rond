@@ -58,9 +58,11 @@ export function ids(headers: { name: string; value: string }[]) {
 /** An address to compare with. Only plain letters, looked at before they become small ones: other alphabets have letters that turn into ours. */
 export const plainAddress = (address: string | null | undefined) => (/^[!-?A-~]+@[!-?A-~]+$/.test(address ?? "") ? address!.toLowerCase() : null);
 
-const letters = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+export const letters = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 /** To compare a subject with a title. A title can begin with "Enc:" or "Ref:" itself, so on both sides. */
 const bare = (subject: string) => letters(plainSubject(subject));
+/** Whether a mail with this subject can be about the ticket with this title. */
+export const isAbout = (subject: string, title: string) => bare(subject).includes(bare(title));
 
 export function place(mail: MailToPlace, sender: Sender, known: Known): Place {
   const subject = plainSubject(mail.subject);
@@ -76,7 +78,7 @@ export function place(mail: MailToPlace, sender: Sender, known: Known): Place {
     if (nrs.length && !nrs.includes(ticket.id)) return { to: "wait", why: "whichReport", ticketId: ticket.id };
     // The subject was made into something else: he starts something new by answering an old mail.
     // (A subject of one or two letters says nothing: such a ticket got its first line as its title.)
-    if (!nrs.length && letters(subject).length > 2 && !letters(subject).includes(bare(ticket.title))) return { to: "new" };
+    if (!nrs.length && letters(subject).length > 2 && !isAbout(subject, ticket.title)) return { to: "new" };
   } else {
     // Other helpdesks also put "[#123]" in their subjects, so our title has to stand behind it, or nothing at all.
     ticket = nrs.map((n) => known.ticket(n)).find((t) => t && ["", bare(t.title)].includes(bare(subject.replace(`[#${t.id}]`, ""))));

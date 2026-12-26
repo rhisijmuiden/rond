@@ -4,7 +4,7 @@ import { oneLine } from "@rond/platform";
 import { clean } from "../input.js";
 import en from "../mail/texts/en.json";
 import nl from "../mail/texts/nl.json";
-import { plainSubject } from "./place.js";
+import { letters, plainSubject } from "./place.js";
 
 const TEXTS = { en, nl };
 export const MOST_TEXT = 20_000;
@@ -18,8 +18,6 @@ export const lineFor = (language: "en" | "nl", answer?: "reply" | "note") => {
   const { line } = TEXTS[language];
   return `-- ${answer ? `${line.type} ${line[answer]}` : line.type} --`;
 };
-
-const letters = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 
 // Always both languages: a mail can be passed on, and people change their language. A line that people have in their mailbox
 // stays here for good, also when the text becomes another one.
@@ -61,6 +59,7 @@ const DEVICE = new RegExp(
 // What Microsoft puts on top of a mail from somebody who does not write often ("first contact safety tip"): in a first mail, and above our line in a quote.
 const TIP = /^[\s>*|[]*(?:you don.?t often get e-?mail from|some people who received this message don.?t often get e-?mail from)\b/i;
 
+const QUOTED = /^\s*>/;
 const blank = (line: string) => !/[^\s>*|]/.test(line);
 const withoutLinks = (line: string) => line.replace(/<(?:https?|mailto):[^\s<>]*>|\[https?:[^\s\][]*\]/gi, "").trimEnd();
 const toText = (list: string[]) => list.join("\n").replace(/\n{3,}/g, "\n\n").trim();
@@ -188,14 +187,16 @@ export function newWords(text: string, { opens = false, ours = [] }: { opens?: b
   const answer = (words: string) => ({ text: hasWords(words) ? words : "", line, says });
 
   if (line) {
-    const above = toText(withoutDevice(withoutHeader(list.slice(0, at), mine)));
+    // With a ">" in front of our line, the lines with one right above it are of our mail too: the hidden preview line, or a header.
+    const top = QUOTED.test(list[at]) ? list.findLastIndex((line, i) => i < at && !QUOTED.test(line)) + 1 : at;
+    const above = toText(withoutDevice(withoutHeader(list.slice(0, top), mine)));
     if (hasWords(above)) return answer(above);
     // Nothing left, and what went was not certainly a header ("Times: / From: 10:00 / To: 12:00"): then it is what he wrote.
     const gone = list.slice(0, at);
     const header = gone.some(mine) || gone.filter((line) => FIELD.test(line)).length > 2 || (WROTE.test(gone.join(" ")) && WHEN.test(gone.join(" ")));
     if (!header && hasWords(toText(withoutDevice([...gone])))) return answer(toText(gone));
     // Typed below or between: only certain when the quoted lines have a ">" in front.
-    return answer(/^\s*>/.test(list[at]) ? toText(withoutDevice(list.slice(at).filter((line) => !/^\s*>/.test(line)))) : "");
+    return answer(QUOTED.test(list[at]) ? toText(withoutDevice(list.slice(at).filter((line) => !QUOTED.test(line)))) : "");
   }
   if (opens) return answer(toText(withoutDevice([...list]))); // a phone writes under its first mail as well
   const start = quoteStart(list, mine);
@@ -218,20 +219,20 @@ const withoutPlaces = (text: string) =>
 type Sent = { picture: boolean }[];
 
 /**
- * What people read in Rond: the text, and with a `subject` (a new ticket) the title. Nobody can change a title, so it has to be
- * right at once. What is between brackets is all that Rond says itself. `cut`: it was too long, the rest is only in the mailbox.
+ * What people read in Rond: the text, and when it `opens` a ticket the title. Nobody can change a title, so it has to be right
+ * at once. What is between brackets is all that Rond says itself. `cut`: it was too long, the rest is only in the mailbox.
  */
-export function words(mail: { subject?: string; text: string; name: string; files: Sent }, language: "en" | "nl"): { title: string; body: string; cut: boolean } {
+export function words(mail: { opens: boolean; subject: string | null; text: string; name: string; files: Sent }, language: "en" | "nl"): { title: string; body: string; cut: boolean } {
   const say = TEXTS[language].byMail;
   const subject = oneLine(plainSubject(mail.subject ?? ""));
   let title = "";
   let body = withoutPlaces(clean(mail.text)).trim();
-  if (mail.subject !== undefined) {
+  if (mail.opens) {
     const first = body.split("\n").map(oneLine).find((line) => line.length >= 3);
     title = atMost(subject.length >= 3 ? subject : (first ?? say.untitled.replace("{{name}}", mail.name)), MOST_TITLE);
-    // Too long for a title, or too short to be one: then the subject stands above the text, so that nothing of it is lost.
-    if (title !== subject && /[\p{L}\p{N}]/u.test(subject)) body = `${subject}\n\n${body}`.trim();
   }
+  // No title, too long for one, or too short to be one: then the subject stands above the text, so that nothing of it is lost.
+  if (title !== subject && /[\p{L}\p{N}]/u.test(subject)) body = `${subject}\n\n${body}`.trim();
   if (!body) body = !mail.files.length ? say.onlySubject : mail.files.every((file) => file.picture) ? say.onlyPicture : say.onlyFile;
   return { title, body: atMost(body, MOST_TEXT), cut: body.length > MOST_TEXT };
 }

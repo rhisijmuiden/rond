@@ -52,6 +52,9 @@ interface Progress {
 }
 const NO_PROGRESS: Progress = { lastOkAt: null, failingSince: null, error: null, inARow: 0, nextAt: null, inbox: null, opens: null, othersClosed: null, alerted: false, news: false, newsAt: null };
 
+/** Now, or so many minutes from now. */
+export const at = (minutes = 0) => new Date(Date.now() + minutes * MINUTE).toISOString();
+
 export class Mailbox {
   constructor(private platform: Platform) {}
 
@@ -60,9 +63,6 @@ export class Mailbox {
   }
   private get graph() {
     return this.platform.mail.graph;
-  }
-  private at(minutes = 0) {
-    return new Date(Date.now() + minutes * MINUTE).toISOString();
   }
 
   get choice(): Choice {
@@ -116,14 +116,14 @@ export class Mailbox {
   async turnOn(by: string | null, { categoryId = this.choice.categoryId, own }: { categoryId?: number | null; own?: string[] }) {
     const address = this.ready();
     this.mustBeOpenCategory(categoryId);
-    const startAt = this.at();
+    const startAt = at();
     const other = by === address ? null : by;
-    let found: Partial<Progress> = { error: "mailbox_denied", failingSince: startAt, inARow: 1, nextAt: this.at(AGAIN_REFUSED[0]) };
+    let found: Partial<Progress> = { error: "mailbox_denied", failingSince: startAt, inARow: 1, nextAt: at(AGAIN_REFUSED[0]) };
     try {
       const { total } = await this.graph.inbox(address);
       const { tooWide, ...others } = await this.others(other);
       if (tooWide) throw new HttpError(400, "mailbox_too_wide", tooWide);
-      found = { inbox: total, ...others, lastOkAt: this.at(), nextAt: this.at() };
+      found = { inbox: total, ...others, lastOkAt: at(), nextAt: at() };
     } catch (err) {
       // Permission takes up to two hours to get through at Microsoft. Then the first look that works does the rest.
       if ((err as HttpError).code !== "mailbox_denied") throw err;
@@ -203,15 +203,15 @@ export class Mailbox {
       const nth = refused === (error === "mailbox_denied") ? inARow + 1 : 1;
       const waits = refused ? AGAIN_REFUSED : AGAIN;
       const wait = Math.min(Math.max(waits[Math.min(nth, waits.length) - 1]!, (failure.retryAfterS ?? 0) / 60), MOST_WAIT);
-      const since = failingSince ?? this.at();
+      const since = failingSince ?? at();
       // Not while Microsoft still has to let Rond in: whoever turned it on knows that.
       const tell = !alerted && lastOkAt !== null && Date.now() - Date.parse(since) >= ALERT_AFTER;
-      this.note({ error: failure.code, failingSince: since, inARow: nth, nextAt: this.at(wait), alerted: alerted || tell });
+      this.note({ error: failure.code, failingSince: since, inARow: nth, nextAt: at(wait), alerted: alerted || tell });
       if (tell) await this.alert("down");
       return;
     }
     const tellNews = news && !(newsAt && Date.now() - Date.parse(newsAt) < DAY);
-    this.note({ lastOkAt: this.at(), failingSince: null, error: null, inARow: 0, nextAt: this.at(1), alerted: false, ...(tellNews ? { news: false, newsAt: this.at() } : {}) });
+    this.note({ lastOkAt: at(), failingSince: null, error: null, inARow: 0, nextAt: at(1), alerted: false, ...(tellNews ? { news: false, newsAt: at() } : {}) });
     if (alerted) await this.alert("up");
     if (tellNews) await this.alert("waits");
   }
