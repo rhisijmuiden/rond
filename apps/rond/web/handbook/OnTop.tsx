@@ -12,7 +12,7 @@ import { useChange } from "./StillRight";
 /** What has to be known before somebody reads on, with what can be done about it. */
 const Box = ({ warns, children, actions }: { warns?: boolean; children: ReactNode; actions: ReactNode }) => (
   <div className={cx("mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-3 rounded-[10px] px-4 py-3 print:hidden", warns ? "bg-warn-soft" : "bg-surface-2")}>
-    <p className="min-w-0 flex-[1_1_260px] [overflow-wrap:anywhere]">{children}</p>
+    <p className="min-w-0 flex-[1_1_200px] [overflow-wrap:anywhere]">{children}</p>
     <div className="flex flex-wrap gap-2.5">{actions}</div>
   </div>
 );

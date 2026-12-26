@@ -101,7 +101,27 @@
       "onlyYou": "Alleen jij ziet het.",
       "discard": "Weggooien",
       "discardTitle": "Weggooien wat je schreef?",
-      "discardText": "Het artikel zelf blijft zoals het is. Je krijgt je tekst niet terug."
+      "discardText": "Het artikel zelf blijft zoals het is. Je krijgt je tekst niet terug.",
+      "publish": "Plaatsen",
+      "later": "Later verder",
+      "alsoCalledHint": "Andere woorden waar mensen op zoeken.",
+      "needTitle": "Geef het artikel eerst een titel.",
+      "status": {
+        "begun": "Je schrijft in een concept.",
+        "resumed": "Je schreef hier nog aan.",
+        "saving": "Bezig met bewaren",
+        "saved": "Concept bewaard.",
+        "waiting": "Nog niet bewaard. Laat deze pagina open: je tekst gaat mee zodra het kan.",
+        "refused": "Niet bewaard."
+      },
+      "publishing": "Bezig met plaatsen",
+      "notYetOut": "Nog niet geplaatst. Laat deze pagina open: het gebeurt zodra het kan.",
+      "pictures_one": "Wacht op {{count}} plaatje",
+      "pictures_other": "Wacht op {{count}} plaatjes",
+      "gone": "Iemand heeft dit artikel intussen verwijderd. Je tekst staat er nog: als je hem plaatst, wordt het een nieuw artikel.",
+      "too_one": "{{names}} schrijft ook in dit artikel.",
+      "too_other": "{{names}} schrijven ook in dit artikel.",
+      "discardNew": "Je krijgt je tekst niet terug."
     },
     "secret": "lijkt op een wachtwoord. Iedereen met een rol kan dit lezen.",
     "edit": "Bewerken",
@@ -174,7 +194,26 @@
       "bySomebody": "Dit staat er nog niet. Iemand miste het {{ago}}.",
       "busy": "{{name}} is er al mee bezig."
     },
-    "missing": { "title": "Dit artikel bestaat niet", "text": "Het is verwijderd, of het adres klopt niet.", "back": "Naar het handboek" }
+    "missing": { "title": "Dit artikel bestaat niet", "text": "Het is verwijderd, of het adres klopt niet.", "back": "Naar het handboek" },
+    "other": {
+      "title": "Je schreef verder op een ander scherm",
+      "text": "Er zijn nu twee teksten. Met welke wil je verder? De andere gaat weg.",
+      "this": "Op dit scherm",
+      "that": "Op het andere scherm",
+      "take": "Neem die tekst",
+      "keep": "Houd deze tekst"
+    },
+    "difference": {
+      "title": "Wat er intussen veranderde",
+      "by": "{{name}} plaatste een nieuwe versie terwijl jij schreef.",
+      "bySomebody": "Iemand plaatste een nieuwe versie terwijl jij schreef.",
+      "theirs": "Dit is er veranderd. Je eigen tekst staat eronder.",
+      "mine": "Dit is er anders in jouw tekst.",
+      "take": "Zet in je tekst wat je hiervan wilt houden.",
+      "taken": "Ik heb dit overgenomen",
+      "publish": "Plaats die van mij",
+      "kept": "Plaats je die van jou, dan blijft de andere bij de vorige versies staan."
+    }
   },
   "links": { "title": "Links", "onlyHere": "Alleen op ons netwerk" },
   "errors": {

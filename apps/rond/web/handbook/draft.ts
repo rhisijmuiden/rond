@@ -218,7 +218,8 @@ function newWriting(userId: number, place: string, copy: Copy, start: Text | nul
         const error = await solve(refusal).then((solved) => (solved ? null : refusal), (e: unknown) => e);
         if (!error || !goesOn()) continue;
         stop(error);
-        if (error instanceof ApiError && error.code === "article_changed") void refreshLive(HANDBOOK);
+        // Somebody published it, or deleted it: then it has no category any more.
+        if (error instanceof ApiError && ["article_changed", "category_unknown"].includes(error.code)) void refreshLive(HANDBOOK);
       }
     }
     if (!canGo()) return;

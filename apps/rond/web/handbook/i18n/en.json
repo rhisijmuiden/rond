@@ -101,7 +101,27 @@
       "onlyYou": "Only you can see it.",
       "discard": "Throw away",
       "discardTitle": "Throw away what you wrote?",
-      "discardText": "The article itself stays as it is. You cannot get your text back."
+      "discardText": "The article itself stays as it is. You cannot get your text back.",
+      "publish": "Publish",
+      "later": "Finish later",
+      "alsoCalledHint": "Other words that people search for.",
+      "needTitle": "Give the article a title first.",
+      "status": {
+        "begun": "You are writing in a draft.",
+        "resumed": "You were still writing here.",
+        "saving": "Saving",
+        "saved": "Draft saved.",
+        "waiting": "Not saved yet. Leave this page open: your text goes along as soon as it can.",
+        "refused": "Not saved."
+      },
+      "publishing": "Publishing",
+      "notYetOut": "Not published yet. Leave this page open: it happens as soon as it can.",
+      "pictures_one": "Waiting for {{count}} picture",
+      "pictures_other": "Waiting for {{count}} pictures",
+      "gone": "Somebody deleted this article in the meantime. Your text is still here: when you publish it, it becomes a new article.",
+      "too_one": "{{names}} is writing in this article too.",
+      "too_other": "{{names}} are writing in this article too.",
+      "discardNew": "You cannot get your text back."
     },
     "secret": "looks like a password. Everyone with a role can read this.",
     "edit": "Edit",
@@ -174,7 +194,26 @@
       "bySomebody": "This is not written yet. Somebody missed it {{ago}}.",
       "busy": "{{name}} is writing it already."
     },
-    "missing": { "title": "This article does not exist", "text": "It was deleted, or the address is not right.", "back": "To the handbook" }
+    "missing": { "title": "This article does not exist", "text": "It was deleted, or the address is not right.", "back": "To the handbook" },
+    "other": {
+      "title": "You went on writing on another screen",
+      "text": "There are two texts now. Which one do you want to go on with? The other one goes.",
+      "this": "On this screen",
+      "that": "On the other screen",
+      "take": "Take that text",
+      "keep": "Keep this text"
+    },
+    "difference": {
+      "title": "What changed in the meantime",
+      "by": "{{name}} published a new version while you were writing.",
+      "bySomebody": "Somebody published a new version while you were writing.",
+      "theirs": "This is what they changed. Your own text is below it.",
+      "mine": "This is what is different in your text.",
+      "take": "Put in your text what you want to keep of this.",
+      "taken": "I have taken this over",
+      "publish": "Publish mine",
+      "kept": "When you publish yours, the other one stays among the earlier versions."
+    }
   },
   "links": { "title": "Links", "onlyHere": "Only on our network" },
   "errors": {
