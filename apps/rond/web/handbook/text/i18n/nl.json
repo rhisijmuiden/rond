@@ -1,5 +1,50 @@
 {
   "articleText": {
-    "label": "Tekst van het artikel"
+    "label": "Tekst van het artikel",
+    "careful": "Let op",
+    "need": "Dit heb je nodig",
+    "copy": "Kopieer",
+    "copyCommand": "Kopieer de opdracht",
+    "picture": "Plaatje",
+    "enlarge": "Vergroot het plaatje",
+    "step": "Stap {{step}}.",
+    "unknown": "Er staat iets in dit artikel dat deze versie van Rond niet kent. Laad de pagina opnieuw.",
+    "parts": {
+      "purpose": "Waar is het voor?",
+      "inside": "Zo zit het in elkaar",
+      "place": "Waar staat het?",
+      "broken": "Als het niet werkt",
+      "worked": "Zo weet je dat het gelukt is",
+      "stuck": "Lukt het niet?"
+    },
+    "hints": {
+      "start": "Begin hier met schrijven",
+      "explanation": "Eén of twee zinnen voor iemand die er nooit van gehoord heeft",
+      "purpose": "Wat gaat er mis als dit er niet is?",
+      "inside": "Uit welke delen bestaat het, en wat praat met wat? Een schermafbeelding kun je hier zo plakken",
+      "place": "Adres, kast of kamer, en wie je toegang kan geven",
+      "broken": "Waar kijk je het eerst, en wie weet er meer van?",
+      "howto": "Wanneer heb je dit nodig?",
+      "need": "Wat moet je bij de hand hebben?",
+      "first": "Wat doe je als eerste? Een schermafbeelding kun je er zo bij plakken",
+      "next": "En dan?",
+      "last": "En als laatste?",
+      "worked": "Wat zie of hoor je als het werkt?",
+      "stuck": "Wie kan er helpen, en hoe bereik je die?",
+      "tick": "Wat moet er gedaan zijn?",
+      "command": "Typ of plak hier de opdracht",
+      "what": "Wat",
+      "address": "Adres"
+    },
+    "changes": {
+      "title": "Titel",
+      "alsoCalled": "Heet ook wel",
+      "kind": "Soort",
+      "explanation": "Uitleg",
+      "howto": "How-to",
+      "none": "Er is niets anders.",
+      "same_one": "1 stuk is hetzelfde gebleven",
+      "same_other": "{{count}} stukken zijn hetzelfde gebleven"
+    }
   }
 }

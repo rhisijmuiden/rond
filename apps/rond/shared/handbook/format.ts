@@ -60,7 +60,8 @@ export function safeHref(href: unknown): string | null {
   } catch {
     return null;
   }
-  return SCHEMES.has(url.protocol) && !url.username && !url.password ? url.href : null;
+  // The browser writes an "é" as six characters: what goes in has to fit when it comes out too.
+  return SCHEMES.has(url.protocol) && !url.username && !url.password && url.href.length <= LIMITS.href ? url.href : null;
 }
 
 type Attr = (value: unknown) => unknown;
