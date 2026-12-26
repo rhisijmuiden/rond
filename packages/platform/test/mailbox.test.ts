@@ -309,9 +309,16 @@ test("can the app open other mailboxes too?", async () => {
   assert.deepEqual(await outcome(mail.opens("jan@example.com")), ["mailbox_denied", false], "that does not say that the other one is closed");
 });
 
-test("not to another place, whatever the answer says", async () => {
+test("not to another place, whatever the answer says", async ({ mock }) => {
+  const { graph: mail } = t.p.mail;
   const { id } = graph.mailbox.deliver();
   graph.mailbox.play(/./, [302, "", { location: `${graph.base}/graph/v1.0/users/${BOX}/messages/${id}?$select=id` }]);
-  assert.deepEqual(await outcome(t.p.mail.graph.read(BOX, id)), busy);
+  assert.deepEqual(await outcome(mail.read(BOX, id)), busy);
   assert.equal(graph.mailbox.asked.length, 1);
+  const asked = mock.method(globalThis, "fetch").mock;
+  await outcome(mail.file(BOX, "a/../b", "c?d", 5));
+  await outcome(mail.files(BOX, "a/../b"));
+  await outcome(mail.read(BOX, "a/../b"));
+  const [file, files, read] = asked.calls.map(({ arguments: [url] }) => String(url).split("/messages/")[1]!);
+  assert.deepEqual([file, files!.split("?")[0], read!.split("?")[0]], ["a%2F..%2Fb/attachments/c%3Fd/$value", "a%2F..%2Fb/attachments", "a%2F..%2Fb"]);
 });
