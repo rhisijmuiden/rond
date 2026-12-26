@@ -124,7 +124,7 @@ test("a mail that opens a ticket keeps what somebody passed on, without the line
 });
 
 test("a strange text does not keep the server busy", () => {
-  const pieces = [" ", "\n", ":", ": ", "a ", "a:\n", "a@b.nl ", "<", ">", "* ", "-", "_", "[cid:", "<https:", "1 ", "12-12-2026 ", "\u034f", "Van: a@b.example\n", "Op 12-12-2026 10:15 schreef a@b.example\n", "wrote:\n", "sent from iphone ", "---- a wrote ----\n", "Rond: typ je antwoord boven deze regel. "];
+  const pieces = [" ", "\n", ":", ": ", "a ", "a:\n", "a@b.example ", "<", ">", "* ", "-", "_", "[cid:", "<https:", "1 ", "12-12-2026 ", "\u034f", "Van: a@b.example\n", "Op 12-12-2026 10:15 schreef a@b.example\n", "wrote:\n", "sent from iphone ", "---- a wrote ----\n", "Rond: typ je antwoord boven deze regel. "];
   for (const piece of pieces) {
     const text = piece.repeat(Math.ceil(60_000 / piece.length));
     for (const mail of [text, `${text}\n${lineFor("nl")}\n${text}`, `${text}\nVan: x\nAan: y\nOnderwerp: z\n`]) {
