@@ -83,7 +83,8 @@ function Fields({ categories, mine }: { categories: Category[]; mine: TicketSumm
   const [found, setFound] = useState<Sent | null>(null);
 
   const category = categories.find((c) => c.id === draft.categoryId);
-  const title = draft.title.trim();
+  // As the server keeps it (`oneLine` in @rond/platform), or a report whose answer got lost is not found back below.
+  const title = draft.title.replace(/\p{Bidi_Control}/gu, "").replace(/[\s\p{Cc}]+/gu, " ").trim();
   const body = draft.body.trim();
   const tooLong = (text: string, max: number) => text.length > max && t("report.tooLong", { length: text.length, max });
   const wrong = {

@@ -197,11 +197,11 @@ Only when outgoing mail is turned on. In the language of the reader, with a link
 | Moved to another category while nobody works on it (no assignee, no helpers) | Who gets the new category, those with `mailNew` on, except who already hears about it through the old one. As with a new report, it is chosen as if the person who reported it is not there. Unless they move it themselves: who moves it to a category of their own wants to do it, and then nobody else hears about it |
 | Assigned to you by someone else, asked for help | That person |
 | Taken or assigned for the first time, reply, question, closed | The reporter |
-| Reply of the reporter, reopened | Assignee and helpers. No assignee: also who can take it, as with a new report, chosen as if whoever replies or reopens is not there, and then the mail says that it is free. A reply also goes to the colleague who wrote there last: it can be the answer to them |
+| Reply of the reporter, reopened | Assignee and helpers. No assignee: also who can take it, as with a new report, chosen as if whoever replies or reopens is not there, and then the mail says that it is free. A reply also goes to who can have asked for it |
 | Closed by the reporter or by a colleague | Assignee and helpers: there is nothing left to do, with the last reply when there is one. Who reported it gets the mail for the reporter instead |
-| Note | Assignee and helpers, and the colleague who wrote there last |
+| Note | Assignee and helpers, and who can have asked for it |
 
-"The colleague who wrote there last" is somebody else than the writer, and only about what the writer can read: a reporter without a role does not answer a note. What the reporter said does not count for a note.
+"Who can have asked for it" is every colleague who wrote something there since the writer last did, or else the one who wrote last. They do not have to work on it. Whoever had the ticket or helped, and is done with it, only counts with what they wrote after that. Only what the writer can read counts: a reporter without a role does not answer a note. What the reporter said does not count for a note.
 
 Assignees and helpers without a role do not count: a closed ticket can still have them. One change gives nobody more than one mail. When staff reopens a ticket, the reporter gets the text as a reply, unless that reply was in already. Mail goes to the address of the account, or else to the user name when that is an address.
 

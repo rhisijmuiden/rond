@@ -1,5 +1,5 @@
 import { isStaff, parseRoles, type Db } from "@rond/platform";
-import { goesTo, mailAddress, peopleById } from "../people.js";
+import { candidates, goesTo, mailAddress, peopleById } from "../people.js";
 import { maySee } from "../ticket-rules.js";
 import { categoryNames, findTicket, helperIds, type StoredEvent } from "../ticket-view.js";
 import { mailHtml, type MailParts } from "./layout.js";
@@ -61,9 +61,10 @@ export function renderMail(db: Db, kind: MailKind, ids: { userId: number; ticket
   // Or it is new here, and only comes to them because whoever gets this category reported it.
   const thisOnce = (kind === "new" || kind === "moved") && !goesTo(db)(event?.categoryId ?? ticket.categoryId).some((p) => p.id === reader.id);
   const reason = thisOnce || (answered && !worksOnIt) ? "returned" : kind === "returned" && worksOnIt ? "note" : kind;
+  const canTakeIt = answered && free && candidates(db, ticket.categoryId, [authorId]).includes(reader.id);
   // Or this can be the answer to them.
   const wrote =
-    (kind === "answer" || kind === "note") && !worksOnIt && !!db.prepare("SELECT 1 FROM ticket_messages WHERE ticket_id = ? AND author_id = ? AND kind != 'event' AND id < ?").get(ticket.id, reader.id, ids.messageId);
+    (kind === "answer" || kind === "note") && !worksOnIt && !canTakeIt && !!db.prepare("SELECT 1 FROM ticket_messages WHERE ticket_id = ? AND author_id = ? AND kind != 'event' AND id < ?").get(ticket.id, reader.id, ids.messageId);
 
   const heading = fill(texts[kind].heading);
   const text = fill(texts[kind].text);

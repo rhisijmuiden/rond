@@ -28,7 +28,10 @@ const PORT = { starttls: 587, tls: 465, none: 25 };
 
 export function MailPage() {
   const { t } = useTranslation();
-  const form = useSettingsForm<MailConfig>("/api/settings/mail", { along: { auth: ["host", "port", "security", "minTlsVersion", "verifyCertificate"] } });
+  const form = useSettingsForm<MailConfig>("/api/settings/mail", {
+    // Who turns off the check on the certificate does that for the server on the screen, not for the next one of a colleague.
+    along: { auth: ["host", "port", "security", "minTlsVersion", "verifyCertificate"], verifyCertificate: ["host", "port", "security"] },
+  });
   const { saved, draft: cfg, change, dirty, busy, run } = form;
   const [testTo, setTestTo] = useState("");
   const [noAddress, setNoAddress] = useState(false);

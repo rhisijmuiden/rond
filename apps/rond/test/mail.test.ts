@@ -229,7 +229,7 @@ test("an answer about a report that nobody has does not say that it is with you"
   assert.match(textFor(helper), /omdat je aan deze melding werkt\.$/, "so does who was asked for help");
 });
 
-test("who wrote there last hears the answer, also without working on it", async () => {
+test("whoever asked something hears the answer, also without working on it", async () => {
   const id = await report(jan);
   await act(fixer, id, "take");
   const mails = (who: Somebody, body: string, more = {}, about = id) => mailsAfter(() => act(who, about, "messages", { body, ...more }));
@@ -241,12 +241,25 @@ test("who wrote there last hears the answer, also without working on it", async 
   assert.match(textFor(fixer), /\nYou get this mail because you are working on this report\.$/);
   assert.deepEqual(await mails(admin, "Is it on the list?", { note: true }), { fixer: "boss wrote a note", lead: "boss wrote a note" });
   assert.deepEqual(await mails(jan, "Anyone?"), { fixer: "jan replied", lead: "jan replied" }, "a note is not what the reporter answers");
-  assert.deepEqual(await mails(fixer, "Not before Monday", { note: true }), { boss: "fixer wrote a note" });
+  assert.deepEqual(await mails(fixer, "Not before Monday", { note: true }), { boss: "fixer wrote a note", lead: "fixer wrote a note" }, "both asked something");
   assert.equal(textFor(admin), `fixer wrote a note\n\nOnly fixers can read it.\n\n> Not before Monday\n\n${wrote}`);
   await mails(fixer, "It is on its way");
   assert.deepEqual(await mails(jan, "Great"), { fixer: "jan replied" }, "that is an answer to the fixer");
   t.p.ctx.db.prepare("UPDATE users SET roles = '[]' WHERE id = ?").run(admin.id);
   assert.deepEqual(await mails(fixer, "It is here", { note: true }), { lead: "fixer wrote a note" }, "whoever has no role any more does not count");
+
+  await mails(lead, "And the right one?", { waiting: true });
+  await mails(fixer, "I will be there this afternoon");
+  assert.deepEqual(await mails(jan, "That one works"), { fixer: "jan replied", lead: "jan replied" }, "also when a colleague wrote something after the question");
+  await mails(lead, "Good");
+  assert.deepEqual(await mails(jan, "Thanks"), { fixer: "jan replied", lead: "jan replied" });
+  assert.deepEqual(await mails(helper, "Can I close it?", { note: true }), { fixer: "helper wrote a note", lead: "helper wrote a note" });
+  await mails(fixer, "I will do that");
+  await mails(lead, "Please do");
+  await mails(jan, "Bye");
+  assert.deepEqual(await mails(jan, "And thanks"), { fixer: "jan replied", lead: "jan replied" }, "who wrote last");
+  await mails(fixer, "You are welcome");
+  assert.deepEqual(await mails(jan, "Bye again"), { fixer: "jan replied" }, "nobody else asked anything since");
 
   const free = await report(jan, { title: "Nobody has this one" });
   await mails(lead, "Since when?", { waiting: true }, free);
@@ -261,10 +274,62 @@ test("the same about a report of a colleague", async () => {
   assert.deepEqual(await mailsAfter(() => act(helper, id, "messages", { body: "USB-C" })), { fixer: "helper replied" });
   await act(helper, id, "release");
   await act(fixer, id, "take");
+  await act(helper, id, "messages", { body: "Any news?" });
   assert.deepEqual(await mailsAfter(() => act(fixer, id, "messages", { body: "Must be the cable", note: true })), {}, "no answer to what they said as the reporter");
   await act(helper, id, "messages", { body: "When?", note: true });
   assert.deepEqual(await mailsAfter(() => act(fixer, id, "messages", { body: "Today", note: true })), { helper: "fixer heeft een notitie geschreven" });
   assert.match(textFor(helper), /\nJe krijgt deze mail omdat je hier zelf iets schreef\.$/);
+});
+
+test("whoever is done with it hears nothing more, until they write something again", async () => {
+  const id = await report(jan);
+  const mails = (who: Somebody, body: string, more: object = { note: true }) => mailsAfter(() => act(who, id, "messages", { body, ...more }));
+  const assign = (to: Somebody) => ok(lead("PUT", `/api/tickets/${id}/assignee`, { userId: to.id }));
+  await act(fixer, id, "take");
+  await mails(lead, "Which one?", { waiting: true });
+  await mails(fixer, "And since when?", { waiting: true });
+  await assign(helper);
+  assert.deepEqual(await mails(jan, "The left one, since Friday", {}), { helper: "jan heeft gereageerd", lead: "jan replied" }, "it was the fixer's, and the lead never had it");
+  assert.deepEqual(await mails(helper, "Ordered"), { lead: "helper wrote a note" });
+  await mails(fixer, "Look in the cupboard first");
+  assert.deepEqual(await mails(helper, "Found it"), { fixer: "helper wrote a note" });
+
+  await act(helper, id, "helpers", { userId: fixer.id });
+  await mails(fixer, "Shall I bring it?");
+  await ok(fixer("DELETE", `/api/tickets/${id}/helpers/${fixer.id}`));
+  assert.deepEqual(await mails(helper, "No, I am there"), { lead: "helper wrote a note" }, "stopped helping");
+
+  await act(helper, id, "release");
+  assert.deepEqual(await mails(lead, "Who can do this?"), {}, "gave it back");
+  await mails(helper, "It only needs a new plug");
+  await act(fixer, id, "take");
+  assert.deepEqual(await mails(fixer, "I have one"), { helper: "fixer heeft een notitie geschreven", lead: "fixer wrote a note" }, "wrote that after giving it back");
+  await assign(helper);
+  await mails(fixer, "It is on your desk");
+  await assign(lead);
+  assert.deepEqual(await mails(lead, "It works again"), { fixer: "lead wrote a note" }, "the last change of hands was not theirs");
+});
+
+test("whoever can take it hears how to turn that off, also when they wrote something there", async () => {
+  const id = await report(jan);
+  const mails = (who: Somebody, body: string) => mailsAfter(() => act(who, id, "messages", { body }));
+  await mails(fixer, "Since when?");
+  assert.deepEqual(await mails(jan, "Friday"), { fixer: "jan replied", helper: "jan heeft gereageerd" });
+  assert.match(textFor(fixer), /\nYou get this mail because you can take this report\. You can turn off mail about new reports in Rond, under Team\.$/);
+  await ok(fixer("PUT", "/api/team/me", { mailNew: false }));
+  assert.deepEqual(await mails(jan, "Anyone?"), { fixer: "jan replied", helper: "jan heeft gereageerd" });
+  const asked = /\nYou get this mail because you wrote something here yourself\.$/;
+  assert.match(textFor(fixer), asked);
+  await ok(fixer("PUT", "/api/team/me", { mailNew: true }));
+  await act(helper, id, "take");
+  assert.deepEqual(await mails(jan, "Great"), { fixer: "jan replied", helper: "jan heeft gereageerd" });
+  assert.match(textFor(fixer), asked, "somebody has it");
+
+  await ok(helper("PUT", "/api/team/me", { categoryIds: [2] }));
+  const own = await report(helper, { categoryId: 2 });
+  await act(fixer, own, "messages", { body: "Since when?" });
+  assert.deepEqual(await mailsAfter(() => act(helper, own, "messages", { body: "Friday" })), { fixer: "helper replied" });
+  assert.match(textFor(fixer), /\nYou get this mail because you can take this report\./, "nobody else in that category");
 });
 
 test("nobody on it: a reply goes to who gets new reports", async () => {

@@ -1,9 +1,9 @@
 import { HttpError, type Db } from "@rond/platform";
 import type { AttachmentStore } from "./attachments.js";
 import type { Notice, Outbox } from "./mail/outbox.js";
-import { goesTo, staffIds, wantsMailAboutNew } from "./people.js";
+import { candidates, staffIds } from "./people.js";
 import type { Status } from "./ticket-rules.js";
-import { findTicket, helperIds, type EventType, type StoredEvent, type TicketRow } from "./ticket-view.js";
+import { findTicket, helperIds, type EventType, type Message, type StoredEvent, type TicketRow } from "./ticket-view.js";
 
 const MAX_REPORTS_PER_HOUR = 20;
 /** Replies, closing and reopening, over all tickets of someone without a role: every one of them mails people. */
@@ -47,7 +47,7 @@ export class TicketWork {
       .run(report.title, report.body, report.categoryId, reporterId, now());
     const id = Number(lastInsertRowid);
     this.attachments.claim(report.attachmentIds, reporterId, id, null);
-    this.outbox.add(id, null, reporterId, ["new", this.candidates(report.categoryId, [reporterId])]);
+    this.outbox.add(id, null, reporterId, ["new", candidates(this.db, report.categoryId, [reporterId])]);
     return id;
   }
 
@@ -61,11 +61,12 @@ export class TicketWork {
     if (this.earlier(t, byId, kind, message) && (message.attachmentIds.length > 0 || status === t.status)) return;
 
     this.notTooMany(byId);
+    const asked = this.whoAsked(t, byId);
     const id = this.addMessage(t.id, byId, kind, message.body, message.attachmentIds);
-    if (message.note) return this.outbox.add(t.id, id, byId, ["note", [...this.onIt(t), this.wroteLast(t, byId)]]);
+    if (message.note) return this.outbox.add(t.id, id, byId, ["note", [...this.onIt(t), ...asked]]);
 
     this.setStatus(t.id, status);
-    if (byReporter) this.outbox.add(t.id, id, byId, ["answer", [...this.onItOrCandidates(t, byId), this.wroteLast(t, byId)]]);
+    if (byReporter) this.outbox.add(t.id, id, byId, ["answer", [...this.onItOrCandidates(t, byId), ...asked]]);
     else this.outbox.add(t.id, id, byId, [message.waiting ? "question" : "reply", [t.reporterId]]);
   }
 
@@ -86,7 +87,7 @@ export class TicketWork {
     const hadIt: Notice = ["madeFree", byId === null ? [] : [t.assigneeId]];
     // Who helps has to know that nobody has it any more. The others are chosen as if who had it and who gives it back are
     // not there: when they are the only one in the category, nobody else would hear it.
-    this.outbox.add(t.id, event, byId, hadIt, ["returned", [...helperIds(this.db, t.id), ...this.candidates(t.categoryId, [t.assigneeId, byId])]]);
+    this.outbox.add(t.id, event, byId, hadIt, ["returned", [...helperIds(this.db, t.id), ...candidates(this.db, t.categoryId, [t.assigneeId, byId])]]);
   }
 
   /** `body` becomes a note, also for the others who work on it. */
@@ -118,9 +119,9 @@ export class TicketWork {
     const event = this.addEvent(t.id, byId, { type: "category", categoryId });
     if (this.onIt(t).length > 0) return;
     // It is still free, and now up to other people. Whoever is in the old category as well has already heard about it.
-    const known = this.candidates(t.categoryId);
+    const known = candidates(this.db, t.categoryId);
     // As if who reported it is not there, like with a new report. Unless they move it themselves: then they want to do it.
-    this.outbox.add(t.id, event, byId, ["moved", this.candidates(categoryId, byId === t.reporterId ? [] : [t.reporterId]).filter((id) => !known.includes(id))]);
+    this.outbox.add(t.id, event, byId, ["moved", candidates(this.db, categoryId, byId === t.reporterId ? [] : [t.reporterId]).filter((id) => !known.includes(id))]);
   }
 
   setUrgent(t: TicketRow, urgent: boolean, byId: number) {
@@ -232,29 +233,40 @@ export class TicketWork {
     return [t.assigneeId, ...helperIds(this.db, t.id)].filter((id) => working.has(id));
   }
   /**
-   * The colleague who wrote here last, of what this person can read. What comes after that can be the answer to them, also
-   * when they do not work on it. A reply of the reporter does not count: a note is no answer to that.
+   * The colleagues who can have asked for what this person says now, also when they do not work on it: who wrote something
+   * since this person did, or else who wrote last. Whoever had it or helped, and is done with it, left their questions to
+   * the others. Only what this person can read counts, and not what the reporter said: a note is no answer to that.
    */
-  private wroteLast(t: TicketRow, byId: number) {
+  private whoAsked(t: TicketRow, byId: number) {
     const working = staffIds(this.db);
-    const others = this.db
-      .prepare(
-        `SELECT author_id AS id FROM ticket_messages WHERE ticket_id = ? AND author_id != ? AND kind != 'event' AND (internal = 0 OR ?) AND (kind = 'note' OR author_id IS NOT ?)
-           GROUP BY author_id ORDER BY MAX(id) DESC`,
-      )
-      .all(t.id, byId, Number(working.has(byId)), t.reporterId) as { id: number }[];
-    return others.find(({ id }) => working.has(id))?.id ?? null;
-  }
-  /** Who hears about a ticket in this category that nobody works on, and can take it. As if the people in `except` are not there. */
-  private candidates(categoryId: number, except?: (number | null)[]) {
-    return goesTo(this.db, except)(categoryId)
-      .map((p) => p.id)
-      .filter((id) => wantsMailAboutNew(this.db, id));
+    const history = this.db
+      .prepare("SELECT author_id AS authorId, kind, event FROM ticket_messages WHERE ticket_id = ? AND (kind != 'note' OR ?) ORDER BY id")
+      .all(t.id, Number(working.has(byId))) as { authorId: number | null; kind: Message["kind"]; event: string | null }[];
+    /** Who wrote last is at the end. */
+    const asked = new Map<number | null, "before" | "since">();
+    let holder: number | null = null;
+    for (const { authorId, kind, event } of history) {
+      if (event) {
+        const { type, personId = null } = JSON.parse(event) as StoredEvent;
+        if (type === "helpEnded") asked.delete(personId);
+        if (type !== "taken" && type !== "assigned" && type !== "released") continue;
+        asked.delete(holder);
+        holder = type === "taken" ? authorId : type === "assigned" ? personId : null;
+      } else if (authorId === byId) {
+        for (const id of asked.keys()) asked.set(id, "before");
+      } else if (kind === "note" || authorId !== t.reporterId) {
+        asked.delete(authorId);
+        asked.set(authorId, "since");
+      }
+    }
+    const colleagues = [...asked].filter(([id]) => working.has(id));
+    const since = colleagues.filter(([, when]) => when === "since");
+    return (since.length > 0 ? since : colleagues.slice(-1)).map(([id]) => id);
   }
   /** Whoever works on it. While nobody has it also who can take it: a colleague who helps thinks that somebody else does it. */
   private onItOrCandidates(t: TicketRow, byId: number) {
     const onIt = this.onIt(t);
-    return onIt.includes(t.assigneeId) ? onIt : [...onIt, ...this.candidates(t.categoryId, [byId])];
+    return onIt.includes(t.assigneeId) ? onIt : [...onIt, ...candidates(this.db, t.categoryId, [byId])];
   }
 
   private mustBeOpenCategory(id: number) {
