@@ -36,7 +36,14 @@ interface DialogProps {
   onSubmit?: () => void;
   /** Something is on its way. It cannot be closed until then, because it has to tell how that ended. */
   busy?: boolean;
-  wide?: boolean;
+  /** "full": room for two columns. It hangs from the top, so what is in it stays where it is when something comes in, and a press beside it always closes it. */
+  wide?: boolean | "full";
+  /** Around the title: a picture before it, lines under it and buttons after it. */
+  before?: ReactNode;
+  under?: ReactNode;
+  after?: ReactNode;
+  /** The focus starts at the title: for a dialog to read, where the only field is at the bottom. */
+  atTitle?: boolean;
 }
 
 /**
@@ -44,7 +51,7 @@ interface DialogProps {
  * A press beside it closes it too, until something in it was changed: such a press is often an accident.
  * Render it only while it is open.
  */
-export function Dialog({ title, children, footer, onClose, onSubmit, busy, wide }: DialogProps) {
+export function Dialog({ title, children, footer, onClose, onSubmit, busy, wide, before, under, after, atTitle }: DialogProps) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -63,6 +70,7 @@ export function Dialog({ title, children, footer, onClose, onSubmit, busy, wide 
     onSubmit?.();
   };
   const close = () => !busy && onClose();
+  const full = wide === "full";
   const Body = onSubmit ? "form" : "div";
   return (
     <dialog
@@ -81,20 +89,26 @@ export function Dialog({ title, children, footer, onClose, onSubmit, busy, wide 
         else onClose();
       }}
       // The second press of a double click on the button that opened it lands here as well.
-      onMouseDown={(e) => e.target === e.currentTarget && e.detail < 2 && !changed.current && close()}
+      onMouseDown={(e) => e.target === e.currentTarget && e.detail < 2 && (full || !changed.current) && close()}
       className={cx(
         "dialog m-auto w-[calc(100%-2rem)] flex-col rounded-xl border border-line bg-surface p-0 text-fg shadow-2xl outline-none open:flex",
-        "max-h-[calc(100dvh-2rem)] max-md:mb-0 max-md:w-full max-md:max-w-none max-md:rounded-b-none",
-        wide ? "md:max-w-3xl" : "md:max-w-[560px]",
+        "max-md:mb-0 max-md:w-full max-md:max-w-none max-md:rounded-b-none",
+        full ? "max-h-[calc(100dvh-1rem)] md:mt-[max(1rem,6dvh)] md:max-h-[calc(100dvh-max(2rem,8dvh))] md:max-w-[980px]" : cx("max-h-[calc(100dvh-2rem)]", wide ? "md:max-w-3xl" : "md:max-w-[560px]"),
       )}
     >
       {/* Zoomed in so far that only a few lines fit, all of it scrolls instead of a slit in the middle. */}
-      <Body onSubmit={onSubmit && submit} noValidate={onSubmit ? true : undefined} className="flex min-h-0 flex-col [overflow-wrap:anywhere] [@media(max-height:18rem)]:shrink-0">
-        <div className="flex items-start justify-between gap-4 px-5 pt-5 pb-1 md:px-7 md:pt-6">
-          <h2 id={titleId} className="min-w-0 text-[1.375rem] leading-tight tracking-tight">
-            {title}
-          </h2>
-          <button type="button" disabled={busy} onClick={onClose} aria-label={t("common.close")} className="-mt-1.5 -mr-2 grid size-11 shrink-0 place-items-center rounded-md text-muted enabled:hover:bg-surface-2 enabled:hover:text-fg disabled:opacity-50">
+      <Body onSubmit={onSubmit && submit} noValidate={onSubmit ? true : undefined} className={cx("flex min-h-0 flex-col [overflow-wrap:anywhere]", full ? "@container [@media(max-height:26rem)]:shrink-0" : "[@media(max-height:18rem)]:shrink-0")}>
+        {/* With something around it on a very narrow screen, or with large letters, the title gets a line of its own. */}
+        <div className={cx("flex items-start px-5 pt-5 md:px-7", full ? "gap-3 pb-4 max-md:*:first:w-11 md:gap-x-4 md:pt-7 md:pb-5 @max-[21rem]:flex-wrap" : "justify-between gap-4 pb-1 md:pt-6")}>
+          {before}
+          <div className={cx("min-w-0", full && "flex-1 self-center @max-[21rem]:order-1 @max-[21rem]:basis-full")}>
+            <h2 id={titleId} data-autofocus={atTitle || undefined} tabIndex={atTitle ? -1 : undefined} className={cx("leading-tight tracking-tight outline-none!", full ? "text-xl hyphens-auto md:text-[1.625rem]" : "text-[1.375rem]")}>
+              {title}
+            </h2>
+            {under}
+          </div>
+          {after && <div className="@max-[21rem]:order-2">{after}</div>}
+          <button type="button" disabled={busy} onClick={onClose} aria-label={t("common.close")} className={cx("-mt-1.5 -mr-2 grid size-11 shrink-0 place-items-center rounded-md text-muted enabled:hover:bg-surface-2 enabled:hover:text-fg disabled:opacity-50", full && "@max-[21rem]:ml-auto")}>
             <X className="size-5" />
           </button>
         </div>
@@ -105,7 +119,7 @@ export function Dialog({ title, children, footer, onClose, onSubmit, busy, wide 
         >
           {children}
         </div>
-        <div className="flex flex-wrap justify-end gap-2.5 border-t border-line px-5 py-4 md:px-7">{footer}</div>
+        <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-line px-5 py-4 md:px-7">{footer}</div>
       </Body>
     </dialog>
   );
