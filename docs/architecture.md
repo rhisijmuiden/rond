@@ -11,7 +11,7 @@ One Node process serves the API and the built web app on port 8080, with one SQL
 
 ## Access
 
-- `packages/platform/src/auth.ts` checks the session for everything under `/api`. `users.ts` keeps the system routes for administrators. App routes call `requireRole(req, role)` or `requireStaff(req)` themselves; for tickets see below.
+- `packages/platform/src/auth.ts` checks the session for everything under `/api`. `users.ts` keeps the system routes for administrators. App routes call `requireRole(req, role)` or `requireStaff(req)` themselves; for tickets and projects see below.
 - Both checks look at the route that was matched, not at the text of the address, so `/%61pi/users` is no way around them.
 - The session is looked at twice: before anything is read, so a stranger cannot send much, and again when all of the call is in. A slow one can take minutes, and meanwhile somebody can lose a role. Only a picture is read after that second look: until it is in a ticket, which takes another call, nobody but its sender can see it.
 - Checking a password takes a fifth of a second on purpose, on one of the four threads that also read files and look up host names. So only two are checked at a time (`crypto.ts`). Strangers who keep trying make each other wait, and whoever signs in with a password, but not the pages and not the sign-in with Microsoft.
@@ -52,7 +52,7 @@ Uploads stop when less than 500 MB is free. On a full disk SQLite cannot write, 
 
 ### Outbox
 
-A change never waits for the mail server. It adds rows to `mail_outbox` in its own transaction, so there is no mail about something that did not happen. `mail/outbox.ts` sends them in the background: one at a time, over one connection. A row has only ids. The text is made at the moment of sending, with the rights and the language that the reader has by then. When it would say something that is no longer so, such as "can you take it?" about a ticket that somebody has, `renderMail()` gives nothing and the row goes.
+A change never waits for the mail server. It adds rows to `mail_outbox` in its own transaction, so there is no mail about something that did not happen. `mail/outbox.ts` sends them in the background: one at a time, over one connection. A row has only ids, of a ticket or of a project (`mail/project-mail.ts`). The text is made at the moment of sending, with the rights and the language that the reader has by then. When it would say something that is no longer so, such as "can you take it?" about a ticket that somebody has, `renderMail()` gives nothing and the row goes.
 
 An attempt is written down before the mail goes out, and the row goes when the mail server has it. So when Rond stops or the disk is full in between, a mail counts as tried and cannot go out without end. When it tries again and when it gives up: see [api-contract.md](api-contract.md#mail). An address that the mail server refuses is kept with the person (`users.mail_refused`) until a mail goes out again, so that others can see it.
 
@@ -74,7 +74,7 @@ All in `apps/rond/server/mailbox`. What decides is apart from what does somethin
 
 Rond only reads, so nothing in the mailbox says which mail is done. That is in `mail_in`, with a row for every mail that Rond ever saw. The list goes in there first, then every mail has its turn, the oldest first. An attempt is written down before the work. The ticket, the mails about it and the end of the row are one transaction, so whatever happens halfway, a mail becomes one ticket. A mail can also turn up late, between older ones. So Rond goes through the whole list after every start and once a day.
 
-`mail_sent` has the id of every mail that Rond sent, also while reading is off: to whom, and about which ticket. With that an answer finds its ticket, and a mail that did not arrive its person (`users.mail_bounced`). Microsoft takes every mail at first, so that mark does not go when the next one is sent, but when the person mails, or gets another address.
+`mail_sent` has the id of every mail that Rond sent, also while reading is off: to whom, and about which ticket. A mail about a project has 0 there: an answer to it then waits for an administrator, and does not become a new ticket. With that an answer finds its ticket, and a mail that did not arrive its person (`users.mail_bounced`). Microsoft takes every mail at first, so that mark does not go when the next one is sent, but when the person mails, or gets another address.
 
 A restore turns reading off. Two copies of Rond that read one mailbox make two tickets of every mail.
 
@@ -98,6 +98,24 @@ A text is JSON in a shape of our own. Nothing is stored as it came in: `readDoc(
 There is no index to search in. Every search reads the words of all articles (`articles.search`, made when an article is published) and all links. When `fold()` or `searchText()` changes, that column has to be made again for every article. SQL cannot do that, so it needs a step at the start.
 
 SQLite leaves what it deletes in the file. That is no good for a password that somebody put in an article, so `secure_delete` is on from the start: the password was in a draft and in the words to search in as well, before anybody noticed. After an administrator destroys something, `emptyLog()` empties the second file that SQLite writes in.
+
+## Projects
+
+In `apps/rond/server/projects`. What the server and the browser both need is in `apps/rond/shared/projects`: the types, days, a place on the board and moving a plan. The page shows a change before the server answers, so both have to come to the same.
+
+| File | What |
+|---|---|
+| `rules.ts` | Who may see a project: `maySee()`, the only place that decides it. What somebody can do: `can()`, which the page gets with every project, and `refusal()` for the routes. And the line in the log for every change, with numbers only |
+| `view.ts` | What somebody gets to see. Hidden projects and comments for staff only are left out here, also from numbers |
+| `work.ts` | What a change does |
+| `routes.ts` | The routes. `change()` looks first whether somebody sees the project, then whether they may, and only then at what they sent, so no answer tells that a hidden project exists |
+| `schema.ts` | The tables, in a list of their own called `projects` |
+
+A subtask with a ticket has no person and no end of its own: both are read from the ticket, so they cannot differ. A trigger writes them into the subtask just before the ticket is deleted.
+
+A move is one project to one place, not a whole order. The server does it with the order that is there, so two leads who move at the same time do not undo each other.
+
+The projects make the table `mail_outbox` again, because a mail can be about one of them. So a later change of that table belongs in their list of migrations.
 
 ## In the browser
 

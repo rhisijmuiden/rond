@@ -1,0 +1,12 @@
+{
+  "subtask": "{{actor}} heeft een subtaak voor je in ‘{{project}}’",
+  "subtasks": "{{actor}} heeft {{count}} subtaken voor je in ‘{{project}}’",
+  "thisIsIt": "Dit staat voor je klaar:",
+  "row": "{{name}}, klaar {{day}}",
+  "joined": "{{actor}} vraagt je mee te doen aan ‘{{project}}’",
+  "joinedText": "Kijk wat er speelt, en pak op wat bij je past.",
+  "hidden": "{{actor}} heeft iets voor je klaargezet",
+  "hiddenText": "Het hoort bij een project dat nog niet iedereen mag zien. Daarom staat hier niet wat het is.",
+  "noTime": "Kom je er niet aan toe? Kies in het project ‘Ik stop ermee’.",
+  "why": "Je krijgt deze mail omdat de projectleiding je bij een project heeft gezet."
+}

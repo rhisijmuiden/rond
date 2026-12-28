@@ -2,15 +2,23 @@ import { mailError, mailFailure, type MailConnection, type MailMessage, type Pla
 import type { FastifyInstance } from "fastify";
 import { Mailbox } from "../mailbox/state.js";
 import { mailAddress } from "../people.js";
+import { renderProjectMail } from "./project-mail.js";
 import { renderMail, type MailKind } from "./render.js";
 
 /** Minutes from one attempt to the next. After the last one the mail is dropped: almost three days, so a weekend is not too long. */
 const RETRY_AFTER = [1, 5, 15, 60, 6 * 60, 12 * 60, 24 * 60, 24 * 60];
 /** After an old backup was put back, or when Rond was off for days: nobody needs that mail any more. */
 const TOO_LATE_MINUTES = 3 * 24 * 60;
+/** So ten subtasks for one person are one mail, and what is taken back at once is none. */
+const PROJECT_WAIT_MINUTES = 5;
 const CHECK_EVERY_MS = 30_000;
 /** A mail server can take minutes before it says that it has the mail. Hanging up earlier means sending it twice. */
 const MAIL_TIMEOUT_MS = 5 * 60_000;
+
+/** An answer to a mail about a project finds no ticket with this, so it waits for an administrator. Without it, the answer would become a new ticket. */
+const NO_TICKET = 0;
+/** What can go at once after an outage. A mail about a project that was not tried yet still waits for more to tell. */
+const CAN_GO = "(kind != 'project' OR attempts > 0)";
 
 /** Which mail, and who gets it. */
 export type Notice = [kind: MailKind, userIds: (number | null)[]];
@@ -18,17 +26,29 @@ export type Notice = [kind: MailKind, userIds: (number | null)[]];
 interface Row {
   id: number;
   uid: string;
-  kind: MailKind;
   user_id: number;
-  ticket_id: number;
-  message_id: number | null;
   attempts: number;
 }
+interface TicketMail extends Row {
+  kind: MailKind;
+  ticket_id: number;
+  message_id: number | null;
+  project_id: null;
+}
+interface ProjectMail extends Row {
+  kind: "project";
+  ticket_id: null;
+  message_id: null;
+  project_id: number;
+}
+type AnyMail = TicketMail | ProjectMail;
 
 /** Mail that still has to go out. Requests only add rows here; sending happens in the background, one at a time. */
 export class Outbox {
   private sending: Promise<void> | null = null;
   private closed = false;
+  /** The mail that is on its way now: its text is made already. */
+  private busyWith: number | null = null;
   /** Why it went wrong the last time. */
   private error: string | null = null;
   /** How often there was no contact with the mail server since the last mail that went out. */
@@ -63,6 +83,15 @@ export class Outbox {
     setImmediate(() => this.wake()).unref(); // after the transaction
   }
 
+  /** Somebody else put this person on a project, or gave them a subtask, at that moment. While a mail about it waits, that one tells this too. */
+  addProject(projectId: number, userId: number, at: string) {
+    if (!this.platform.mail.isEnabled) return;
+    const user = this.db.prepare("SELECT email, username FROM users WHERE id = ?").get(userId) as { email: string | null; username: string } | undefined;
+    if (!user || !mailAddress(user)) return;
+    if (this.db.prepare("SELECT 1 FROM mail_outbox WHERE project_id = ? AND user_id = ? AND id IS NOT ?").get(projectId, userId, this.busyWith)) return;
+    this.db.prepare("INSERT INTO mail_outbox (kind, user_id, project_id, since, next_at) VALUES ('project', ?, ?, ?, ?)").run(userId, projectId, at, this.time(PROJECT_WAIT_MINUTES));
+  }
+
   private time(minutesFromNow = 0) {
     return new Date(this.now() + minutesFromNow * 60_000).toISOString();
   }
@@ -74,7 +103,7 @@ export class Outbox {
   /** After a repair. The next attempt can be a day away, so what waits starts again. */
   private retry() {
     this.gaveUp = false;
-    this.db.prepare("UPDATE mail_outbox SET attempts = 0, next_at = ?").run(this.time());
+    this.db.prepare(`UPDATE mail_outbox SET attempts = 0, next_at = ? WHERE ${CAN_GO}`).run(this.time());
     this.wake();
   }
 
@@ -116,7 +145,9 @@ export class Outbox {
         }
         const row = this.next();
         if (!row) break;
+        this.busyWith = row.id;
         const sent = await this.deliver(row, send);
+        this.busyWith = null;
         failures = sent === null ? failures + 1 : 0;
         // Once can be this one mail. Twice in a row is the mail server: do not let all the others find that out one by one.
         if (failures >= 2) {
@@ -126,11 +157,12 @@ export class Outbox {
         if (sent === null) this.missed++;
         if (!sent) continue;
         // It was away and is back. For what waited meanwhile, the next attempt can be hours away.
-        if (this.missed >= 2) this.db.prepare("UPDATE mail_outbox SET next_at = ?").run(this.time());
+        if (this.missed >= 2) this.db.prepare(`UPDATE mail_outbox SET next_at = ? WHERE ${CAN_GO}`).run(this.time());
         this.missed = 0;
         this.gaveUp = false;
       }
     } finally {
+      this.busyWith = null;
       connection?.close();
     }
   }
@@ -142,10 +174,20 @@ export class Outbox {
   private next() {
     return this.db
       .prepare(
-        `SELECT id, uid, kind, user_id, ticket_id, message_id, attempts FROM mail_outbox o WHERE next_at <= ?
+        `SELECT * FROM mail_outbox o WHERE next_at <= ?
            ORDER BY EXISTS (SELECT 1 FROM mail_outbox e WHERE e.user_id = o.user_id AND e.ticket_id = o.ticket_id AND e.id < o.id), attempts, id LIMIT 1`,
       )
-      .get(this.time()) as Row | undefined;
+      .get(this.time()) as AnyMail | undefined;
+  }
+
+  /** While a mail about a project was on its way a second one can have been added. When the first failed after all, one mail tells it all. */
+  private together(row: ProjectMail) {
+    const { since } = this.db.prepare("SELECT MIN(since) AS since FROM mail_outbox WHERE project_id = ? AND user_id = ?").get(row.project_id, row.user_id) as { since: string };
+    this.db.transaction(() => {
+      this.db.prepare("DELETE FROM mail_outbox WHERE project_id = ? AND user_id = ? AND id != ?").run(row.project_id, row.user_id, row.id);
+      this.db.prepare("UPDATE mail_outbox SET since = ? WHERE id = ?").run(since, row.id);
+    });
+    return since;
   }
 
   private drop(row: Row) {
@@ -153,29 +195,33 @@ export class Outbox {
   }
 
   /** One attempt for one mail. Gives whether it went out, or null when there was no contact with the mail server. */
-  private async deliver(row: Row, send: (message: MailMessage) => Promise<unknown>): Promise<boolean | null> {
+  private async deliver(row: AnyMail, send: (message: MailMessage) => Promise<unknown>): Promise<boolean | null> {
     const { log } = this.platform.ctx;
     // The attempt is written down first. When that is not possible (a full disk) nothing is sent, and when Rond stops
     // halfway the attempt still counts. Otherwise the same mail could go out again and again.
     const wait = RETRY_AFTER[row.attempts];
     const nextAt = wait && this.time(wait);
+    const since = row.kind === "project" ? this.together(row) : "";
     if (nextAt) this.db.prepare("UPDATE mail_outbox SET attempts = attempts + 1, next_at = ? WHERE id = ?").run(nextAt, row.id);
     else this.drop(row);
     let mail: MailMessage | undefined;
     let refused: string | null = null;
     try {
-      const made = renderMail(this.db, row.kind, { userId: row.user_id, ticketId: row.ticket_id, messageId: row.message_id }, this.platform.publicUrl(), this.mailbox.forMail());
+      const made =
+        row.kind === "project"
+          ? renderProjectMail(this.db, { userId: row.user_id, projectId: row.project_id, since }, this.platform.publicUrl())
+          : renderMail(this.db, row.kind, { userId: row.user_id, ticketId: row.ticket_id, messageId: row.message_id }, this.platform.publicUrl(), this.mailbox.forMail());
       mail = made?.message;
       if (made && mail) {
         // Before it goes: an answer can be there within a second. Also while nobody reads the answers, because somebody can turn that on tomorrow.
-        this.db.prepare("INSERT OR REPLACE INTO mail_sent (uid, user_id, ticket_id, answer, sent_at) VALUES (?, ?, ?, ?, ?)").run(row.uid, row.user_id, row.ticket_id, made.answer, this.time());
+        this.db.prepare("INSERT OR REPLACE INTO mail_sent (uid, user_id, ticket_id, answer, sent_at) VALUES (?, ?, ?, ?, ?)").run(row.uid, row.user_id, row.ticket_id ?? NO_TICKET, made.answer, this.time());
         // No holiday reply, please. The second one is for Exchange, and the only one that is left after Microsoft Graph. Not
         // `All`: then nobody hears that a mail did not arrive either.
         await send({ ...mail, id: row.uid, headers: { "Auto-Submitted": mail.inReplyTo ? "auto-replied" : "auto-generated", "X-Auto-Response-Suppress": "OOF, AutoReply" } });
       }
     } catch (err) {
       const failure = mailFailure(err);
-      const about = { err, kind: row.kind, ticket: row.ticket_id, user: row.user_id };
+      const about = { err, kind: row.kind, ticket: row.ticket_id, project: row.project_id, user: row.user_id };
       if (failure !== "address") {
         this.error = mailError(err as Error);
         if (nextAt) log.info({ ...about, nextAt }, "mail not sent, there will be another attempt");

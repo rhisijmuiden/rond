@@ -1,0 +1,12 @@
+{
+  "subtask": "{{actor}} has a subtask for you in ‘{{project}}’",
+  "subtasks": "{{actor}} has {{count}} subtasks for you in ‘{{project}}’",
+  "thisIsIt": "This is ready for you:",
+  "row": "{{name}}, due {{day}}",
+  "joined": "{{actor}} asks you to join ‘{{project}}’",
+  "joinedText": "See what is going on, and pick up what suits you.",
+  "hidden": "{{actor}} has something ready for you",
+  "hiddenText": "It is part of a project that not everyone may see yet. That is why it does not say here what it is.",
+  "noTime": "No time for it? Choose ‘I am stepping out’ in the project.",
+  "why": "You get this mail because a project lead put you on a project."
+}
