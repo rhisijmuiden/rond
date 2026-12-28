@@ -198,6 +198,9 @@
     "project_done": "This project is done already. Put it back on the board first.",
     "ticket_in_project": "This ticket is already in the project {{reason}}.",
     "subtask_taken": "Somebody else was just ahead of you.",
-    "days_invalid": "These days are not right. Have another look at them."
+    "days_invalid": "These days are not right. Have another look at them.",
+    "subtask_has_ticket": "This subtask belongs to a ticket. Close it in the ticket.",
+    "too_many_projects": "There are 200 open projects already. Finish one first.",
+    "too_many_subtasks": "This project has 200 subtasks already. It cannot hold more."
   }
 }

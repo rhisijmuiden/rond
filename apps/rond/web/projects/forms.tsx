@@ -167,7 +167,7 @@ export function FinishProject({ project: p, onClose }: { project: ProjectRow; on
   const open = p.subtasks.filter((s) => !s.done);
   const body = word.trim();
   return (
-    <Form title={t("projects.finishTitle", { name: p.name })} action={t("projects.finish")} onClose={onClose} work={() => () => put<Project>(`${projectUrl(p.id)}/done`, { done: true, ...(body && { body }) })}>
+    <Form title={t("projects.finishTitle", { name: p.name })} action={t("projects.finish")} onClose={onClose} work={() => () => put<Project>(`${projectUrl(p.id)}/done`, { done: true, ...(body && { body, ...(p.hidden && { staffOnly: true }) }) })}>
       {open.length > 0 && <Alert tone="warn">{t("projects.finishOpen", { count: open.length })} {open.some((s) => s.ticket) && t("projects.finishTickets")}</Alert>}
       <p>{t("projects.finishText")}</p>
       <Field label={t("projects.finishWord")} hint={t("projects.finishWordHint")} optional>{(f) => <Textarea {...f} value={word} maxLength={MAX} onChange={(e) => setWord(e.target.value)} />}</Field>

@@ -124,13 +124,18 @@ export function useProject(id: number | null, lists: ProjectRow[]) {
   const inList = lists.find((p) => p.id === id);
   // Opening it was enough to have seen it. The lists hear that later, the mark goes now.
   const news = !!data && !!inList?.news;
+  /** What came in with the answer to a change. That does not count as reading it, so it is asked for once more. */
+  const unread = !!data?.news;
   useEffect(() => {
     if (!news || !id) return;
     for (const url of [OPEN, DONE]) {
       const list = listAt(url);
       if (list) setLive(url, { projects: edit(id, () => ({ news: false }))(list) });
     }
-    void refreshLive(COUNTS);
-  }, [news, id]);
+    void (async () => {
+      if (unread) await refreshLive(projectUrl(id));
+      await refreshLive(COUNTS);
+    })();
+  }, [news, unread, id]);
   return { project: missing || !row ? undefined : withChanges([row], changes)[0], comments: data?.comments, missing, failed: !!error && !data, refresh: useCallback(() => refresh(), [refresh]) };
 }

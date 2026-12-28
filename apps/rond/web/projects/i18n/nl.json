@@ -198,6 +198,9 @@
     "project_done": "Dit project is al rond. Zet het eerst terug op het bord.",
     "ticket_in_project": "Dit ticket staat al in het project {{reason}}.",
     "subtask_taken": "Iemand anders was je net voor.",
-    "days_invalid": "Deze dagen kloppen niet. Kijk ze nog eens na."
+    "days_invalid": "Deze dagen kloppen niet. Kijk ze nog eens na.",
+    "subtask_has_ticket": "Bij deze subtaak hoort een ticket. Maak die rond in het ticket.",
+    "too_many_projects": "Er staan al 200 projecten open. Maak er eerst een rond.",
+    "too_many_subtasks": "Dit project heeft al 200 subtaken. Meer passen er niet in."
   }
 }
