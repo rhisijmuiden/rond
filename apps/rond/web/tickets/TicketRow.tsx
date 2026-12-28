@@ -14,7 +14,7 @@ function Who({ ticket, names, onTake }: Pick<Props, "ticket" | "names" | "onTake
   if (assignee)
     return (
       <span className="flex min-w-0 items-center gap-2" title={[assignee, ...helpers].map((p) => p.name).join(", ")}>
-        <Faces people={[assignee, ...helpers]} max={2} className="size-7 text-[0.6875rem]" />
+        <Faces people={[assignee, ...helpers].slice(0, 2)} className="size-7 text-[0.6875rem]" />
         <span className="truncate">{names.get(assignee.id)}</span>
         {helpers.length > 1 && (
           <span aria-hidden className="text-small text-muted">
