@@ -6,7 +6,7 @@ Simple tickets, projects and ideas for teams of volunteers. *Meld het, wij maken
 
 Rond is for teams that find a big service desk too much. No service levels, no escalations: someone reports something, someone picks it up, and everybody can see how it is going.
 
-**Status:** reports and tickets are here, by mail too (version 0.3). Projects and ideas come next.
+**Status:** reports and tickets are here, by mail too, and a handbook with links (version 0.4). Projects and ideas come next.
 
 - Reporting takes a minute, on a phone too: a category, a question, a photo if you like
 - The team sees what is open and who is on it, takes a ticket with one click and asks each other for help
