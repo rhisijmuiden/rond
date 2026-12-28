@@ -3,6 +3,7 @@ import { LifeBuoy, Undo2, X } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Person, Ticket } from "../contract";
+import { InProject } from "../projects/InProject";
 import { changeTicket, ticketUrl, useTake, type Outcome } from "./actions";
 import type { Step } from "./answer";
 import { HelpDialog, WordDialog, useUnfinished } from "./dialogs";
@@ -133,6 +134,7 @@ export function StatusCard({ ticket }: { ticket: Ticket }) {
           )}
         </div>
       )}
+      {staff && <InProject ticket={ticket} />}
       {open === "help" && <HelpDialog ticket={ticket} onClose={close} />}
       {open === "close" && (
         <WordDialog

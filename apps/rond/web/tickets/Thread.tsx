@@ -12,7 +12,7 @@ import { lastOf, moveMark, newIn, type Mark } from "./mark";
 import { useNameOf, useNamesIn } from "./parts";
 
 /** What someone wrote, with its line breaks. Web addresses can be clicked. */
-function Text({ children }: { children: string }) {
+export function Text({ children }: { children: string }) {
   return (
     <p className="max-w-prose whitespace-pre-wrap [overflow-wrap:anywhere]">
       {splitLinks(children).map((part, i) =>
