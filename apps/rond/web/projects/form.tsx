@@ -26,7 +26,12 @@ export function Form({ title, action, onClose, work, onDone, children }: FormPro
   const { busy, error, save } = useSaving({ title, text: "sending.notDone" });
   const submit = () => {
     const call = work();
-    if (call && !busy) void save(async () => (onDone?.(await change({ call })), onClose()));
+    if (!call || busy) return;
+    void save(async () => {
+      const project = await change({ call });
+      onDone?.(project);
+      onClose();
+    });
   };
   return (
     <Dialog
