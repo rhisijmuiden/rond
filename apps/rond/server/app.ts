@@ -15,6 +15,7 @@ import { Mails } from "./mailbox/mails.js";
 import { Reader } from "./mailbox/reader.js";
 import { registerMailbox } from "./mailbox/routes.js";
 import { Mailbox } from "./mailbox/state.js";
+import { registerProjects } from "./projects/routes.js";
 import { PROJECT_MIGRATIONS } from "./projects/schema.js";
 import { MIGRATIONS } from "./schema.js";
 import { registerTeam } from "./team.js";
@@ -58,6 +59,7 @@ async function registerApp(server: FastifyInstance, platform: Platform) {
     registerMainCategories(scope, platform);
     registerLinks(scope, platform);
   });
+  await server.register(async (scope) => registerProjects(scope, platform, outbox));
   attachments.start(server);
   outbox.start(server);
   reader.start(server);
