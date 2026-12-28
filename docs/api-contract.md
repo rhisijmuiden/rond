@@ -215,6 +215,7 @@ Only when outgoing mail is turned on. In the language of the reader, with a link
 | Reply of the reporter, reopened | Assignee and helpers. No assignee: also who can take it, as with a new report, chosen as if whoever replies or reopens is not there, and then the mail says that it is free, unless it is done. A reply also goes to who can have asked for it |
 | Closed by the reporter or by a colleague | Assignee and helpers: there is nothing left to do, with the last reply when there is one. Who reported it gets the mail for the reporter instead |
 | Note | Assignee and helpers, and who can have asked for it |
+| Put on a project, or given a subtask, by somebody else | That person, five minutes later: see [Mail about a project](#mail-about-a-project) |
 
 "Who can have asked for it" is every colleague who wrote something there since the writer last answered, also when they do not work on it:
 - What the writer says in a row, until a colleague writes something, is one answer. What staff says to the reporter is no answer to a colleague, who does not hear that. Nor are the words that come with asking for help.
@@ -517,3 +518,113 @@ type Link = {
 - `name` has 1 to 80 characters, `purpose` and `alsoCalled` at most 200, all on one line. An address has at most 2,000.
 - When an article is deleted, its links stay with `articleId: null`.
 - Rond does not look whether a link works.
+
+# Projects
+
+What the team works on, in the order in which it goes. Everybody can follow, vote and say something. The types are in `apps/rond/shared/projects/contract.ts`, and next to it the rules that the server and the browser share: a place on the board (`places.ts`), days (`days.ts`) and moving a plan (`plan.ts`).
+
+## Who may do what with a project
+Who may not see a project gets the answer of a number that does not exist: 404 `not_found`, whatever is sent along. Who may see it and not do this: 403 `forbidden`. The server looks at that first, and reads what was sent only then.
+
+| | No role | Staff | Staff who is on it, or did a subtask | Lead | Administrator |
+|---|---|---|---|---|---|
+| Read a visible project, vote, comment | x | x | x | x | x |
+| Read a hidden project | | x | x | x | x |
+| Tick a subtask off, take one that nobody has | | x | x | x | x |
+| Step out | | | x | x | x |
+| Add, change, order and delete subtasks, put a ticket in | | | x | x | x |
+| Give a subtask to somebody else | | | | x | x |
+| Make, change, order, plan, hide, finish and bring back a project, put people on it | | | | x | x |
+| Delete your own comment | x | x | x | x | x |
+| Delete the comment of somebody else, delete a project | | | | | x |
+
+"On it" is whom a lead put there, and who still has a subtask to do, also through a ticket. `can` in every project says what this person can do now. `can.lead` stays true for a finished project, because a lead can bring it back.
+
+Somebody without a role never gets, in any answer: a hidden project, a comment that was made while the project was hidden, a number that counts one of those, the fields `ticket` and `staffOnly`. No answer has a number for a place on the board: a gap would tell that something is there. A gap in the ids tells that as well, and is accepted: no name or content gets out by it.
+
+## Types of the projects
+
+```ts
+type Column = "now" | "next" | "later";
+type Days = { start: string | null; end: string | null };   // the first and the last day, "2026-12-28". Both or neither
+type Subtask = Days & {
+  id: number; name: string; kind: "task" | "bug" | "feature";
+  done: boolean; person: Person | null;
+  ticket?: { id: number; status: Status };       // only for staff. `person` and `done` come from this ticket
+};
+type Comment = {
+  id: number; author: Person | null; at: string; body: string;
+  staffOnly?: true;                              // only for staff: nobody else ever gets this comment
+};
+type ProjectRow = Days & {
+  id: number; name: string; about: string;       // about can be ""
+  column: Column; hidden: boolean;
+  doneAt: string | null;                         // null: it is on the board
+  people: Person[];                              // whom a lead put on it. The page adds who still has a subtask to do
+  votes: number; voted: boolean;                 // nobody gets to see who voted, and the log does not tell
+  news: boolean;
+  comments: number;                              // how many you may read
+  subtasks: Subtask[];                           // in their order
+  can: { vote, tick, change, lead, leave, erase: boolean };
+};
+type Project = Omit<ProjectRow, "comments"> & { comments: Comment[] };   // oldest first
+```
+
+## Reading projects
+- `GET /api/projects` -> `{ projects: ProjectRow[] }`: what is open, in the order of the board.
+- `GET /api/projects/done` -> `{ projects: ProjectRow[] }`: what is finished, the last one first. Without a role the last five that you may see.
+- `GET /api/projects/counts` -> `{ news: number }`: how many projects in these two lists have `news`.
+- `GET /api/projects/:id` -> `Project`, and it counts as seen. Nothing else does that: whoever ticks something off on the board did not read the comments.
+
+`news` is a comment of somebody else since you last opened the project, when you are on it or wrote in it. For staff also: somebody else put you on it since then. For a lead also a comment in a project that nobody is on.
+
+## Changing a project
+Every change answers with the `Project`, unless something else stands there. Fields that are not in this list are refused (400 `validation_failed`). What is sent is how it has to be, so the same call twice is the same as once.
+
+- `POST /api/projects { name, column, hidden }` -> 201, at the bottom of the column. The same three again by the same person within 10 minutes, while it is open: 200 with the one that is there. 409 `too_many_projects`.
+- `PATCH /api/projects/:id { name?, about?, hidden?, join?: number[], leave?: number[] }`. Send only what was changed, also of the people: who came and who went. `join` takes staff only (400 `not_staff`). Who goes off it loses the open subtasks in it, except those with a ticket.
+- `PUT /api/projects/:id/place { column, after: number | null }` -> `{ projects }` as the first list. Right after the project `after`, or on top with null. When `after` is not in that column any more, it comes at the end. The server does this with the order that it has, so what another lead has just moved stays. The project itself is gone or finished: no error, just the list.
+- `PUT /api/projects/:id/days { start, end, along? }`, both null: without a date. With `along: true` the subtasks that are not done move by as many days as the start of the project does, seen from what the server has. 400 `days_invalid`: a day that does not exist or is not in 2000 to 2099, only one of both, or the last before the first. Also when a subtask would get such a day. Then nothing changes.
+- `PUT /api/projects/:id/done { done, body?, staffOnly? }`. `body` becomes a comment, also when it was finished already. `done: false` brings it back, at the bottom of its column.
+- `DELETE /api/projects/:id` -> `{ ok: true }`. For good. Its tickets stay.
+- `PUT /api/projects/:id/vote { on: boolean }`.
+- `POST /api/projects/:id/leave`: off it, and your open subtasks are free, except those with a ticket. What you did keeps your name. For staff who are not on it nothing happens.
+
+A finished project refuses everything with 409 `project_done`, except comments, `done` and deleting.
+
+## Comments on a project
+- `POST /api/projects/:id/comments { body, staffOnly?: boolean }`. While the project is hidden, the server makes it a comment for staff only, and it stays that for good, also when the project is shown later. The page sends `staffOnly: true` when it said that only staff would read it: the project can have been shown while somebody was typing.
+- The same words by the same person in the same project within 10 minutes are one comment, as long as nobody said something in between. Words for staff only do not count for words that everybody reads.
+- `DELETE /api/projects/:id/comments/:cid`. One that is gone already, or that you may not know of, changes nothing and is no error.
+- 429 `too_many_messages` after 60 in an hour, for who has no role.
+
+## Subtasks
+- `POST /api/projects/:id/subtasks { name, kind?, ticketId? }`, at the bottom. The same name and kind again by the same person within 10 minutes, while it is open: there is no second one. 409 `too_many_subtasks`.
+- With `ticketId`, `kind` is `bug`; that can be changed later. The title of the ticket never goes along: everybody can read the name of a subtask, and the reporter did not write it for that. 404 `ticket_unknown`, 409 `ticket_closed`. 409 `ticket_in_project` when it stands in a project already, with the name of that project as `message`. In this project under this name: then it came in before, and nothing changes.
+- `PATCH /api/projects/:id/subtasks/:sid { name?, kind?, personId?, start?, end? }`. `personId`: a lead can give it to anybody of the staff (400 `not_staff`), others only to themselves or to nobody (403). Who has it already is fine for everybody. Of the days you can send one, the other one stays: together they have to be right (400 `days_invalid`).
+- `PUT /api/projects/:id/subtasks/:sid/done { done }`.
+- `POST /api/projects/:id/subtasks/:sid/take`. 409 `subtask_taken` when somebody else has it, or when it is done without a name.
+- `PUT /api/projects/:id/subtasks/:sid/place { after: number | null }`, as with a project.
+- `DELETE /api/projects/:id/subtasks/:sid`. Gone already is no error. Its ticket stays.
+- With a ticket behind it, `personId`, `done` and `take` answer 409 `subtask_has_ticket`: that is done in the ticket, because the reporter hears about it. When the ticket is deleted, the subtask keeps who had it and whether it was done.
+- 404 `not_found` when the subtask is not in this project any more.
+
+Whoever loses the last role goes off all projects, and their open subtasks are free. What they did keeps the name.
+
+## Mail about a project
+One kind, to who was put on a project or got a subtask from somebody else. It goes five minutes after the first of it, and tells everything since then: ten subtasks are one mail. The text is made when it goes. When nothing is left to tell, there is no mail: it was taken back or done, the person is off it or lost their role, or the project is finished or deleted. Never about a subtask with a ticket, a comment or a vote.
+
+- When the project is hidden at the moment that it goes, no name of the project or a subtask is in it, also not in the subject. Every mail stays in the sent items of the shared mailbox.
+- The link is `<public address>/projects?open=<id>`. There is no number in the subject.
+- It always says that answers belong in Rond. While Rond reads the mailbox, an answer waits for an administrator (`whichReport`). It never becomes a comment or a ticket by itself.
+- For the rest it goes as all [mail](#mail).
+
+## Limits of the projects
+
+| What | At most |
+|---|---|
+| Name of a project or a subtask | 90 characters, one line |
+| What a project is about | 500 characters |
+| Comment | 5,000 characters |
+| Open projects | 200 |
+| Subtasks in a project | 200 |

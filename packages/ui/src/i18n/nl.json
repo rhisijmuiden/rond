@@ -408,6 +408,7 @@
     "failed": "Je bericht over ‘{{title}}’ is niet verstuurd.",
     "back": "Terug naar je bericht",
     "notDone": "‘{{title}}’ is niet gelukt.",
+    "unsure": "Over ‘{{title}}’:",
     "leave": {
       "title": "Er wordt nog iets verstuurd",
       "text": "Als je nu uitlogt, gaat dat verloren. Wacht liever even tot het klaar is.",
@@ -422,6 +423,7 @@
     "generic": "Er ging iets mis. Probeer het opnieuw.",
     "withReason": "Er ging iets mis: {{reason}}",
     "offline": "{{app}} is niet bereikbaar. Controleer je verbinding en probeer het opnieuw.",
+    "no_answer": "{{app}} gaf geen antwoord, dus we weten niet of dit gelukt is. Controleer je verbinding en kijk of het klopt.",
     "load": "Dit kon niet worden geladen.",
     "unauthorized": "Je bent niet meer ingelogd.",
     "other_person": "Iemand anders is nu ingelogd. De pagina wordt opnieuw geladen.",

@@ -4,13 +4,17 @@
     "report": "Melden",
     "fixers": "Rondmakers",
     "tickets": "Tickets",
+    "projects": "Projecten",
+    "say": "Denk mee",
     "team": "Team",
     "categories": "Categorieën",
     "open": "{{count}} open",
     "answers_one": "{{count}} melding met nieuws",
     "answers_other": "{{count}} meldingen met nieuws",
     "news_one": "{{count}} ticket met nieuws",
-    "news_other": "{{count}} tickets met nieuws"
+    "news_other": "{{count}} tickets met nieuws",
+    "projectNews_one": "{{count}} project met nieuws",
+    "projectNews_other": "{{count}} projecten met nieuws"
   },
   "status": {
     "new": "Nieuw",
@@ -116,8 +120,8 @@
       "foundation": { "name": "De basis", "text": "Inloggen, rollen, mail en back-up." },
       "tickets": { "name": "Melden en tickets", "text": "Meld iets, en zie wat ermee gebeurt." },
       "mailbox": { "name": "Mailbox", "text": "Melden per mail, als een beheerder dat aanzet." },
-      "projects": { "name": "Projecten", "text": "Een bord en een tijdlijn, zodat iedereen ziet wat voorgaat." },
-      "software": { "name": "Software en ideeën", "text": "Meld een bug, stuur een idee in en stem mee." }
+      "projects": { "name": "Projecten", "text": "Zie waar we aan werken, en stem mee." },
+      "software": { "name": "Software en ideeën", "text": "Meld een bug, en stuur je eigen idee in." }
     }
   },
   "tickets": {

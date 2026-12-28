@@ -6,13 +6,14 @@ Simple tickets, projects and ideas for teams of volunteers. *Meld het, wij maken
 
 Rond is for teams that find a big service desk too much. No service levels, no escalations: someone reports something, someone picks it up, and everybody can see how it is going.
 
-**Status:** reports and tickets are here, by mail too, and a handbook with links (version 0.4). Projects and ideas come next.
+**Status:** reports and tickets are here, by mail too, a handbook with links, and projects (version 0.5). Software and ideas come next.
 
 - Reporting takes a minute, on a phone too: a category, a question, a photo if you like
 - The team sees what is open and who is on it, takes a ticket with one click and asks each other for help
 - Mail when something happens, for everybody in their own language
 - Rather mail than a form? A mail to your shared mailbox in Microsoft 365 becomes a ticket, and an answer ends up in it
 - A handbook for the team: explanations, how-tos to tick off on a phone, and all the links you need
+- Projects on a board and a timeline: what goes first, who does what, and everybody can vote and join in
 - Everybody signs in with the Microsoft 365 account of the organisation
 - Dutch and English, light and dark
 - Mail goes out through your own mail server or through Microsoft 365

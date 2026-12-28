@@ -76,7 +76,7 @@ function Byline() {
 export function NavCount({ value, label, news }: { value: number; label: string; /** Something new for this person: stands out. */ news?: boolean }) {
   if (!value) return null;
   return (
-    <span className={cx("ml-auto grid h-5 min-w-5 place-items-center rounded-full px-1.5 font-mono text-xs", news ? "bg-white font-semibold text-ink" : "bg-white/14 text-white")}>
+    <span className={cx("ml-auto grid h-5 min-w-5 place-items-center rounded-full px-1.5 font-mono text-xs", "max-md:absolute max-md:top-px max-md:left-[calc(50%+5px)] max-md:ml-0 max-md:h-4.5 max-md:min-w-4.5 max-md:px-1 max-md:text-[0.6875rem]", news ? "bg-white font-semibold text-ink" : "bg-white/14 text-white")}>
       <span aria-hidden>{value > 99 ? "99+" : value}</span>
       <span className="sr-only">{`, ${label}`}</span>
     </span>
@@ -84,6 +84,8 @@ export function NavCount({ value, label, news }: { value: number; label: string;
 }
 
 const ROW = "flex min-h-11 items-center gap-[11px] rounded-md px-3 font-medium whitespace-nowrap transition-colors";
+/** On a phone the picture stands above the word: seven of them nearly fit where four did. */
+const ON_PHONE = "max-md:relative max-md:min-h-[52px] max-md:min-w-[54px] max-md:flex-col max-md:justify-center max-md:gap-[3px] max-md:px-1.5 max-md:py-1 max-md:text-xs";
 const IDLE = "text-sidebar-fg hover:bg-white/7 hover:text-white";
 
 function Navigation({ nav }: { nav: NavGroup[] }) {
@@ -128,12 +130,12 @@ function Navigation({ nav }: { nav: NavGroup[] }) {
       )}
     >
       {groups.map((g) => (
-        <div key={g.label} className="flex gap-1 md:w-52 md:flex-col md:gap-0.5">
+        <div key={g.label} className="flex gap-1 max-md:flex-auto md:w-52 md:flex-col md:gap-0.5">
           <h2 className="px-3 pb-1 font-sans text-xs font-normal text-sidebar-fg/80 max-md:sr-only">{t(g.label)}</h2>
-          <ul className="flex gap-1 md:flex-col md:gap-0.5">
+          <ul className="flex gap-1 max-md:flex-auto md:flex-col md:gap-0.5">
             {g.items.map((item) => (
-              <li key={item.to}>
-                <NavLink to={item.to} end={item.end} className={({ isActive }) => cx(ROW, "focus-visible:-outline-offset-2", isActive ? "bg-brand text-white dark:bg-brand-dark" : IDLE)}>
+              <li key={item.to} className="max-md:flex-auto">
+                <NavLink to={item.to} end={item.end} className={({ isActive }) => cx(ROW, ON_PHONE, "focus-visible:-outline-offset-2", isActive ? "bg-brand text-white dark:bg-brand-dark" : IDLE)}>
                   <item.icon className="size-5 shrink-0" strokeWidth={1.8} aria-hidden />
                   {t(item.label)}
                   {item.badge && <item.badge />}

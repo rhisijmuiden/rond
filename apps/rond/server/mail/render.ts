@@ -43,7 +43,7 @@ const MOST_QUOTE = 5000;
 /** Without half an emoji at the end: that is no text, and a mail server can refuse it. */
 const start = (text: string, most: number) => text.slice(0, most).replace(/[\uD800-\uDBFF]$/, "");
 
-const plainText = (p: MailParts) =>
+export const plainText = (p: MailParts) =>
   [p.line, p.heading, ...p.paragraphs, p.quote?.replace(/^/gm, "> "), p.more, p.button && `${p.button.label}: ${p.button.url}`, `--\n${p.footer}`].filter(Boolean).join("\n\n") + "\n";
 
 /**

@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 /** The five steps from the plan. Move CURRENT along with every step that is released. */
 const STEPS = ["foundation", "tickets", "mailbox", "projects", "software"] as const;
-const CURRENT = 2;
+const CURRENT = 3;
 
 const RADIUS = 44;
 const STROKE = 12;

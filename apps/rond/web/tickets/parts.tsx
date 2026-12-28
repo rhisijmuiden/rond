@@ -65,13 +65,17 @@ export function useListOf() {
   };
 }
 
-/** A few faces that overlap a little. Decorative: say who they are in text as well. */
+/** A few faces that overlap a little, and "+10" for who does not fit. Decorative: say who they are in text as well. */
 export function Faces({ people, max = 4, className = "size-8 text-[0.6875rem]" }: { people: Person[]; max?: number; className?: string }) {
+  const shown = people.length > max ? max - 1 : max;
   return (
-    <span className="flex shrink-0 -space-x-0.5" aria-hidden>
-      {people.slice(0, max).map((p) => (
-        <Avatar key={p.id} id={p.id} name={p.name} className={cx("ring-2 ring-surface", className)} />
-      ))}
+    <span className="flex shrink-0 items-center gap-1" aria-hidden>
+      <span className="flex -space-x-0.5">
+        {people.slice(0, shown).map((p) => (
+          <Avatar key={p.id} id={p.id} name={p.name} className={cx("ring-2 ring-surface", className)} />
+        ))}
+      </span>
+      {people.length > shown && <span className="text-xs font-semibold text-muted">{`+${people.length - shown}`}</span>}
     </span>
   );
 }

@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { allRoutes, browser, startTestPlatform } from "../../../packages/platform/test/helpers.ts";
+import type { Project } from "../shared/projects/contract.ts";
 import { refusal } from "../server/ticket-rules.ts";
 import { addCategories, doc, fields, p } from "./handbook-world.ts";
 import { jpeg, ok, png, refused, somebody, startRond, upload, type Somebody, type TestPlatform } from "./helpers.ts";
@@ -81,6 +82,18 @@ const allMainCategories = () => (t.p.ctx.db.prepare("SELECT id FROM handbook_cat
 const allCategories = () => (t.p.ctx.db.prepare("SELECT id FROM categories").all() as { id: number }[]).map((c) => c.id);
 const text = { body: "Hello" };
 
+/** helper was put on it, assignee has a subtask to do in it, customer said something. A subtask of nobody, and a ticket behind one. */
+function newProject({ hidden = false, done = false } = {}) {
+  const { db } = t.p.ctx;
+  const at = new Date(Date.now() - 2 * 60 * 60_000).toISOString();
+  const add = (sql: string, ...values: (string | number | null)[]) => Number(db.prepare(sql).run(...values).lastInsertRowid);
+  const project = add("INSERT INTO projects (name, column_name, position, hidden, done_at, created_at) VALUES ('Table', 'now', 0, ?, ?, ?)", Number(hidden), done ? at : null, at);
+  add("INSERT INTO project_people (project_id, user_id, added_at, added_by) VALUES (?, ?, ?, ?)", project, id.helper, at, id.lead);
+  const subtask = (person: number | null, ticket: number | null = null) => add("INSERT INTO project_subtasks (project_id, position, name, kind, person_id, ticket_id, created_at) VALUES (?, 0, 'Cables', 'task', ?, ?, ?)", project, person, ticket, at);
+  const comment = add("INSERT INTO project_comments (project_id, author_id, staff_only, created_at, body) VALUES (?, ?, 0, ?, 'Hello')", project, id.customer, at);
+  return { project, his: subtask(id.assignee), free: subtask(null), ticket: subtask(null, newTicket("busy")), comment };
+}
+
 interface Case {
   route: string;
   /** Expected status for everyone in WHO. */
@@ -97,6 +110,23 @@ const READER = "   401 200 404 200 200 200 200 200";
 const TICKET_STAFF = "401 403 404 200 200 200 200 200";
 const TICKET_LEAD = "401 403 404 403 403 403 200 200";
 const OWN_DRAFT = "  401 403 403 200 404 404 404 404";
+type Made = ReturnType<typeof newProject>;
+/** One route of a project: open, hidden and done. Without a role a hidden one is not there. `whenDone`: what is allowed stays allowed then. */
+function ofProject(route: string, expect: string, body?: () => unknown, whenDone = false): Case[] {
+  const url = (how: Parameters<typeof newProject>[0]) => () => {
+    const made: Made = newProject(how);
+    const part = route.includes("/take") || route.includes("/done") ? made.free : made.his;
+    return route.split(" ")[1]!.replace(":id", String(made.project)).replace(":sid", String(part)).replace(":cid", String(made.comment));
+  };
+  const [visitor, , , ...staff] = expect.trim().split(/\s+/);
+  return [
+    { route, expect, body, url: url({}) },
+    { route, expect: [visitor, 404, 404, ...staff].join(" "), body, url: url({ hidden: true }) },
+    { route, expect: whenDone ? expect : expect.replaceAll("200", "409"), body, url: url({ done: true }) },
+  ];
+}
+const ON_IT = "   401 403 403 403 200 200 200 200";
+const LEAD = "    401 403 403 403 403 403 200 200";
 const CASES: Case[] = [
   { route: "GET /api/categories", expect: EVERYBODY },
   { route: "GET /api/settings/categories", expect: ADMIN },
@@ -194,6 +224,29 @@ const CASES: Case[] = [
   { route: "PUT /api/links/:id", expect: STAFF, url: () => `/api/links/${newLink()}`, body: () => ({ name: "Radio" }) },
   { route: "DELETE /api/links/:id", expect: ADMIN, url: () => `/api/links/${newLink()}` },
 
+  { route: "GET /api/projects", expect: EVERYBODY },
+  { route: "GET /api/projects/done", expect: EVERYBODY },
+  { route: "GET /api/projects/counts", expect: EVERYBODY },
+  { route: "POST /api/projects", expect: LEAD.replaceAll("200", "201"), body: () => ({ name: `New ${Math.random()}`, column: "now", hidden: true }) },
+  ...ofProject("GET /api/projects/:id", EVERYBODY, undefined, true),
+  ...ofProject("PATCH /api/projects/:id", LEAD, () => ({ name: "Other" })),
+  ...ofProject("PUT /api/projects/:id/place", LEAD, () => ({ column: "later", after: null }), true), // done meanwhile: just the board
+  ...ofProject("PUT /api/projects/:id/days", LEAD, () => ({ start: "2027-01-01", end: "2027-01-02", along: true })),
+  ...ofProject("PUT /api/projects/:id/done", LEAD, () => ({ done: true }), true),
+  ...ofProject("PUT /api/projects/:id/done", LEAD, () => ({ done: false }), true),
+  ...ofProject("DELETE /api/projects/:id", ADMIN, undefined, true),
+  ...ofProject("PUT /api/projects/:id/vote", EVERYBODY, () => ({ on: true })),
+  ...ofProject("POST /api/projects/:id/comments", EVERYBODY, () => text, true),
+  ...ofProject("DELETE /api/projects/:id/comments/:cid", "401 200 403 403 403 403 403 200", undefined, true),
+  ...ofProject("POST /api/projects/:id/leave", STAFF), // who is not on it pressed twice
+  ...ofProject("POST /api/projects/:id/subtasks", ON_IT, () => ({ name: "Lights" })),
+  ...ofProject("PATCH /api/projects/:id/subtasks/:sid", ON_IT, () => ({ name: "Lights", personId: id.assignee })),
+  ...ofProject("PATCH /api/projects/:id/subtasks/:sid", LEAD, () => ({ personId: id.fixer })).slice(0, 2), // of a finished one the refusal comes before what they sent is read
+  ...ofProject("PUT /api/projects/:id/subtasks/:sid/done", STAFF, () => ({ done: true })),
+  ...ofProject("POST /api/projects/:id/subtasks/:sid/take", STAFF),
+  ...ofProject("PUT /api/projects/:id/subtasks/:sid/place", ON_IT, () => ({ after: null })),
+  ...ofProject("DELETE /api/projects/:id/subtasks/:sid", ON_IT),
+
   { route: "POST /api/settings/handbook/categories", expect: ADMIN, body: () => ({ names: [{ en: `Name ${Math.random()}` }] }) },
   { route: "PUT /api/settings/handbook/categories/order", expect: ADMIN, body: () => ({ ids: allMainCategories() }) },
   { route: "PUT /api/settings/handbook/categories/:id", expect: ADMIN, url: () => `/api/settings/handbook/categories/${newMainCategory()}`, body: () => ({ name: { en: `Name ${Math.random()}` } }) },
@@ -233,6 +286,58 @@ test("a ticket you may not see answers the same as one that does not exist, what
     }
   }
   for (const odd of ["0", "-1", "1.5", "abc", "1e999", "%00"]) await refused(people.admin("GET", `/api/tickets/${odd}`), 404, "not_found");
+});
+
+test("a hidden project answers the same as one that does not exist, whatever you send", async () => {
+  const routes = CASES.filter((c) => c.route.includes("/api/projects/:id"));
+  for (const { route, body } of routes) {
+    const [method, path] = route.split(" ") as [string, string];
+    const made = newProject({ hidden: true });
+    const url = (project: number, part: number) => path.replace(":id", String(project)).replace(/:[sc]id/, String(part));
+    for (const send of [body?.(), {}, { nonsense: 1 }, undefined]) {
+      const answers = [];
+      for (const address of [url(made.project, made.free), url(made.project, made.ticket), url(made.project, made.comment), url(999_999, 1)]) {
+        const { status, headers, body: got } = await people.customer(method, address, send);
+        const { date: _, ...rest } = headers;
+        answers.push({ status, got, rest });
+      }
+      assert.deepEqual([answers[3]!.status, answers[3]!.got], [404, { error: "not_found", message: "not_found" }], route);
+      for (const a of answers) assert.deepEqual(a, answers[3], route);
+    }
+  }
+  for (const odd of ["0", "-1", "1.5", "abc", "1e999", "%00"]) await refused(people.admin("GET", `/api/projects/${odd}`), 404, "not_found");
+});
+
+test("somebody without a role gets the same answer for a subtask with a ticket, without one, and one that is not there", async () => {
+  const made = newProject();
+  for (const [method, path, body] of [["PUT", "/done", { done: true }], ["POST", "/take"], ["PATCH", "", { personId: null }], ["DELETE", ""]] as const) {
+    for (const sid of [made.free, made.ticket, 999_999]) await refused(people.customer(method, `/api/projects/${made.project}/subtasks/${sid}${path}`, body), 403, "forbidden");
+  }
+});
+
+test("`can` of a project says exactly what the routes allow", async () => {
+  const tries: Record<string, [method: string, path: string, body?: unknown]> = {
+    vote: ["PUT", "/vote", { on: true }],
+    tick: ["PUT", "/subtasks/:sid/done", { done: true }],
+    change: ["POST", "/subtasks", { name: "Lights" }],
+    lead: ["PATCH", "", { name: "Other" }],
+    erase: ["DELETE", ""],
+  };
+  for (const how of [{}, { hidden: true }, { done: true }]) {
+    for (const who of WHO.filter((w) => w !== "visitor" && !("hidden" in how && ["customer", "other"].includes(w)))) {
+      const at = newProject(how);
+      const { can } = await ok<Project>(people[who]("GET", `/api/projects/${at.project}`));
+      assert.deepEqual(Object.keys(can).sort(), [...Object.keys(tries), "leave"].sort());
+      assert.equal(can.leave, !("done" in how) && ["helper", "assignee"].includes(who), who);
+      for (const [action, [method, path, body]] of Object.entries(tries)) {
+        const made = newProject(how);
+        const { status } = await people[who](method, `/api/projects/${made.project}${path.replace(":sid", String(made.free))}`, body);
+        // A lead stays a lead of what is finished: that is who can bring it back.
+        if (action === "lead" && "done" in how) assert.equal(status, can.lead ? 409 : 403);
+        else assert.equal(status === 200, can[action as keyof typeof can], `${action} as ${who} ${JSON.stringify(how)}: ${status}`);
+      }
+    }
+  }
 });
 
 test("`can` says exactly what the routes allow", async () => {
