@@ -10,7 +10,8 @@ export const MIGRATIONS: string[] = [
   // ticket_seen.message_id: the last message somebody saw.
   // attachments: without ticket_id it is an upload that is not used yet; without message_id it belongs to the report itself.
   // mail_outbox: ids only, the text is made at the moment of sending. next_at = when to try (again). uid is for the
-  // Message-ID, which is the same at every attempt; not the id, because a restore makes those start again.
+  // Message-ID, which is the same at every attempt; not the id, because a restore makes those start again. The projects make
+  // this table again, so a later change of it belongs in projects/schema.ts: here a new installation would lose it.
   `CREATE TABLE categories (
      id INTEGER PRIMARY KEY AUTOINCREMENT,
      name_en TEXT NOT NULL UNIQUE COLLATE NOCASE,

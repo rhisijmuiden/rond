@@ -15,6 +15,7 @@ import { Mails } from "./mailbox/mails.js";
 import { Reader } from "./mailbox/reader.js";
 import { registerMailbox } from "./mailbox/routes.js";
 import { Mailbox } from "./mailbox/state.js";
+import { PROJECT_MIGRATIONS } from "./projects/schema.js";
 import { MIGRATIONS } from "./schema.js";
 import { registerTeam } from "./team.js";
 import { TicketWork } from "./ticket-work.js";
@@ -36,6 +37,7 @@ async function registerApp(server: FastifyInstance, platform: Platform) {
   // On from the start: every change of a text leaves something behind.
   platform.ctx.db.exec("PRAGMA secure_delete = ON");
   migrate(platform.ctx.db, HANDBOOK_MIGRATIONS, "handbook");
+  migrate(platform.ctx.db, PROJECT_MIGRATIONS, "projects");
   const attachments = new AttachmentStore(platform);
   const outbox = new Outbox(platform);
   const work = new TicketWork(platform.ctx.db, attachments, outbox);
