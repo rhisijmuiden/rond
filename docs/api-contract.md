@@ -594,7 +594,7 @@ A finished project refuses everything with 409 `project_done`, except comments, 
 
 ## Comments on a project
 - `POST /api/projects/:id/comments { body, staffOnly?: boolean }`. While the project is hidden, the server makes it a comment for staff only, and it stays that for good, also when the project is shown later. The page sends `staffOnly: true` when it said that only staff would read it: the project can have been shown while somebody was typing.
-- The same words by the same person in the same project within 10 minutes are one comment. Also when the first one is for staff only.
+- The same words by the same person in the same project within 10 minutes are one comment, as long as nobody said something in between. Words for staff only do not count for words that everybody reads.
 - `DELETE /api/projects/:id/comments/:cid`. One that is gone already, or that you may not know of, changes nothing and is no error.
 - 429 `too_many_messages` after 60 in an hour, for who has no role.
 

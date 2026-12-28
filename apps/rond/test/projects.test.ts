@@ -262,7 +262,7 @@ test("what was said while it was hidden stays with staff", async () => {
   const hidden = await say(fixer, id, "They do not know yet");
   assert.deepEqual(hidden.comments.map((c) => c.staffOnly), [undefined, true]);
   await edit(lead, id, { hidden: false });
-  await say(fixer, id, "They do not know yet"); // the same again
+  await say(fixer, id, "They do not know yet", { staffOnly: true }); // the same again, as the page sends it
   assert.deepEqual((await read(lead, id)).comments.map((c) => c.staffOnly), [undefined, true]);
   assert.deepEqual([(await read(jan, id)).comments.map((c) => [c.author, c.body, "staffOnly" in c]), (await list(jan))[0]!.comments, (await list(fixer))[0]!.comments], [[[jan.person, "Good plan", false]], 1, 2]);
   assert.equal(await news(jan), 0);
@@ -284,6 +284,8 @@ test("comments: the same words are one, and only the writer and an administrator
   const { id } = await add(lead);
   for (const _ of [1, 2]) assert.equal((await say(jan, id, " Good plan\r\n")).comments.length, 1);
   assert.equal((await say(eva, id, "Good plan")).comments.length, 2);
+  assert.equal((await say(jan, id, "Good plan")).comments.length, 3, "said again after somebody else said something");
+  await ok(admin("DELETE", at(id, `/comments/${(await read(lead, id)).comments[2]!.id}`)));
   later(11);
   const { comments } = await say(jan, id, "Good plan");
   assert.equal(comments.length, 3);
@@ -299,6 +301,17 @@ test("comments: the same words are one, and only the writer and an administrator
   await say(eva, id, "Word 59");
   await refused(eva("POST", at(id, "/comments"), { body: "One more" }), 429, "too_many_messages");
   for (let n = 0; n < 61; n++) await say(fixer, id, `Word ${n}`);
+});
+
+test("the same words: once for staff and once for everybody are two", async () => {
+  const { id } = await add(lead);
+  for (const _ of [1, 2]) await say(lead, id, "Friday", { staffOnly: true });
+  for (const _ of [1, 2]) await say(lead, id, "Friday");
+  assert.deepEqual((await read(lead, id)).comments.map((c) => c.staffOnly), [true, undefined]);
+  // Words for staff in between: whoever cannot read them does not notice.
+  await say(jan, id, "Yes");
+  await say(fixer, id, "Not now", { staffOnly: true });
+  assert.equal((await say(jan, id, "Yes")).comments.length, 2);
 });
 
 test("done, with a word, and back", async () => {
