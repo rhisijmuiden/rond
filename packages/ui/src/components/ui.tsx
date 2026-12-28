@@ -333,7 +333,15 @@ export async function copyText(value: string, text: Element) {
     return true;
   } catch {
     getSelection()!.selectAllChildren(text);
-    return document.execCommand("copy");
+    // What is on the page can be different, such as an address without its https://.
+    const give = (e: ClipboardEvent) => {
+      e.clipboardData!.setData("text/plain", value);
+      e.preventDefault();
+    };
+    document.addEventListener("copy", give);
+    const worked = document.execCommand("copy");
+    document.removeEventListener("copy", give);
+    return worked;
   }
 }
 

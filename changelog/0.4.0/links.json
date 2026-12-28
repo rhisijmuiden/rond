@@ -1,0 +1,7 @@
+{
+  "apps": ["rond"],
+  "changes": [
+    { "kind": "added", "en": "Links: every address that fixers need, by category. Open it, copy it, or find it by another name.", "nl": "Links: alle adressen die Rondmakers nodig hebben, per categorie. Open ze, kopieer ze, of vind ze op een andere naam." },
+    { "kind": "added", "en": "You see what a link is for, and whether it only works on your own network.", "nl": "Je ziet waar een link voor is, en of hij alleen op jullie eigen netwerk werkt." }
+  ]
+}

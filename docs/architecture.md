@@ -24,7 +24,7 @@ One Node process serves the API and the built web app on port 8080, with one SQL
 |---|---|---|
 | `/etc/rond/env` | root, readable for `rond` | Settings: port, proxy, update repository |
 | `/var/lib/rond/app.db` | `rond` | Database |
-| `/var/lib/rond/attachments` | `rond` | Screenshots and what came along with a mail, one file each, most pictures with a small version next to it (`<id>.small`). The name is a random id without extension; the rest is in the table `attachments` |
+| `/var/lib/rond/attachments` | `rond` | Screenshots, pictures of the handbook and what came along with a mail, one file each, most screenshots with a small version next to it (`<id>.small`). The name is a random id without extension; the rest is in the table `attachments` |
 | `/var/lib/rond/conf/secret.key` | `rond` | Key that encrypts stored passwords and client secrets |
 | `/var/lib/rond/conf/initial-password` | `rond` | First password of `admin`, gone after it is changed, never in a backup |
 | `/var/lib/rond/updates` | `rond` | Downloaded package, emptied at every start |
@@ -46,7 +46,7 @@ Every open browser asks for `/api/tickets/counts` twice a minute, and for the li
 
 ### Screenshots
 
-An upload goes straight to disk, as `.attachment-<id>` in the data folder. It moves to `attachments` when it is complete and turns out to be a picture, so that folder never has half a file. A row without a ticket is an upload that nobody used yet. Every hour the uploads that were not used for a day go, and the files that no row knows. While a backup runs no file is deleted.
+An upload goes straight to disk, as `.attachment-<id>` in the data folder. It moves to `attachments` when it is complete and turns out to be a picture, so that folder never has half a file. A row without a ticket is an upload that nobody used yet, or a picture of the [handbook](#handbook): then it is in `article_pictures` too. Every hour the uploads that were not used for a day go, and the files that no row knows. While a backup runs no file is deleted.
 
 Uploads stop when less than 500 MB is free. On a full disk SQLite cannot write, and then nothing works any more, not even deleting something to make room.
 
@@ -77,6 +77,27 @@ Rond only reads, so nothing in the mailbox says which mail is done. That is in `
 `mail_sent` has the id of every mail that Rond sent, also while reading is off: to whom, and about which ticket. With that an answer finds its ticket, and a mail that did not arrive its person (`users.mail_bounced`). Microsoft takes every mail at first, so that mark does not go when the next one is sent, but when the person mails, or gets another address.
 
 A restore turns reading off. Two copies of Rond that read one mailbox make two tickets of every mail.
+
+## Handbook
+
+Articles and links, in `apps/rond/server/handbook`. What the server and the browser both need is in `apps/rond/shared/handbook`: the types, the check of a text (`format.ts`), its words, steps and headings (`text.ts`), the difference between two texts (`diff.ts`) and finding something (`search.ts`).
+
+| File | What |
+|---|---|
+| `access.ts` | The check that all of this is for staff. Who may read an article: `mayReadArticle()`, the only place that decides it. And the line in the log for every change, because everybody with a role may change everything |
+| `articles.ts` | The lists, the search, an article with everything around it, and what people said about it |
+| `drafts.ts`, `versions.ts` | Writing and publishing, and the versions from before |
+| `pictures.ts` | Which version and which draft needs which picture |
+| `categories.ts`, `links.ts` | The main categories, and the links |
+| `schema.ts` | The tables. A list of migrations of its own, called `handbook`: a migration is known by its place in the list, so two branches that both add one to the same list would skip that of the other |
+
+A title that is still to write is an article without a version. So it has its number from the start, and a link to it works before and after somebody writes it. No column says which version is the newest: that is the one with the highest number, and it is never destroyed.
+
+A text is JSON in a shape of our own. Nothing is stored as it came in: `readDoc()` builds it again out of what it knows, and refuses the rest. So the same text is always the same JSON, and comparing two versions is comparing two strings. The same goes for an address (`safeHref()`).
+
+There is no index to search in. Every search reads the words of all articles (`articles.search`, made when an article is published) and all links. When `fold()` or `searchText()` changes, that column has to be made again for every article. SQL cannot do that, so it needs a step at the start.
+
+SQLite leaves what it deletes in the file. That is no good for a password that somebody put in an article, so `secure_delete` is on from the start: the password was in a draft and in the words to search in as well, before anybody noticed. After an administrator destroys something, `emptyLog()` empties the second file that SQLite writes in.
 
 ## In the browser
 

@@ -12,7 +12,7 @@ export function Standstill() {
   const why = useSyncExternalStore(standstill.watch, standstill.get);
   if (!why) return null;
   return (
-    <Alert ref={room} tone="warn" className="sticky top-0 z-10 rounded-none! px-4! shadow-card md:px-10!">
+    <Alert ref={room} tone="warn" className="sticky top-0 z-10 rounded-none! px-4! shadow-card md:px-10! print:hidden">
       {t(`live.${why}`)}
     </Alert>
   );

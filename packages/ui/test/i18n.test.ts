@@ -10,7 +10,7 @@ const APP = join(import.meta.dirname, "../../../apps/rond/web");
 const read = (file: string): Tree => JSON.parse(readFileSync(file, "utf8"));
 const flatten = (tree: Tree, prefix = ""): [string, string][] => Object.entries(tree).flatMap(([k, v]) => (typeof v === "string" ? [[prefix + k, v] as [string, string]] : flatten(v, `${prefix}${k}.`)));
 
-const dirs = [join(UI, "i18n"), join(APP, "i18n")];
+const dirs = [join(UI, "i18n"), ...["", "handbook", "handbook/text"].map((part) => join(APP, part, "i18n"))];
 const texts = (lang: string) => dirs.flatMap((dir) => flatten(read(join(dir, `${lang}.json`))));
 const en = new Map(texts("en"));
 const nl = new Map(texts("nl"));
@@ -28,11 +28,12 @@ test("English and Dutch have the same keys, and no text is empty", () => {
   for (const [key, text] of [...en, ...nl]) assert.ok(text.trim(), `${key} is empty`);
 });
 
-test("the app does not overwrite the texts of the platform", () => {
-  const [ui, app] = dirs.map((dir) => read(join(dir, "en.json")));
-  // Only `errors` is shared: there both put their own codes in one group (see initI18n).
-  assert.deepEqual(Object.keys(ui!).filter((group) => group in app!), ["errors"]);
-  assert.deepEqual(Object.keys(ui!.errors!).filter((code) => code in (app!.errors as Tree)), []);
+test("the platform and the parts of the app do not overwrite each other's texts", () => {
+  const files = dirs.map((dir) => read(join(dir, "en.json")));
+  const twice = (names: string[]) => names.filter((name, i) => names.indexOf(name) !== i);
+  // Only `errors` is shared: there all of them put their own codes in one group (see initI18n and main.tsx).
+  assert.deepEqual(twice(files.flatMap((file) => Object.keys(file))).filter((group) => group !== "errors"), []);
+  assert.deepEqual(twice(files.flatMap((file) => Object.keys(file.errors ?? {}))), []);
 });
 
 test("both languages fill in the same values", () => {

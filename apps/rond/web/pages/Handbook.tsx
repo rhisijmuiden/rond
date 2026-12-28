@@ -1,0 +1,238 @@
+import { Button, Card, LoadFailed, Loading, More, buttonClass, hasRole, post, refreshLive, useErrorText, useLive, useSession } from "@rond/ui";
+import { ExternalLink, Pencil } from "lucide-react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useNavigate } from "react-router-dom";
+import type { ArticleRow, Found, Handbook, HandbookCategory, Kind, Link as WebLink, Person } from "../../shared/handbook/contract";
+import { HANDBOOK } from "../handbook/actions";
+import { Completeness } from "../handbook/Completeness";
+import { FirstCategories } from "../handbook/FirstCategories";
+import { KINDS, byBest, groupsOf, inOrder } from "../handbook/list";
+import { NewArticle } from "../handbook/NewArticle";
+import { ArticleRows, Empty, Filter, Filters, Head, KindIcon, Marked, ROW, SearchField, useAsked, useFrom, useSayings } from "../handbook/parts";
+import { useNameOf } from "../tickets/parts";
+
+/** Your own drafts, to go on with. */
+function Drafts({ drafts }: { drafts: Handbook["drafts"] }) {
+  const { t } = useTranslation();
+  if (drafts.length === 0) return null;
+  return (
+    <ul className="space-y-2.5">
+      {drafts.map((draft) => (
+        <li key={draft.id}>
+          <Link to={draft.articleId === null ? `/handbook/new?draft=${draft.id}` : `/handbook/${draft.articleId}/edit`} className="flex min-h-13 items-center gap-3 rounded-lg border border-line bg-surface px-4.5 py-2 shadow-card transition-colors hover:border-brand-light">
+            <Pencil className="size-5 shrink-0 text-link" strokeWidth={1.8} aria-hidden />
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+              <span className="font-semibold">{draft.title || t("handbook.untitled")}</span> <span className="text-muted">{t("handbook.onlyYou")}</span>
+            </span>
+            <span className="shrink-0 font-semibold text-link max-[22rem]:sr-only">{t("handbook.goOn")}</span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const Group = ({ title, children }: { title: string; children: ReactNode }) => (
+  <section className="min-w-0">
+    <h2 className="pb-1.5 text-lg leading-snug tracking-tight [overflow-wrap:anywhere] max-md:text-[1.1875rem]">{title}</h2>
+    {children}
+  </section>
+);
+
+function LinkRows({ links, q }: { links: WebLink[]; q: string }) {
+  const { t } = useTranslation();
+  return (
+    <ul>
+      {links.map((link) => (
+        <li key={link.id}>
+          <a href={link.url} target="_blank" rel="noopener noreferrer" className={ROW}>
+            <ExternalLink role="img" aria-label={t("handbook.link")} strokeWidth={1.8} className="mt-0.5 size-5 shrink-0 text-link" />
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+              <Marked text={link.name} q={q} />
+              {link.purpose && (
+                <span className="block pb-0.5 text-small font-normal text-muted">
+                  <Marked text={link.purpose} q={q} />
+                </span>
+              )}
+            </span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Nothing has what somebody looked for: that is a reason to write it. */
+function Nothing({ q, title, everything, onWrite }: { q: string; title: string; /** Looks in the other kind as well. Not there when it does already. */ everything?: () => void; onWrite: () => void }) {
+  const { t } = useTranslation();
+  const errorText = useErrorText();
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<string | null>(null);
+  const put = async () => {
+    setBusy(true);
+    setSaid(await post(`${HANDBOOK}/to-write`, { title: q.slice(0, 120) }).then(() => t("handbook.none.listed"), errorText));
+    setBusy(false);
+    void refreshLive(HANDBOOK);
+  };
+  return (
+    <div className="py-9">
+      <h2 className="text-lg leading-snug tracking-tight [overflow-wrap:anywhere]">{title}</h2>
+      <p className="mt-1.5 text-muted">{t("handbook.none.text")}</p>
+      <div className="mt-4 flex flex-wrap gap-2.5">
+        <Button onClick={onWrite}>{t("handbook.none.write")}</Button>
+        {everything ? (
+          <Button variant="secondary" onClick={everything}>
+            {t("handbook.none.everything")}
+          </Button>
+        ) : (
+          <Link to="/" className={buttonClass("secondary")}>
+            {t("handbook.none.ask")}
+          </Link>
+        )}
+        <Button variant="secondary" loading={busy} onClick={() => void put()}>
+          {t("handbook.none.list")}
+        </Button>
+      </div>
+      <p role="status" className="not-empty:mt-4">
+        {said}
+      </p>
+    </div>
+  );
+}
+
+function Results({ title, articles, links, categories, q, nameOf }: { title: string; articles: Found["articles"]; links: WebLink[]; categories: HandbookCategory[]; /** What to mark. */ q: string; nameOf: (person: Person) => string }) {
+  const { t } = useTranslation();
+  const name = useNameOf();
+  return (
+    <>
+      <p className="py-3.5 text-muted">
+        <span>{title}</span> <span className="max-md:hidden">{t("handbook.enterOpens")}</span>
+      </p>
+      <div className="space-y-4.5 *:border-t *:border-line *:pt-4">
+        {groupsOf(byBest(categories, articles), articles).map(({ category, items }) => (
+          <Group key={category.id} title={name(category.name)}>
+            <ArticleRows articles={items} nameOf={nameOf} q={q} />
+          </Group>
+        ))}
+        {links.length > 0 && (
+          <Group title={t("links.title")}>
+            <LinkRows links={links} q={q} />
+          </Group>
+        )}
+      </div>
+    </>
+  );
+}
+
+/** Everything that is there, by category. An administrator also sees the ones that nothing is in yet. */
+function Contents({ book, articles, isAll, nameOf }: { book: Handbook; articles: ArticleRow[]; /** Not only one kind of them. */ isAll: boolean; nameOf: (person: Person) => string }) {
+  const { t } = useTranslation();
+  const { user } = useSession();
+  const name = useNameOf();
+  const groups = isAll && hasRole(user, "admin") ? book.categories.map((category) => ({ category, items: articles.filter(({ categoryId }) => categoryId === category.id) })) : groupsOf(book.categories, articles);
+  return (
+    <div className="grid gap-x-9 gap-y-7.5 pt-4.5 max-md:gap-y-5.5 max-md:pt-3.5 md:grid-cols-2 xl:grid-cols-3">
+      {groups.map(({ category, items }) => (
+        <Group key={category.id} title={name(category.name)}>
+          {items.length > 0 ? <ArticleRows articles={items} nameOf={nameOf} /> : <p className="py-2.5 text-small text-muted">{t("handbook.emptyCategory")}</p>}
+        </Group>
+      ))}
+    </div>
+  );
+}
+
+/** What the team knows. */
+export function HandbookPage() {
+  const { t, i18n } = useTranslation();
+  const navigate = useNavigate();
+  const from = useFrom();
+  const { q, params, show } = useAsked();
+  const { data: book, error, refresh } = useLive<Handbook>(HANDBOOK);
+  const kind = KINDS.find((k) => k === params.get("kind")) ?? null;
+  const asks = q.length > 1;
+  const answer = useLive<Found>(asks ? `${HANDBOOK}/search?q=${encodeURIComponent(q)}` : null);
+  /** The answer from before stays until the next one is in, or the list would be empty for a moment at every key. */
+  const [last, setLast] = useState<{ q: string; found: Found } | null>(null);
+  if (answer.data && last?.found !== answer.data) setLast({ q, found: answer.data });
+  /** Enter was pressed for this. The answer to it can still be on its way. */
+  const [opens, setOpens] = useState<string | null>(null);
+  /** The title for a new article, and the number when that is still to write. */
+  const [begins, setBegins] = useState<{ title?: string; id?: number } | null>(null);
+  const said = useSayings([...(book?.articles ?? []), ...(last?.found.articles ?? [])].map((article) => article.problem?.by).concat((book?.toWrite ?? []).map((title) => title.by)));
+
+  const find = useCallback((words: string) => show({ q: words }), [show]);
+  const found = asks ? (last?.found ?? null) : null;
+  const ofKind = <T extends { kind: Kind }>(articles: T[], k: Kind | null) => (k ? articles.filter((article) => article.kind === k) : articles);
+  const everything = inOrder(book?.articles ?? []);
+  const articles = everything.filter((article) => !article.archived);
+  const aside = everything.filter((article) => article.archived);
+  const shown = ofKind(found?.articles ?? [], kind);
+  const links = kind ? [] : (found?.links ?? []);
+  const isNothing = shown.length + links.length === 0;
+  const what = [shown.length > 0 && t("handbook.articles", { count: shown.length }), links.length > 0 && t("handbook.links", { count: links.length })].filter((words) => words !== false);
+  const outcome = !found ? "" : isNothing ? t("handbook.none.title", { q: last!.q }) : found.loose ? t("handbook.didYouMean") : t("handbook.found", { what: new Intl.ListFormat(i18n.language).format(what) });
+  useEffect(() => {
+    if (opens !== q || !answer.data) return;
+    setOpens(null);
+    // The first one in the list, and that is the best one.
+    const [first] = ofKind(answer.data.articles, kind);
+    if (first) navigate(`/handbook/${first.id}`, { state: { from } });
+    else if (!kind && answer.data.links[0]) window.open(answer.data.links[0].url, "_blank", "noopener");
+  }, [opens, q, answer.data]);
+
+  const isEmpty = !!book && everything.length === 0;
+  const add = book && book.categories.length > 0 && !isEmpty && <Button onClick={() => setBegins({})}>{t("handbook.new")}</Button>;
+  return (
+    <>
+      <Head title={t("handbook.title")} intro={t("handbook.intro")} action={add} />
+      {!book ? (
+        error ? (
+          <LoadFailed onRetry={refresh} />
+        ) : (
+          <Loading />
+        )
+      ) : book.categories.length === 0 ? (
+        <FirstCategories />
+      ) : (
+        <div className="space-y-5">
+          {!isEmpty && (
+            <div role="search" className="flex flex-wrap items-center gap-3">
+              <SearchField label={t("handbook.search")} query={q} outcome={outcome} onQuery={find} onEnter={(words) => setOpens(words.length > 1 ? words : null)} />
+              <Filters label={t("handbook.kind")}>
+                {[null, ...KINDS].map((k) => (
+                  <Filter key={k} on={kind === k} icon={k && <KindIcon kind={k} />} count={ofKind(found?.articles ?? articles, k).length} onClick={() => show({ kind: k })}>
+                    {t(`handbook.filters.${k ?? "all"}`)}
+                  </Filter>
+                ))}
+              </Filters>
+            </div>
+          )}
+          <Drafts drafts={book.drafts} />
+          <Card className="px-8 pt-2.5 pb-6.5 max-md:-mx-4 max-md:rounded-none max-md:border-x-0 max-md:px-4 max-md:pt-1 max-md:pb-6">
+            {isEmpty ? (
+              <Empty text={t("handbook.empty")} action={t("handbook.new")} onClick={() => setBegins({})} />
+            ) : !asks ? (
+              <Contents book={book} articles={ofKind(articles, kind)} isAll={!kind} nameOf={said.nameOf} />
+            ) : found && isNothing ? (
+              <Nothing key={outcome} q={last!.q} title={outcome} everything={kind ? () => show({ kind: null }) : undefined} onWrite={() => setBegins({ title: last!.q[0]!.toUpperCase() + last!.q.slice(1, 120) })} />
+            ) : found ? (
+              <Results title={outcome} articles={shown} links={links} categories={book.categories} q={found.loose ? "" : last!.q} nameOf={said.nameOf} />
+            ) : answer.error ? (
+              <LoadFailed onRetry={answer.refresh} />
+            ) : (
+              <Loading />
+            )}
+          </Card>
+          {!asks && !isEmpty && articles.length > 0 && <Completeness book={book} articles={articles} said={said} onWrite={(title) => setBegins(title)} />}
+          {!asks && aside.length > 0 && (
+            <More title={t("handbook.aside.title", { count: aside.length })} className="bg-surface">
+              <ArticleRows articles={aside} nameOf={said.nameOf} />
+            </More>
+          )}
+        </div>
+      )}
+      {book && begins && <NewArticle book={book} title={begins.title} missing={begins.id} onClose={() => setBegins(null)} />}
+    </>
+  );
+}

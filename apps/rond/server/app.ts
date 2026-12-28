@@ -1,7 +1,15 @@
-import type { AppIdentity, Platform, PlatformOptions } from "@rond/platform";
+import { migrate, type AppIdentity, type Platform, type PlatformOptions } from "@rond/platform";
 import type { FastifyInstance } from "fastify";
 import { AttachmentStore, attachmentsDir, registerAttachments } from "./attachments.js";
 import { registerCategories } from "./categories.js";
+import { guardHandbook } from "./handbook/access.js";
+import { registerArticles } from "./handbook/articles.js";
+import { registerMainCategories } from "./handbook/categories.js";
+import { registerDrafts } from "./handbook/drafts.js";
+import { registerLinks } from "./handbook/links.js";
+import { Pictures } from "./handbook/pictures.js";
+import { HANDBOOK_MIGRATIONS } from "./handbook/schema.js";
+import { registerVersions } from "./handbook/versions.js";
 import { Outbox } from "./mail/outbox.js";
 import { Mails } from "./mailbox/mails.js";
 import { Reader } from "./mailbox/reader.js";
@@ -24,6 +32,10 @@ export const PLATFORM_OPTIONS: PlatformOptions = {
 
 /** Everything under /api needs a session (checked by the platform), so `req.user` is always there. */
 async function registerApp(server: FastifyInstance, platform: Platform) {
+  // SQLite leaves what is deleted in the file otherwise, and an administrator can destroy a password that stood in an article.
+  // On from the start: every change of a text leaves something behind.
+  platform.ctx.db.exec("PRAGMA secure_delete = ON");
+  migrate(platform.ctx.db, HANDBOOK_MIGRATIONS, "handbook");
   const attachments = new AttachmentStore(platform);
   const outbox = new Outbox(platform);
   const work = new TicketWork(platform.ctx.db, attachments, outbox);
@@ -35,6 +47,15 @@ async function registerApp(server: FastifyInstance, platform: Platform) {
   await registerAttachments(server, platform, attachments);
   registerTickets(server, platform, work, attachments, mailbox, mails);
   registerMailbox(server, platform, mailbox, mails, reader);
+  await server.register(async (scope) => {
+    const pictures = new Pictures(platform.ctx.db, attachments);
+    guardHandbook(scope, platform);
+    registerArticles(scope, platform, pictures);
+    registerDrafts(scope, platform, pictures);
+    registerVersions(scope, platform, pictures);
+    registerMainCategories(scope, platform);
+    registerLinks(scope, platform);
+  });
   attachments.start(server);
   outbox.start(server);
   reader.start(server);
