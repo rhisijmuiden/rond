@@ -109,10 +109,14 @@ export class ProjectWork {
     const staff = staffIds(this.db).has(byId);
     const staffOnly = Number(p.hidden || forStaff);
     // Sent twice, because an answer got lost: then it is the last thing that was said. "Yes" to a second question is not. Words
-    // for staff do not count for words that everybody reads, or a customer could tell that they are there.
+    // for staff do not count for words that everybody reads, nor for who has no role: a customer could tell that they are there
+    // by how many comments are left in this hour.
     const last = this.db
-      .prepare("SELECT author_id AS authorId, body, created_at AS at FROM project_comments WHERE project_id = ? AND staff_only <= ? ORDER BY id DESC LIMIT 1")
-      .get(p.id, staffOnly) as { authorId: number | null; body: string; at: string } | undefined;
+      .prepare(
+        `SELECT author_id AS authorId, body, created_at AS at FROM project_comments
+           WHERE project_id = :project AND staff_only <= :staffOnly AND (staff_only = 0 OR :staff OR author_id = :by) ORDER BY id DESC LIMIT 1`,
+      )
+      .get({ project: p.id, staffOnly, staff: Number(staff), by: byId }) as { authorId: number | null; body: string; at: string } | undefined;
     if (last?.authorId === byId && last.body === body && last.at > minutesAgo(AGAIN_MINUTES)) return;
     const { n } = this.db.prepare("SELECT COUNT(*) AS n FROM project_comments WHERE author_id = ? AND created_at > ?").get(byId, minutesAgo(60)) as { n: number };
     if (!staff && n >= MAX_COMMENTS_PER_HOUR) throw new HttpError(429, "too_many_messages");

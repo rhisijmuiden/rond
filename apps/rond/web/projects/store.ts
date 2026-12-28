@@ -1,4 +1,4 @@
-import { ApiError, refreshLive, session, setLive, stateOf, tell, useLive, watched } from "@rond/ui";
+import { ApiError, keepUnsent, refreshLive, session, setLive, stateOf, tell, untilConfirmed, useLive, watched } from "@rond/ui";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Project, ProjectRow } from "../../shared/projects/contract";
 import { edit, openIn, rowOf, settled, type Change } from "./rows";
@@ -22,7 +22,37 @@ export interface Step {
 /** What was done here and the server has not confirmed yet. On top of whatever comes in, so nothing jumps back. */
 const waiting = watched<Change[]>([]);
 /** One after the other: an answer has everything in it that was asked before, and two moves arrive in their order. */
-let queue: Promise<unknown> = Promise.resolve();
+let line = { last: Promise.resolve() as Promise<unknown>, over: false };
+/** Longer than this and there is no answer coming: on a phone a request can hang for minutes, and everything behind it. */
+const PATIENCE = 20_000;
+/** What waits in the old one is not sent any more. */
+function newLine() {
+  line.over = true;
+  line = { last: Promise.resolve(), over: false };
+}
+let who = session.get().user?.id;
+session.watch(() => {
+  const now = session.get().user?.id;
+  if (now === who) return;
+  who = now;
+  newLine();
+  waiting.set([]);
+});
+
+/** Whether it may have worked all the same. */
+export const isUnsure = (error: unknown) => error instanceof ApiError && error.code === "no_answer";
+/** The answer, or an error when there is none in time: `giveUp` hears that first. What comes in after that is only a reason to look again. */
+function inTime<A>(call: () => Promise<A>, giveUp: () => void): Promise<A> {
+  return new Promise((resolve, reject) => {
+    const noAnswer = () => reject(new ApiError(0, "no_answer", "no_answer"));
+    let late = false;
+    const timer = setTimeout(() => ((late = true), giveUp(), noAnswer()), PATIENCE);
+    const again = () => late && void refreshLive(OPEN);
+    call()
+      .then(resolve, (error) => (error instanceof ApiError ? reject(error) : noAnswer()))
+      .finally(() => (clearTimeout(timer), again()));
+  });
+}
 
 const listAt = (url: string) => (stateOf(url).data as ProjectList | undefined)?.projects;
 const oneAt = (id: number) => stateOf(projectUrl(id)).data as Project | undefined;
@@ -48,16 +78,20 @@ function show(answer: Answer) {
   change((list, which) => settled(list, rowOf(answer), which));
 }
 
-/** Does something. It is on the screen at once, and gone again when it failed: then this throws. */
+/** Does something. It is on the screen at once, and gone again when it failed: then this throws. When no answer comes, what waits behind it fails as well. */
 export function change<A extends Answer>({ call, how }: { call: () => Promise<A>; how?: Change }): Promise<A> {
   const me = session.get().user?.id;
   if (how) waiting.set([...waiting.get(), how]);
   const drop = () => how && waiting.set(waiting.get().filter((one) => one !== how));
-  const work = queue.then(async () => {
+  const mine = line;
+  const work = mine.last.then(async () => {
     let answer: A;
     try {
       if (session.get().user?.id !== me) throw new DOMException("Somebody else is here now", "AbortError");
-      answer = await call();
+      if (mine.over) throw new ApiError(0, "offline", "offline"); // the one before it got no answer
+      answer = await inTime(call, () => mine === line && newLine());
+      // The session ended meanwhile, and somebody else signed in on this page: what the first one may see is not for them.
+      if (session.get().user?.id !== me) throw new DOMException("Somebody else is here now", "AbortError");
     } catch (error) {
       drop();
       void refreshLive(OPEN); // somebody else was first, or only the answer got lost
@@ -67,11 +101,20 @@ export function change<A extends Answer>({ call, how }: { call: () => Promise<A>
     show(answer);
     return answer;
   });
-  queue = work.catch(() => undefined);
+  mine.last = work.catch(() => undefined);
+  untilConfirmed(work);
   return work;
 }
 
+/** Their session ended before the server did this. They hear it once they are back. */
+export function keepLost(me: number | undefined, name: string, error: unknown) {
+  const ended = error instanceof ApiError ? error.status === 401 : session.get().ended;
+  if (me && ended) keepUnsent(me, `project.${name}`, { title: name, page: location.pathname, failed: { text: "sending.notDone", link: "projects.look" } });
+}
+
 export interface Problem {
+  /** What it was about. */
+  name: string;
   text: string;
   error: unknown;
 }
@@ -83,16 +126,18 @@ export function useRun() {
     here.current = true;
     return () => void (here.current = false);
   }, []);
+  const add = (problem: Problem) => setProblems((now) => [...now.filter((one) => one.text !== problem.text), problem]);
   const close = (text: string) => setProblems((now) => now.filter((one) => one.text !== text));
   const run = (step: Step, name: string, text: string) => {
     const me = session.get().user?.id;
     close(text); // that was about the time before
     void change(step).catch((error) => {
-      if (here.current) setProblems((now) => [...now.filter((one) => one.text !== text), { text, error }]);
-      else if (session.get().user?.id === me) tell({ form: `project.${name}`, title: name, text: "sending.notDone", error });
+      keepLost(me, name, error);
+      if (here.current) add({ name, text, error });
+      else if (session.get().user?.id === me) tell({ form: `project.${name}`, title: name, text: isUnsure(error) ? "sending.unsure" : "sending.notDone", error });
     });
   };
-  return { run, problems, close };
+  return { run, add, problems, close };
 }
 
 const useWaiting = () => useSyncExternalStore(waiting.watch, waiting.get);

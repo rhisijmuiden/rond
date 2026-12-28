@@ -312,6 +312,9 @@ test("the same words: once for staff and once for everybody are two", async () =
   await say(jan, id, "Yes");
   await say(fixer, id, "Not now", { staffOnly: true });
   assert.equal((await say(jan, id, "Yes")).comments.length, 2);
+  // Also not by asking for staff only herself: how many comments are left in this hour would tell it.
+  await say(jan, id, "Yes", { staffOnly: true });
+  assert.equal((await read(lead, id)).comments.length, 4);
 });
 
 test("done, with a word, and back", async () => {

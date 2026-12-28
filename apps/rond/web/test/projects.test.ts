@@ -9,15 +9,19 @@ const stubs: Record<string, string> = {
   "@rond/ui": `const call = (method) => (url, body) => (globalThis.asked.push([method, url, body]), globalThis.answer(url, body));
     export const patch = call("PATCH"), post = call("POST"), put = call("PUT");
     export const watched = (value) => ({ get: () => value, set: (next) => void (value = next), watch: () => () => undefined });
-    export const session = { get: () => ({ user: { id: globalThis.me } }) };
+    export const session = { get: () => ({ user: { id: globalThis.me } }), watch: (heard) => void (globalThis.heard = heard) };
     export const stateOf = (url) => ({ data: globalThis.live[url] }), setLive = (url, data) => void (globalThis.live[url] = data), refreshLive = async () => undefined, tell = () => undefined, useLive = null;
-    export class ApiError extends Error {}
+    export class ApiError extends Error { constructor(status, code) { super(code); this.status = status; this.code = code; } }
+    export const keepUnsent = null, untilConfirmed = (work) => void globalThis.unconfirmed.push(work);
     export const Alert = null, Button = null, Dialog = null, Field = null, Input = null, intoSight = null, useErrorText = null, useSaving = null;`,
 };
 registerHooks({ resolve: (specifier, context, next) => (specifier in stubs ? { url: `data:text/javascript,${encodeURIComponent(stubs[specifier]!)}`, shortCircuit: true } : next(specifier, context)) });
 const live: Record<string, unknown> = {};
 const asked: unknown[][] = [];
-Object.assign(globalThis, { live, asked, me: 1 });
+const unconfirmed: Promise<unknown>[] = [];
+Object.assign(globalThis, { live, asked, unconfirmed, me: 1 });
+/** Somebody else signs in on the same page. */
+const sitsDown = (me: number) => (Object.assign(globalThis, { me }), (globalThis as unknown as { heard: () => void }).heard());
 const { addSubtask, leave, move, reopen, take, vote } = await import("../projects/actions");
 const { change } = await import("../projects/store");
 const { checked } = await import("../projects/form");
@@ -89,6 +93,57 @@ test("what waited for its turn is never sent as somebody else", async () => {
   await assert.rejects(waiting);
   assert.deepEqual(asked, []);
   Object.assign(globalThis, { me: 1 });
+});
+
+test("an answer that comes in when somebody else is there is not shown", async () => {
+  live["/api/projects"] = { projects: [project(1)] };
+  let answer!: (list: unknown) => void;
+  answerWith(() => new Promise((yes) => (answer = yes)));
+  const moving = change(move({ id: 1, column: "later", after: null }));
+  await new Promise(setImmediate);
+  Object.assign(globalThis, { me: 2 });
+  answer({ projects: [project(1), project(2, { hidden: true })] });
+  await assert.rejects(moving);
+  assert.equal((live["/api/projects"] as { projects: ProjectRow[] }).projects.length, 1);
+  Object.assign(globalThis, { me: 1 });
+});
+
+test("no answer: that one may have worked, what waited behind it is not sent, and the next one goes", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  live["/api/projects"] = { projects: [project(1), project(2)] };
+  answerWith(() => new Promise(() => undefined));
+  asked.length = 0;
+  const hangs = assert.rejects(change(vote(project(1))), { code: "no_answer" });
+  const behind = assert.rejects(change(vote(project(2))), { code: "offline" });
+  await new Promise(setImmediate);
+  t.mock.timers.tick(20_000);
+  await Promise.all([hangs, behind]);
+  assert.equal(asked.length, 1);
+  answerWith(() => Promise.resolve(null));
+  await change(vote(project(2)));
+  assert.equal(asked.length, 2);
+});
+
+test("a lost answer is not called a refusal", async () => {
+  answerWith(() => Promise.reject(new TypeError("Failed to fetch")));
+  await assert.rejects(change(vote(project(1))), { code: "no_answer" });
+});
+
+test("who signs in on this page does not wait for what the one before left hanging", async () => {
+  answerWith(() => new Promise(() => undefined));
+  void change(vote(project(1))).catch(() => undefined);
+  await new Promise(setImmediate);
+  sitsDown(2);
+  answerWith(() => Promise.resolve(null));
+  await change(vote(project(2)));
+  sitsDown(1);
+});
+
+test("until it is confirmed, leaving the page asks first", async () => {
+  answerWith(() => Promise.resolve(null));
+  const work = change(vote(project(1)));
+  assert.equal(unconfirmed.at(-1), work);
+  await work;
 });
 
 test("a last day is enough, and half a year is no year", () => {

@@ -8,7 +8,7 @@ import { isSaved } from "./rows";
 /** Round, as in the sketch. With a ticket behind it: the ring of that ticket, which is closed in the ticket itself. */
 function Done({ subtask: s, onTick }: { subtask: Subtask; onTick?: (done: boolean) => void }) {
   const { t } = useTranslation();
-  const mark = s.ticket ? <StatusRing status={s.ticket.status} size={20} /> : <Circle done={s.done} />;
+  const mark = s.ticket ? <StatusRing status={s.ticket.status} size={20} /> : <Circle done={s.done} still={!onTick} />;
   const place = "-ml-3 grid size-11 shrink-0 place-items-center rounded-md";
   if (s.ticket || !onTick) return <span className={place}>{mark}{(s.ticket || s.done) && <span className="sr-only">{t(`status.${s.ticket?.status ?? "done"}`)}: </span>}</span>;
   return <button type="button" aria-pressed={s.done} aria-label={t("projects.subtask.tick", { name: s.name })} onClick={() => onTick(!s.done)} className={place}>{mark}</button>;

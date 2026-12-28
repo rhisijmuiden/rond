@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { ApiError, put } from "../src/api.ts";
 import { clearDrafts, readDraft } from "../src/drafts.ts";
-import { cover, dismiss, formOf, holdsSomething, isMessageOut, losesSomething, outcomes, stopSending, tellInterrupted, unsaved, type Message, type Pictures } from "../src/sending.ts";
+import { cover, dismiss, formOf, holdsSomething, isMessageOut, losesSomething, outcomes, stopSending, tellInterrupted, unsaved, untilConfirmed, type Message, type Pictures } from "../src/sending.ts";
 import { FakeStorage, useStorage } from "./storage.ts";
 
 const EMPTY = { mode: null as "reply" | "note" | null, body: "", attachments: [] as { id: string }[] };
@@ -646,4 +646,16 @@ test("at most six pictures, and what there is to say about the files", () => {
   assert.equal(form.get().remark, null);
   form.add([file("notes.txt", "text/plain"), file("6")]);
   assert.deepEqual([form.get().uploads.length, form.get().remark], [6, "onlyImages"]);
+});
+
+test("a change that the server has not confirmed counts until it is, or until somebody else sits down", async () => {
+  let done!: () => void;
+  untilConfirmed(new Promise<void>((yes) => (done = yes)));
+  assert.deepEqual([losesSomething(), holdsSomething(), await isMessageOut()], [true, true, true]);
+  done();
+  await settle();
+  assert.equal(losesSomething(), false);
+  untilConfirmed(new Promise(() => undefined));
+  stopSending();
+  assert.equal(losesSomething(), false);
 });

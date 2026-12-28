@@ -7,7 +7,7 @@ import type { Kind, Person, ProjectRow } from "../../shared/projects/contract";
 import { formatDay, today } from "../../shared/projects/days";
 import { Faces } from "../tickets/parts";
 import { vote } from "./actions";
-import type { Problem, Step } from "./store";
+import { isUnsure, type Problem, type Step } from "./store";
 
 /** A button inside a card: quieter than `Button`, and large enough for a finger. */
 export const SMALL = "inline-flex min-h-11 items-center justify-center rounded-md border border-line bg-surface px-3.5 text-small font-semibold transition-colors hover:border-brand-light";
@@ -24,18 +24,19 @@ export const People = ({ people, small, className }: { people: Person[]; small?:
   </span>
 );
 
-/** Open, or ticked off. */
-export const Circle = ({ done }: { done: boolean }) => <span aria-hidden className={cx("size-[18px] rounded-full border-2", done ? "border-[5px] border-brand" : "border-control")} />;
+/** Open, or ticked off. `still`: for who cannot tick it, an open one is a dot and not something to press. */
+export const Circle = ({ done, still }: { done: boolean; still?: boolean }) => <span aria-hidden className={cx("rounded-full", !done && still ? "size-2 bg-control" : "size-[18px] border-2", done ? "border-[5px] border-brand" : "border-control")} />;
 
 /** What did not work, at the top of the window until somebody closes it. */
 export function Problems({ problems, close, className }: { problems: Problem[]; close: (text: string) => void; className: string }) {
+  const { t } = useTranslation();
   const errorText = useErrorText();
   if (!problems.length) return null;
   return (
     <div className={cx("sticky z-30 space-y-2", className)}>
-      {problems.map(({ text, error }) => (
+      {problems.map(({ name, text, error }) => (
         <Alert key={text} tone="bad" onClose={() => close(text)} className="shadow-float">
-          {text} {errorText(error)}
+          {isUnsure(error) ? t("sending.unsure", { title: name }) : text} {errorText(error)}
         </Alert>
       ))}
     </div>

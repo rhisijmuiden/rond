@@ -68,7 +68,7 @@ function Project({ project: p, projects, comments, failed, onRetry, talk, onClos
   const { user } = useSession();
   const listOf = useListOf();
   const [open, setOpen] = useState<"edit" | "finish" | "show" | Subtask | null>(null);
-  const { run: start, problems, close: closeProblem } = useRun();
+  const { run: start, add, problems, close: closeProblem } = useRun();
   const run = (step: Step, name = p.name) => start(step, name, t("projects.notSaved", { name }));
   const close = () => setOpen(null);
   /** The one that is open in a form. Taken away meanwhile, its form goes as well. */
@@ -158,7 +158,7 @@ function Project({ project: p, projects, comments, failed, onRetry, talk, onClos
       {open === "edit" && <EditProject project={p} onClose={close} onGone={onClose} />}
       {open === "finish" && <FinishProject project={p} onClose={close} />}
       {open === "show" && <ShowProject project={p} onClose={close} />}
-      {subtask && <EditSubtask project={p} subtask={subtask} onClose={close} />}
+      {subtask && <EditSubtask project={p} subtask={subtask} onClose={close} onLost={(error) => add({ name: subtask.name, text: t("projects.notSaved", { name: subtask.name }), error })} />}
     </Dialog>
   );
 }

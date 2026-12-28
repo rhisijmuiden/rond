@@ -91,7 +91,7 @@ export function EditProject({ project: p, onClose, onGone }: { project: ProjectR
   );
 }
 
-export function EditSubtask({ project: p, subtask: s, onClose }: { project: ProjectRow; subtask: Subtask; onClose: () => void }) {
+export function EditSubtask({ project: p, subtask: s, onClose, onLost }: { project: ProjectRow; subtask: Subtask; onClose: () => void; onLost: (error: unknown) => void }) {
   const { t } = useTranslation();
   const { user } = useSession();
   const others = p.subtasks.filter((one) => one.id !== s.id && isSaved(one));
@@ -125,7 +125,7 @@ export function EditSubtask({ project: p, subtask: s, onClose }: { project: Proj
     };
   };
   return (
-    <Form title={t("projects.subtask.title")} onClose={onClose} work={work}>
+    <Form title={t("projects.subtask.title")} onClose={onClose} onLost={onLost} work={work}>
       <Field label={t("projects.subtask.name")} error={missing && t("projects.needName")}>{(f) => <Input {...f} value={name} maxLength={NAME} onChange={(e) => setName(e.target.value)} />}</Field>
       {s.ticket ? (
         <div>

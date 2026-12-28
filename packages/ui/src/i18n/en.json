@@ -408,6 +408,7 @@
     "failed": "Your message about ‘{{title}}’ was not sent.",
     "back": "Back to your message",
     "notDone": "‘{{title}}’ did not work.",
+    "unsure": "About ‘{{title}}’:",
     "leave": {
       "title": "Something is still being sent",
       "text": "If you sign out now, it will be lost. Better wait a moment until it is done.",
@@ -422,6 +423,7 @@
     "generic": "Something went wrong. Try again.",
     "withReason": "Something went wrong: {{reason}}",
     "offline": "{{app}} cannot be reached. Check your connection and try again.",
+    "no_answer": "{{app}} did not answer, so we do not know whether this worked. Check your connection, and see whether it is right.",
     "load": "This could not be loaded.",
     "unauthorized": "You are no longer signed in.",
     "other_person": "Somebody else is signed in now. The page loads again.",

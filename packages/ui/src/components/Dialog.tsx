@@ -62,6 +62,10 @@ export function Dialog({ title, children, footer, onClose, onSubmit, busy, wide,
   useEffect(() => {
     if (!busy && document.activeElement === document.body) (from.current as HTMLElement | null)?.focus({ preventScroll: true }); // what it says can be further on
   }, [busy]);
+  // What had the focus can be gone after a press, such as a button that did its work. Then the keyboard would start at nothing.
+  useEffect(() => {
+    if (!busy && document.activeElement === document.body && openDialog() === ref.current) ref.current?.focus({ preventScroll: true });
+  });
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -91,13 +95,14 @@ export function Dialog({ title, children, footer, onClose, onSubmit, busy, wide,
       // The second press of a double click on the button that opened it lands here as well.
       onMouseDown={(e) => e.target === e.currentTarget && e.detail < 2 && (full || !changed.current) && close()}
       className={cx(
+        full && "@container",
         "dialog m-auto w-[calc(100%-2rem)] flex-col rounded-xl border border-line bg-surface p-0 text-fg shadow-2xl outline-none open:flex",
         "max-md:mb-0 max-md:w-full max-md:max-w-none max-md:rounded-b-none",
         full ? "max-h-[calc(100dvh-1rem)] md:mt-[max(1rem,6dvh)] md:max-h-[calc(100dvh-max(2rem,8dvh))] md:max-w-[980px]" : cx("max-h-[calc(100dvh-2rem)]", wide ? "md:max-w-3xl" : "md:max-w-[560px]"),
       )}
     >
-      {/* Zoomed in so far that only a few lines fit, all of it scrolls instead of a slit in the middle. */}
-      <Body onSubmit={onSubmit && submit} noValidate={onSubmit ? true : undefined} className={cx("flex min-h-0 flex-col [overflow-wrap:anywhere]", full ? "@container [@media(max-height:26rem)]:shrink-0" : "[@media(max-height:18rem)]:shrink-0")}>
+      {/* Zoomed in so far, or with letters so large, that only a few lines fit, all of it scrolls instead of a slit in the middle. */}
+      <Body onSubmit={onSubmit && submit} noValidate={onSubmit ? true : undefined} className={cx("flex min-h-0 flex-col [overflow-wrap:anywhere]", full ? "@max-[21rem]:shrink-0 [@media(max-height:26rem)]:shrink-0" : "[@media(max-height:18rem)]:shrink-0")}>
         {/* With something around it on a very narrow screen, or with large letters, the title gets a line of its own. */}
         <div className={cx("flex items-start px-5 pt-5 md:px-7", full ? "gap-3 pb-4 max-md:*:first:w-11 md:gap-x-4 md:pt-7 md:pb-5 @max-[21rem]:flex-wrap" : "justify-between gap-4 pb-1 md:pt-6")}>
           {before}

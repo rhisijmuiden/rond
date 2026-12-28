@@ -1,6 +1,7 @@
 {
   "projects": {
     "title": "Projects",
+    "look": "Have a look",
     "view": "View",
     "views": {
       "board": "Board",
@@ -88,11 +89,11 @@
     "youHelpText": "No time for it? Then your subtasks are free again.",
     "leave": "I am stepping out",
     "change": "Change",
-    "finish": "Close the circle",
+    "finish": "Finish project",
     "reopen": "Put it back on the board",
     "missing": "This project is not here",
     "missingText": "It may have been deleted, or it is only for fixers.",
-    "finishTitle": "Close the circle of ‘{{name}}’",
+    "finishTitle": "Finish ‘{{name}}’",
     "finishText": "It goes from the board to Done. You can always put it back.",
     "finishOpen_one": "One subtask is still open.",
     "finishOpen_other": "{{count}} subtasks are still open.",
@@ -118,7 +119,7 @@
       "byTicket": "Is on it through a ticket",
       "delete": "Delete project",
       "deleteTitle": "Delete ‘{{name}}’",
-      "deleteText": "The subtasks and the discussion go with it. This cannot be undone. Is it simply finished? Then pick Close the circle."
+      "deleteText": "The subtasks and the discussion go with it. This cannot be undone. Is it simply finished? Then pick Finish project."
     },
     "subtask": {
       "title": "Subtask",

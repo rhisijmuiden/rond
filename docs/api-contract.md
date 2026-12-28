@@ -540,7 +540,7 @@ Who may not see a project gets the answer of a number that does not exist: 404 `
 
 "On it" is whom a lead put there, and who still has a subtask to do, also through a ticket. `can` in every project says what this person can do now. `can.lead` stays true for a finished project, because a lead can bring it back.
 
-Somebody without a role never gets, in any answer: a hidden project, a comment that was made while the project was hidden, a number that counts one of those, the fields `ticket` and `staffOnly`. No answer has a number for a place on the board: a gap would tell that something is there.
+Somebody without a role never gets, in any answer: a hidden project, a comment that was made while the project was hidden, a number that counts one of those, the fields `ticket` and `staffOnly`. No answer has a number for a place on the board: a gap would tell that something is there. A gap in the ids tells that as well, and is accepted: no name or content gets out by it.
 
 ## Types of the projects
 
@@ -561,7 +561,7 @@ type ProjectRow = Days & {
   column: Column; hidden: boolean;
   doneAt: string | null;                         // null: it is on the board
   people: Person[];                              // whom a lead put on it. The page adds who still has a subtask to do
-  votes: number; voted: boolean;                 // nobody gets to see who voted
+  votes: number; voted: boolean;                 // nobody gets to see who voted, and the log does not tell
   news: boolean;
   comments: number;                              // how many you may read
   subtasks: Subtask[];                           // in their order

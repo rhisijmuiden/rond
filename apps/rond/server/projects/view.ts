@@ -41,7 +41,10 @@ interface SubtaskRow {
   status: Status | null;
 }
 
-/** :staff decides whether what was said in a hidden project exists, also for a count and for what is new. */
+/**
+ * :staff decides whether what was said in a hidden project exists, also for a count and for what is new. A hidden project
+ * is left out before anything in it is counted: that takes time, and the time would tell that it is there. maySee() decides.
+ */
 const COMMENTS = "FROM project_comments c WHERE c.project_id = p.id AND (c.staff_only = 0 OR :staff)";
 const SELECT = `
   SELECT p.id, p.name, p.about, p.column_name, p.hidden, p.start_day, p.end_day, p.done_at,
@@ -51,7 +54,7 @@ const SELECT = `
     EXISTS (SELECT 1 ${COMMENTS} AND c.author_id IS NOT :me AND c.id > COALESCE(s.comment_id, 0)) AS unread,
     EXISTS (SELECT 1 ${COMMENTS} AND c.author_id = :me) AS wrote,
     EXISTS (SELECT 1 FROM project_people a WHERE a.project_id = p.id AND a.user_id = :me AND a.added_by IS NOT :me AND a.added_at > COALESCE(s.at, '')) AS invited
-  FROM projects p LEFT JOIN project_seen s ON s.project_id = p.id AND s.user_id = :me`;
+  FROM (SELECT * FROM projects WHERE hidden = 0 OR :staff) p LEFT JOIN project_seen s ON s.project_id = p.id AND s.user_id = :me`;
 
 /** Of these projects the ones that `me` may see, in the same order. */
 function view(db: Db, me: SessionUser, rest: string, params: Record<string, number> = {}): ProjectRow[] {

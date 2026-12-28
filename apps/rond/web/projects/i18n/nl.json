@@ -1,6 +1,7 @@
 {
   "projects": {
     "title": "Projecten",
+    "look": "Ga kijken",
     "view": "Weergave",
     "views": {
       "board": "Bord",

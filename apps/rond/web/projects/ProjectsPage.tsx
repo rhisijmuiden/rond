@@ -81,7 +81,7 @@ function ProjectsPage({ view }: { view: View }) {
   const { user } = useSession();
   const { projects: all, done, failed, refresh } = useProjects({ done: view === "done" });
   const opened = useOpened();
-  const { run, problems, close } = useRun();
+  const { run, add, problems, close } = useRun();
   useNewDay();
   /** The column of a new project, or the number of the subtask that is open. */
   const [form, setForm] = useState<Column | number | null>(null);
@@ -158,7 +158,7 @@ function ProjectsPage({ view }: { view: View }) {
         </>
       )}
       {typeof form === "string" && <NewProject column={form} onClose={() => setForm(null)} onMade={setFresh} />}
-      {inForm && <EditSubtask {...inForm} onClose={() => setForm(null)} />}
+      {inForm && <EditSubtask {...inForm} onClose={() => setForm(null)} onLost={(error) => add({ name: inForm.subtask.name, text: t("projects.notSaved", { name: inForm.subtask.name }), error })} />}
       <OpenedProject projects={projects} done={done} />
     </div>
   );
