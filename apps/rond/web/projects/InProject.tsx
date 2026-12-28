@@ -42,9 +42,9 @@ function AddTicket({ ticket: { id, title }, projects, onClose }: { ticket: Ticke
 /** In a ticket, for staff: the project that it is in, or the button to put it in one. */
 export function InProject({ ticket }: { ticket: Ticket }) {
   const { t } = useTranslation();
-  const { projects = [] } = useProjects();
+  const { projects = [], done } = useProjects({ done: true });
   const [open, setOpen] = useState(false);
-  const project = projects.find((p) => p.subtasks.some((s) => s.ticket?.id === ticket.id));
+  const project = [...projects, ...done].find((p) => p.subtasks.some((s) => s.ticket?.id === ticket.id));
   const mine = projects.filter((p) => p.can.change);
   if (project)
     return (
