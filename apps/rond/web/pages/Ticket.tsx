@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useLocation, useParams } from "react-router-dom";
 import type { Ticket } from "../contract";
 import { pictures } from "../screenshots/pictures";
+import { SoftwareChip } from "../software/parts";
 import { ticketUrl } from "../tickets/actions";
 import { EMPTY, HELP } from "../tickets/answer";
 import { Composer } from "../tickets/Composer";
@@ -83,6 +84,7 @@ function View({ id }: { id: string }) {
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <Mono className="text-small!">{ticket.id}</Mono>
             <span>{nameOf(ticket.category.name)}</span>
+            {ticket.software && <SoftwareChip software={ticket.software} />}
             {ticket.reporter?.id !== user!.id && <span>{ticket.reporter ? t("ticket.reportedBy", { name: ticket.reporter.name }) : t("ticket.reporterGone")}</span>}
             {ticket.urgent && <UrgentChip />}
           </span>

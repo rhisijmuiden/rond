@@ -3,6 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { Mailbox } from "../mailbox/state.js";
 import { mailAddress } from "../people.js";
 import { renderProjectMail } from "./project-mail.js";
+import { renderProposalMail } from "./proposal-mail.js";
 import { renderMail, type MailKind } from "./render.js";
 
 /** Minutes from one attempt to the next. After the last one the mail is dropped: almost three days, so a weekend is not too long. */
@@ -10,15 +11,15 @@ const RETRY_AFTER = [1, 5, 15, 60, 6 * 60, 12 * 60, 24 * 60, 24 * 60];
 /** After an old backup was put back, or when Rond was off for days: nobody needs that mail any more. */
 const TOO_LATE_MINUTES = 3 * 24 * 60;
 /** So ten subtasks for one person are one mail, and what is taken back at once is none. */
-const PROJECT_WAIT_MINUTES = 5;
+const LATER_MINUTES = 5;
 const CHECK_EVERY_MS = 30_000;
 /** A mail server can take minutes before it says that it has the mail. Hanging up earlier means sending it twice. */
 const MAIL_TIMEOUT_MS = 5 * 60_000;
 
-/** An answer to a mail about a project finds no ticket with this, so it waits for an administrator. Without it, the answer would become a new ticket. */
+/** An answer to a mail about a project, an idea or a plan finds no ticket with this, so it waits for an administrator. Without it, the answer would become a new ticket. */
 const NO_TICKET = 0;
-/** What can go at once after an outage. A mail about a project that was not tried yet still waits for more to tell. */
-const CAN_GO = "(kind != 'project' OR attempts > 0)";
+/** What can go at once after an outage. What waits for more to tell and was not tried yet still does. */
+const CAN_GO = "(kind NOT IN ('project', 'proposal') OR attempts > 0)";
 
 /** Which mail, and who gets it. */
 export type Notice = [kind: MailKind, userIds: (number | null)[]];
@@ -34,14 +35,19 @@ interface TicketMail extends Row {
   ticket_id: number;
   message_id: number | null;
   project_id: null;
+  proposal_id: null;
 }
-interface ProjectMail extends Row {
-  kind: "project";
+/** A mail that waits a while, and is made when it goes. One for each person about the same thing. */
+interface LaterMail extends Row {
+  kind: Later;
   ticket_id: null;
   message_id: null;
-  project_id: number;
+  project_id: number | null;
+  proposal_id: number | null;
 }
-type AnyMail = TicketMail | ProjectMail;
+type Later = "project" | "proposal";
+type AnyMail = TicketMail | LaterMail;
+const isLater = (row: AnyMail): row is LaterMail => row.kind === "project" || row.kind === "proposal";
 
 /** Mail that still has to go out. Requests only add rows here; sending happens in the background, one at a time. */
 export class Outbox {
@@ -83,13 +89,18 @@ export class Outbox {
     setImmediate(() => this.wake()).unref(); // after the transaction
   }
 
-  /** Somebody else put this person on a project, or gave them a subtask, at that moment. While a mail about it waits, that one tells this too. */
-  addProject(projectId: number, userId: number, at: string) {
+  /**
+   * Somebody else put this person on a project or gave them a subtask, or decided about their idea or plan. While a mail
+   * about it waits, that one tells this too. `since`: what happened from then on is what a mail about a project tells.
+   */
+  addLater(kind: "project", id: number, userId: number, since: string): void;
+  addLater(kind: "proposal", id: number, userId: number): void;
+  addLater(kind: Later, id: number, userId: number, since: string | null = null) {
     if (!this.platform.mail.isEnabled) return;
     const user = this.db.prepare("SELECT email, username FROM users WHERE id = ?").get(userId) as { email: string | null; username: string } | undefined;
     if (!user || !mailAddress(user)) return;
-    if (this.db.prepare("SELECT 1 FROM mail_outbox WHERE project_id = ? AND user_id = ? AND id IS NOT ?").get(projectId, userId, this.busyWith)) return;
-    this.db.prepare("INSERT INTO mail_outbox (kind, user_id, project_id, since, next_at) VALUES ('project', ?, ?, ?, ?)").run(userId, projectId, at, this.time(PROJECT_WAIT_MINUTES));
+    if (this.db.prepare(`SELECT 1 FROM mail_outbox WHERE ${kind}_id = ? AND user_id = ? AND id IS NOT ?`).get(id, userId, this.busyWith)) return;
+    this.db.prepare(`INSERT INTO mail_outbox (kind, user_id, ${kind}_id, since, next_at) VALUES (?, ?, ?, ?, ?)`).run(kind, userId, id, since, this.time(LATER_MINUTES));
   }
 
   private time(minutesFromNow = 0) {
@@ -180,11 +191,13 @@ export class Outbox {
       .get(this.time()) as AnyMail | undefined;
   }
 
-  /** While a mail about a project was on its way a second one can have been added. When the first failed after all, one mail tells it all. */
-  private together(row: ProjectMail) {
-    const { since } = this.db.prepare("SELECT MIN(since) AS since FROM mail_outbox WHERE project_id = ? AND user_id = ?").get(row.project_id, row.user_id) as { since: string };
+  /** While such a mail was on its way a second one can have been added. When the first failed after all, one mail tells it all. */
+  private together(row: LaterMail) {
+    const same = `${row.kind}_id = ? AND user_id = ?`;
+    const about = row.kind === "project" ? row.project_id : row.proposal_id;
+    const { since } = this.db.prepare(`SELECT MIN(since) AS since FROM mail_outbox WHERE ${same}`).get(about, row.user_id) as { since: string | null };
     this.db.transaction(() => {
-      this.db.prepare("DELETE FROM mail_outbox WHERE project_id = ? AND user_id = ? AND id != ?").run(row.project_id, row.user_id, row.id);
+      this.db.prepare(`DELETE FROM mail_outbox WHERE ${same} AND id != ?`).run(about, row.user_id, row.id);
       this.db.prepare("UPDATE mail_outbox SET since = ? WHERE id = ?").run(since, row.id);
     });
     return since;
@@ -201,16 +214,18 @@ export class Outbox {
     // halfway the attempt still counts. Otherwise the same mail could go out again and again.
     const wait = RETRY_AFTER[row.attempts];
     const nextAt = wait && this.time(wait);
-    const since = row.kind === "project" ? this.together(row) : "";
+    const since = isLater(row) ? this.together(row) : null;
     if (nextAt) this.db.prepare("UPDATE mail_outbox SET attempts = attempts + 1, next_at = ? WHERE id = ?").run(nextAt, row.id);
     else this.drop(row);
     let mail: MailMessage | undefined;
     let refused: string | null = null;
     try {
-      const made =
-        row.kind === "project"
-          ? renderProjectMail(this.db, { userId: row.user_id, projectId: row.project_id, since }, this.platform.publicUrl())
-          : renderMail(this.db, row.kind, { userId: row.user_id, ticketId: row.ticket_id, messageId: row.message_id }, this.platform.publicUrl(), this.mailbox.forMail());
+      const publicUrl = this.platform.publicUrl();
+      const made = !isLater(row)
+        ? renderMail(this.db, row.kind, { userId: row.user_id, ticketId: row.ticket_id, messageId: row.message_id }, publicUrl, this.mailbox.forMail())
+        : row.kind === "project"
+          ? renderProjectMail(this.db, { userId: row.user_id, projectId: row.project_id!, since: since! }, publicUrl)
+          : renderProposalMail(this.db, { userId: row.user_id, proposalId: row.proposal_id! }, publicUrl);
       mail = made?.message;
       if (made && mail) {
         // Before it goes: an answer can be there within a second. Also while nobody reads the answers, because somebody can turn that on tomorrow.
@@ -221,7 +236,7 @@ export class Outbox {
       }
     } catch (err) {
       const failure = mailFailure(err);
-      const about = { err, kind: row.kind, ticket: row.ticket_id, project: row.project_id, user: row.user_id };
+      const about = { err, kind: row.kind, ticket: row.ticket_id, project: row.project_id, proposal: row.proposal_id, user: row.user_id };
       if (failure !== "address") {
         this.error = mailError(err as Error);
         if (nextAt) log.info({ ...about, nextAt }, "mail not sent, there will be another attempt");

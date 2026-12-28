@@ -3,6 +3,7 @@ import { candidates, goesTo, mailAddress, peopleById } from "../people.js";
 import { maySee } from "../ticket-rules.js";
 import { lineFor } from "../mailbox/words.js";
 import { categoryNames, findTicket, helperIds, type StoredEvent, type StoredMail } from "../ticket-view.js";
+import { softwareNames } from "../software/names.js";
 import { mailHtml, type MailParts } from "./layout.js";
 import en from "./texts/en.json";
 import nl from "./texts/nl.json";
@@ -11,8 +12,10 @@ import nl from "./texts/nl.json";
 export type MailKind = { [K in keyof typeof en]: (typeof en)[K] extends { heading: string } ? K : never }[keyof typeof en];
 
 const TEXTS = { en, nl };
+/** These also say which software it is about. */
+const FOR_WHO_GETS_IT: MailKind[] = ["new", "moved", "returned", "assigned", "help"];
 /** These come with the report itself when there is no message to show. */
-const SHOWS_REPORT: MailKind[] = ["received", "takenIn", "new", "moved", "returned", "assigned", "help"];
+const SHOWS_REPORT: MailKind[] = ["received", "takenIn", ...FOR_WHO_GETS_IT];
 /**
  * Who reads it when a colleague answers this mail. A reply is for the reporter, and nobody can take that back. So what is
  * not about the words of the reporter is a note.
@@ -115,6 +118,8 @@ export function renderMail(db: Db, kind: MailKind, ids: { userId: number; ticket
   const askToTake = reads ? ` ${texts.takeInRond}` : "";
   const text = fill(kind === "closed" && reads ? texts.closedText : texts[kind].text) + (["new", "moved", "returned"].includes(kind) ? askToTake : "");
   const paragraphs = [text];
+  const software = FOR_WHO_GETS_IT.includes(kind) && softwareNames(db)(ticket.softwareId);
+  if (software) paragraphs.unshift(texts.software.replace("{{software}}", () => software.name));
   if (answered && free) paragraphs.unshift(texts.returned.text + askToTake);
   if (kind === "answer" && done && reads) paragraphs.unshift(texts.answerOnClosed);
   if (kind === "received" || kind === "takenIn") {

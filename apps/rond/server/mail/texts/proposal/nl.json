@@ -1,0 +1,15 @@
+{
+  "idea": {
+    "approved": "Je idee ‘{{title}}’ is goedgekeurd",
+    "declined": "Je idee ‘{{title}}’ gaan we niet doen",
+    "why": "Je krijgt deze mail omdat je dit idee hebt ingestuurd."
+  },
+  "plan": {
+    "approved": "Je plan ‘{{title}}’ is goedgekeurd",
+    "declined": "Je plan ‘{{title}}’ gaan we niet doen",
+    "why": "Je krijgt deze mail omdat dit plan van jou is."
+  },
+  "onBoard": "Het staat nu op het bord, als ‘{{project}}’. Wie ervoor stemde, heeft ook op dat project gestemd.",
+  "thanks": "Dank je wel voor het meedenken.",
+  "answer": "Dit zegt de projectleiding erover:"
+}

@@ -1,4 +1,5 @@
 import type { Role } from "@rond/ui";
+import type { SoftwareName } from "../shared/software/contract";
 
 /** What the server sends, as agreed in docs/api-contract.md under "Tickets" and "Mailbox". */
 export interface Name {
@@ -42,6 +43,8 @@ export interface TicketSummary {
   id: number;
   title: string;
   category: { id: number; name: Name };
+  /** What it is about, when it is about software. */
+  software: SoftwareName | null;
   status: Status;
   urgent: boolean;
   /** null: the account was deleted. */

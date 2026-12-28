@@ -273,8 +273,8 @@ test("the report page has the address to mail to, but only while Rond reads it",
     setLive("/api/tickets/mine", { tickets: [] });
     return linksIn(html(ReportForm, {}));
   };
-  assert.deepEqual(form("support@example.com"), ["mailto:support@example.com"]);
-  assert.deepEqual(form(null), []);
+  assert.deepEqual(form("support@example.com"), ["mailto:support@example.com", "/say"]);
+  assert.deepEqual(form(null), ["/say"]);
 });
 
 test("the number in the menu is what waits for an administrator", () => {

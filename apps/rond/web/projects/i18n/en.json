@@ -188,7 +188,7 @@
   },
   "say": {
     "title": "Have your say",
-    "intro": "See what we work on, and vote.",
+    "intro": "See what we work on, vote, and send in your own idea.",
     "working": "What we work on",
     "workingText": "Vote for what matters to you. Project management sets the order, and sees how many people find something important.",
     "none": "There is no open project right now. Have another look later.",

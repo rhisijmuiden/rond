@@ -84,6 +84,8 @@ export interface ProposalRow {
 export type Proposal = Omit<ProposalRow, "comments"> & {
   /** What the plan is. "" for an idea. */
   what: string;
+  /** Other words, pictures or software: another version. Goes along with a decision, so that nobody decides about what they did not see. */
+  version: string;
   pictures: Picture[];
   /** Oldest first. Never with `staffOnly`. */
   comments: Comment[];

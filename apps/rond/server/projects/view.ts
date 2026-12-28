@@ -1,6 +1,7 @@
 import { hasRole, isStaff, type Db, type SessionUser } from "@rond/platform";
 import type { Comment, Kind, Project, ProjectRow, Subtask } from "../../shared/projects/contract.js";
 import { COLUMNS, type Column } from "../../shared/projects/places.js";
+import type { ProposalKind } from "../../shared/software/contract.js";
 import { peopleById, type Person } from "../people.js";
 import type { Status } from "../ticket-rules.js";
 import { can, maySee } from "./rules.js";
@@ -27,6 +28,9 @@ interface Row {
   wrote: number;
   /** Somebody else put :me on it, and :me did not open it since. */
   invited: number;
+  proposal_id: number | null;
+  proposal_kind: ProposalKind;
+  proposal_author: number | null;
 }
 interface SubtaskRow {
   id: number;
@@ -53,8 +57,10 @@ const SELECT = `
     EXISTS (SELECT 1 FROM project_votes v WHERE v.project_id = p.id AND v.user_id = :me) AS voted,
     EXISTS (SELECT 1 ${COMMENTS} AND c.author_id IS NOT :me AND c.id > COALESCE(s.comment_id, 0)) AS unread,
     EXISTS (SELECT 1 ${COMMENTS} AND c.author_id = :me) AS wrote,
-    EXISTS (SELECT 1 FROM project_people a WHERE a.project_id = p.id AND a.user_id = :me AND a.added_by IS NOT :me AND a.added_at > COALESCE(s.at, '')) AS invited
-  FROM (SELECT * FROM projects WHERE hidden = 0 OR :staff) p LEFT JOIN project_seen s ON s.project_id = p.id AND s.user_id = :me`;
+    EXISTS (SELECT 1 FROM project_people a WHERE a.project_id = p.id AND a.user_id = :me AND a.added_by IS NOT :me AND a.added_at > COALESCE(s.at, '')) AS invited,
+    i.id AS proposal_id, i.kind AS proposal_kind, i.author_id AS proposal_author
+  FROM (SELECT * FROM projects WHERE hidden = 0 OR :staff) p LEFT JOIN project_seen s ON s.project_id = p.id AND s.user_id = :me
+    LEFT JOIN proposals i ON i.project_id = p.id`;
 
 /** Of these projects the ones that `me` may see, in the same order. */
 function view(db: Db, me: SessionUser, rest: string, params: Record<string, number> = {}): ProjectRow[] {
@@ -71,7 +77,7 @@ function view(db: Db, me: SessionUser, rest: string, params: Record<string, numb
        WHERE s.project_id IN (SELECT value FROM json_each(?)) ORDER BY s.position, s.id`,
     )
     .all(ids) as unknown as SubtaskRow[];
-  const person = peopleById(db, [...added, ...subtasks].map((r) => ("user_id" in r ? r.user_id : r.person_id)));
+  const person = peopleById(db, [...added.map((r) => r.user_id), ...subtasks.map((r) => r.person_id), ...rows.map((r) => r.proposal_author)]);
 
   return rows.map((p) => {
     const seen = {
@@ -87,6 +93,7 @@ function view(db: Db, me: SessionUser, rest: string, params: Record<string, numb
       votes: p.votes,
       voted: p.voted === 1,
       comments: p.comments,
+      from: p.proposal_id === null ? null : { id: p.proposal_id, kind: p.proposal_kind, author: person(p.proposal_author) },
       subtasks: subtasks
         .filter((s) => s.project_id === p.id)
         .map(

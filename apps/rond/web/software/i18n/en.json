@@ -1,0 +1,181 @@
+{
+  "software": {
+    "title": "Our software",
+    "intro": "Everything we support. Report a bug or suggest something new.",
+    "add": "Add software",
+    "edit": "Change software",
+    "editOne": "Change {{name}}",
+    "bugs_one": "open bug",
+    "bugs_other": "open bugs",
+    "ideas_one": "idea",
+    "ideas_other": "ideas",
+    "report": "Report a bug",
+    "newTab": "opens in a new tab",
+    "empty": "All software that we help you with will be here. The list is still empty. You can report something already.",
+    "emptyStaff": "Put the software here that you support. Then everyone can report a bug or send in an idea about it.",
+    "toReport": "Go to Report",
+    "old": "Not in use any more ({{count}})",
+    "which": "About which software?",
+    "none": "Not about software",
+    "put": "Save",
+    "takeOff": "Take off",
+    "about": "About {{name}}",
+    "notAbout": "Not about {{name}}",
+    "showAll": "About {{name}}, show everything again",
+    "this": "this software",
+    "deleteText": "Tickets and ideas about it stay, but without this software. This cannot be undone. Is it only not in use any more? Then turn off ‘In use’.",
+    "form": {
+      "name": "What is it called?",
+      "about": "What is it for?",
+      "aboutHint": "In one line, such as ‘Planning of the broadcasts’.",
+      "icon": "Picture",
+      "url": "Web address",
+      "category": "Where does a bug go?",
+      "categoryHint": "To the people of this category. Their faces are shown with the software.",
+      "noCategory": "Whoever reports it chooses",
+      "inUse": "In use",
+      "inUseText": "When you turn this off, nobody can report anything about it any more. What is there already stays."
+    },
+    "icons": {
+      "app": "Program",
+      "tv": "Television",
+      "radio": "Radio",
+      "microphone": "Microphone",
+      "camera": "Camera",
+      "phone": "Phone",
+      "website": "Website",
+      "calendar": "Calendar",
+      "chart": "Chart",
+      "people": "People",
+      "files": "Files",
+      "server": "Server"
+    }
+  },
+  "ideas": {
+    "by": {
+      "idea": "Idea from {{name}}",
+      "plan": "Plan from {{name}}"
+    },
+    "byGone": {
+      "idea": "Idea from a deleted account",
+      "plan": "Plan from a deleted account"
+    },
+    "make": {
+      "idea": "Send in an idea",
+      "plan": "Post a plan"
+    },
+    "change": {
+      "idea": "Change idea",
+      "plan": "Change plan"
+    },
+    "saved": "‘{{title}}’ was changed.",
+    "read": "Read the plan",
+    "waits": "Waiting for project lead",
+    "plans": {
+      "title": "What do we make first?",
+      "text": "Plans from the fixers. Vote for what helps you most."
+    },
+    "list": {
+      "title": "Ideas from colleagues",
+      "text": "Do you find it useful? Once approved, an idea becomes a project.",
+      "none": "No idea is waiting right now. Do you have one? Send it in, so everyone can vote on it.",
+      "noneAbout": "No idea about {{name}} is waiting right now. Do you have one? Send it in."
+    },
+    "vote": {
+      "up": "Useful",
+      "down": "Not useful",
+      "first": "This first",
+      "on": "Your vote on {{title}}",
+      "askIdea": "Do you find this useful?",
+      "askPlan": "Should this come first?",
+      "secret": "Nobody sees what you vote. Press once more to take your vote back."
+    },
+    "form": {
+      "title": {
+        "idea": "Your idea in one line",
+        "plan": "What is the plan called?"
+      },
+      "example": {
+        "idea": "E.g. one calendar for all studios",
+        "plan": "E.g. book a studio"
+      },
+      "why": {
+        "idea": "Why is it useful?",
+        "plan": "What does it help with?"
+      },
+      "whyHint": "This is on the card as well, so keep it short.",
+      "what": "How will it work?",
+      "whatHint": "Write it for someone who knows nothing about it.",
+      "sketch": "Sketch or pictures",
+      "needTitle": "Say in a few words what it is.",
+      "needWhy": "Tell us why.",
+      "needWhat": "Tell how it will work.",
+      "everyone": "Everyone can read this.",
+      "everyoneText": "All colleagues see your name, your text and your pictures."
+    },
+    "sent": {
+      "title": {
+        "idea": "Your idea is in",
+        "plan": "Your plan is in"
+      },
+      "text": "Everyone can vote and comment now.",
+      "next": "The project lead decides. You see the outcome at Have your say.",
+      "view": {
+        "idea": "View your idea",
+        "plan": "View your plan"
+      },
+      "short": {
+        "idea": "Your idea ‘{{title}}’ was sent in.",
+        "plan": "Your plan ‘{{title}}’ was posted."
+      },
+      "not": "‘{{title}}’ was not sent in.",
+      "back": "Back to your text"
+    },
+    "approve": {
+      "title": "Approve",
+      "button": "Approve",
+      "text": "This becomes a project on the board that everyone can see. The votes for it come along.",
+      "cut": "The text was too long for a project. Check whether it is still right.",
+      "column": "Where on the board does it go?",
+      "word": "Message to {{name}}",
+      "wordAll": "Message with it",
+      "wordHint": "Everybody can read this.",
+      "done": "‘{{title}}’ is now a project on the board."
+    },
+    "decline": {
+      "title": "We will not do this",
+      "button": "Decline",
+      "word": "What do you want to say to {{name}}?",
+      "why": "Why not?",
+      "hint": "Keep it friendly: everyone can read this.",
+      "empty": "Write something with it. That is only kind."
+    },
+    "reopen": "Open again",
+    "now": "This is what it says now",
+    "tooLate": {
+      "approved": "Somebody else has just approved this. There is nothing left to do.",
+      "declined": "Somebody else has just decided not to do this. Do you want it anyway? Then open it again first.",
+      "change": "This has just been decided, so it cannot be changed any more. Your text is still here, in case you want to copy it."
+    },
+    "decided": {
+      "title": "Decided",
+      "yes": "Approved",
+      "no": "Not doing this",
+      "approved": "This was approved",
+      "project": "Approved. It is a project on the board now:",
+      "declined": "We will not do this",
+      "became": "Now a project:"
+    },
+    "deleteText": "The text, the pictures, the votes and the comments will be gone. This cannot be undone.",
+    "deleteProject": "The project just stays.",
+    "missing": "This is not here any more",
+    "missingText": "This idea or plan was deleted."
+  },
+  "errors": {
+    "software_name_taken": "This name is in the list already. Look under Not in use any more as well.",
+    "software_unknown": "This software is not there any more. Take it off or choose another one.",
+    "proposal_decided": "Somebody else has just decided about this.",
+    "too_many_ideas": "You have already sent in a lot of ideas. Your text stays here: try again later.",
+    "proposal_changed": "This was just changed, so nothing has been decided yet. The new text is above. Still right? Then press once more."
+  }
+}

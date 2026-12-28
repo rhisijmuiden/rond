@@ -29,7 +29,7 @@ const { checked } = await import("../projects/form");
 const [sanne, milan] = [{ id: 1, name: "Sanne" }, { id: 2, name: "Milan" }];
 const can = { vote: true, tick: true, change: true, lead: true, leave: true, erase: false };
 const subtask = (id: number, more: Partial<Subtask> = {}): Subtask => ({ id, name: `Subtask ${id}`, kind: "task", done: false, person: null, start: null, end: null, ...more });
-const project = (id: number, more: Partial<ProjectRow> = {}): ProjectRow => ({ id, name: `Project ${id}`, about: "", column: "now", hidden: false, doneAt: null, people: [], votes: 3, voted: false, news: false, comments: 0, subtasks: [], start: null, end: null, can, ...more });
+const project = (id: number, more: Partial<ProjectRow> = {}): ProjectRow => ({ id, name: `Project ${id}`, about: "", column: "now", hidden: false, doneAt: null, people: [], votes: 3, voted: false, news: false, comments: 0, subtasks: [], start: null, end: null, from: null, can, ...more });
 const answerWith = (answer: (url: string) => unknown) => Object.assign(globalThis, { answer });
 
 test("doing it on top of what the server has done already changes nothing", () => {

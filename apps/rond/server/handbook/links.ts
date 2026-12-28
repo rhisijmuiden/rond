@@ -2,8 +2,7 @@ import { HttpError, line, requireRole, type Db, type Platform } from "@rond/plat
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import * as z from "zod";
 import type { Link, Links } from "../../shared/handbook/contract.js";
-import { safeHref } from "../../shared/handbook/format.js";
-import { rowId } from "../input.js";
+import { rowId, webAddress } from "../input.js";
 import { peopleById } from "../people.js";
 import { mayReadArticle } from "./access.js";
 import { isMainCategory, mainCategories } from "./categories.js";
@@ -60,11 +59,9 @@ export function registerLinks(server: FastifyInstance, { ctx: { db } }: Platform
     req.about = { article: link.articleId, before: { name: link.name, url: link.url } };
     return link;
   };
-  /** With the address as a browser reads it, so that the same address is always the same text. */
   const checked = ({ user }: FastifyRequest, link: Fields): Fields => {
     const { categoryId, articleId } = link;
-    const url = safeHref(link.url);
-    if (!url || !/^https?:/.test(url)) throw new HttpError(400, "address_invalid");
+    const url = webAddress(link.url);
     if (!isMainCategory(db, categoryId)) throw new HttpError(400, "category_unknown");
     if (articleId !== null && !(mayReadArticle(user, { id: articleId }) && db.prepare("SELECT 1 FROM articles WHERE id = ? AND kind IS NOT NULL").get(articleId))) throw new HttpError(400, "article_unknown");
     return { ...link, url };

@@ -3,19 +3,14 @@ import type { Kind, ProjectRow } from "../../shared/projects/contract.js";
 import { isDay } from "../../shared/projects/days.js";
 import { COLUMNS, moved, type Column, type Move } from "../../shared/projects/places.js";
 import { planned } from "../../shared/projects/plan.js";
+import { notTooManyComments } from "../comments.js";
 import type { Outbox } from "../mail/outbox.js";
+import { AGAIN_MINUTES, minutesAgo, now } from "../moments.js";
 import { staffIds } from "../people.js";
 import { peopleOn } from "./view.js";
 
 const MAX_OPEN_PROJECTS = 200;
 const MAX_SUBTASKS = 200;
-/** Over all projects, of somebody without a role. */
-const MAX_COMMENTS_PER_HOUR = 60;
-/** The answer can get lost on its way back. When the same comes in again within this time, it has to stay one. */
-const AGAIN_MINUTES = 10;
-
-const now = () => new Date().toISOString();
-const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
 export interface Period {
   start: string | null;
@@ -39,15 +34,23 @@ export class ProjectWork {
 
   /** `isNew` false: it is there already, because the same came in before. */
   create(byId: number, { name, column, hidden }: { name: string; column: Column; hidden: boolean }): { id: number; isNew: boolean } {
+    // One that an idea became did not come from this call.
     const earlier = this.db
-      .prepare("SELECT id FROM projects WHERE created_by = ? AND name = ? AND column_name = ? AND hidden = ? AND done_at IS NULL AND created_at > ?")
+      .prepare(
+        `SELECT id FROM projects p WHERE created_by = ? AND name = ? AND column_name = ? AND hidden = ? AND done_at IS NULL AND created_at > ?
+           AND NOT EXISTS (SELECT 1 FROM proposals WHERE project_id = p.id)`,
+      )
       .get(byId, name, column, Number(hidden), minutesAgo(AGAIN_MINUTES)) as { id: number } | undefined;
     if (earlier) return { id: earlier.id, isNew: false };
+    return { id: this.make(byId, { name, about: "", column, hidden }), isNew: true };
+  }
+  /** Always a new one, at the bottom of its column. */
+  make(byId: number, { name, about, column, hidden }: { name: string; about: string; column: Column; hidden: boolean }): number {
     this.mustHaveRoom();
     const { lastInsertRowid } = this.db
-      .prepare("INSERT INTO projects (name, column_name, position, hidden, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(name, column, this.bottomOf(column), Number(hidden), byId, now());
-    return { id: Number(lastInsertRowid), isNew: true };
+      .prepare("INSERT INTO projects (name, about, column_name, position, hidden, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(name, about, column, this.bottomOf(column), Number(hidden), byId, now());
+    return Number(lastInsertRowid);
   }
 
   change(p: ProjectRow, { name = p.name, about = p.about, hidden = p.hidden }: { name?: string; about?: string; hidden?: boolean }) {
@@ -58,7 +61,7 @@ export class ProjectWork {
     this.mustBeStaff(personId);
     const at = now();
     const { changes } = this.db.prepare("INSERT INTO project_people (project_id, user_id, added_at, added_by) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING").run(p.id, personId, at, byId);
-    if (changes && personId !== byId && !peopleOn(p).some((one) => one.id === personId)) this.outbox.addProject(p.id, personId, at);
+    if (changes && personId !== byId && !peopleOn(p).some((one) => one.id === personId)) this.outbox.addLater("project", p.id, personId, at);
   }
   /** What this person did keeps the name, and a ticket goes on. */
   leave(projectId: number, personId: number) {
@@ -118,8 +121,7 @@ export class ProjectWork {
       )
       .get({ project: p.id, staffOnly, staff: Number(staff), by: byId }) as { authorId: number | null; body: string; at: string } | undefined;
     if (last?.authorId === byId && last.body === body && last.at > minutesAgo(AGAIN_MINUTES)) return;
-    const { n } = this.db.prepare("SELECT COUNT(*) AS n FROM project_comments WHERE author_id = ? AND created_at > ?").get(byId, minutesAgo(60)) as { n: number };
-    if (!staff && n >= MAX_COMMENTS_PER_HOUR) throw new HttpError(429, "too_many_messages");
+    notTooManyComments(this.db, byId);
     this.db.prepare("INSERT INTO project_comments (project_id, author_id, staff_only, created_at, body) VALUES (?, ?, ?, ?, ?)").run(p.id, byId, staffOnly, now(), body);
   }
   /** One that is not there, or that this person cannot know of, is gone already. */
@@ -175,7 +177,7 @@ export class ProjectWork {
     if (personId !== null) this.mustBeStaff(personId);
     const at = personId === null || personId === byId ? null : now();
     this.db.prepare("UPDATE project_subtasks SET person_id = ?, given_by = ?, given_at = ? WHERE id = ?").run(personId, at && byId, at, id);
-    if (at) this.outbox.addProject(projectId, personId!, at);
+    if (at) this.outbox.addLater("project", projectId, personId!, at);
   }
   /** Whoever did it can have lost their role since. Then it is free when it turns out not to be done. */
   tick(s: ProjectRow["subtasks"][number], done: boolean) {

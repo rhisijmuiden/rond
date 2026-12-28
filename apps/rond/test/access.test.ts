@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { allRoutes, browser, startTestPlatform } from "../../../packages/platform/test/helpers.ts";
 import type { Project } from "../shared/projects/contract.ts";
+import type { Proposal, ProposalKind } from "../shared/software/contract.ts";
+import { versionOf } from "../server/software/view.ts";
 import { refusal } from "../server/ticket-rules.ts";
 import { addCategories, doc, fields, p } from "./handbook-world.ts";
 import { jpeg, ok, png, refused, somebody, startRond, upload, type Somebody, type TestPlatform } from "./helpers.ts";
@@ -15,7 +17,7 @@ type Call = Somebody | ReturnType<typeof browser>;
 let t: TestPlatform;
 let people: Record<Who, Call>;
 let id: Record<Exclude<Who, "visitor">, number>;
-let pictures: { report: string; note: string; article: string; draft: string };
+let pictures: { report: string; note: string; article: string; draft: string; idea: string };
 
 test.before(async () => {
   t = await startRond();
@@ -30,7 +32,7 @@ test.before(async () => {
   };
   people = { visitor: browser(t.p), ...signedIn };
   id = Object.fromEntries(Object.entries(signedIn).map(([name, who]) => [name, who.id])) as typeof id;
-  pictures = { report: await upload(signedIn.customer), note: await upload(signedIn.fixer), article: await upload(signedIn.customer), draft: await upload(signedIn.fixer) };
+  pictures = { report: await upload(signedIn.customer), note: await upload(signedIn.fixer), article: await upload(signedIn.customer), draft: await upload(signedIn.fixer), idea: await upload(signedIn.customer) };
   const ticket = newTicket("free");
   const note = await ok(signedIn.fixer("POST", `/api/tickets/${ticket}/messages`, { body: "Between us", note: true, attachmentIds: [pictures.note] }));
   assert.equal(note.messages.length, 1);
@@ -39,6 +41,7 @@ test.before(async () => {
   // The customer had a role when they put this one in an article.
   const { version, draft } = newArticle();
   t.p.ctx.db.prepare("INSERT INTO article_pictures (attachment_id, version_id, draft_id) VALUES (?, ?, NULL), (?, NULL, ?)").run(pictures.article, version, pictures.draft, draft);
+  t.p.ctx.db.prepare("INSERT INTO proposal_pictures (attachment_id, proposal_id, position) VALUES (?, ?, 0)").run(pictures.idea, newProposal("idea").proposal);
 });
 test.after(() => t.stop());
 
@@ -94,6 +97,17 @@ function newProject({ hidden = false, done = false } = {}) {
   return { project, his: subtask(id.assignee), free: subtask(null), ticket: subtask(null, newTicket("busy")), comment };
 }
 
+type Decided = "open" | "approved" | "declined";
+/** An idea of customer, or a plan of fixer. customer said something. */
+function newProposal(kind: ProposalKind, state: Decided = "open") {
+  const { db } = t.p.ctx;
+  const at = new Date(Date.now() - 2 * 60 * 60_000).toISOString();
+  const add = (sql: string, ...values: (string | number | null)[]) => Number(db.prepare(sql).run(...values).lastInsertRowid);
+  const proposal = add("INSERT INTO proposals (kind, title, why, what, author_id, created_at, state, decided_at) VALUES (?, 'Table', 'Useful', ?, ?, ?, ?, ?)", kind, kind === "plan" ? "All of it" : "", kind === "plan" ? id.fixer : id.customer, at, state, state === "open" ? null : at);
+  return { proposal, comment: add("INSERT INTO proposal_comments (proposal_id, author_id, created_at, body) VALUES (?, ?, ?, 'Hello')", proposal, id.customer, at) };
+}
+const newSoftware = () => Number(t.p.ctx.db.prepare("INSERT INTO software (name, about, icon, url) VALUES (?, '', 'app', '')").run(`Player ${Math.random()}`).lastInsertRowid);
+
 interface Case {
   route: string;
   /** Expected status for everyone in WHO. */
@@ -125,6 +139,20 @@ function ofProject(route: string, expect: string, body?: () => unknown, whenDone
     { route, expect: whenDone ? expect : expect.replaceAll("200", "409"), body, url: url({ done: true }) },
   ];
 }
+/** One route of an idea or a plan, as it is in this state. */
+const ofProposal = (route: string, kind: ProposalKind, state: Decided, expect: string, body?: () => unknown): Case => ({
+  route,
+  expect,
+  body,
+  url: () => {
+    t.p.ctx.db.prepare("UPDATE projects SET done_at = created_at WHERE done_at IS NULL").run(); // the others in the table fill the board
+    const made = newProposal(kind, state);
+    return route.split(" ")[1]!.replace(":id", String(made.proposal)).replace(":cid", String(made.comment));
+  },
+});
+/** Of what newProposal makes. */
+const version = (kind: ProposalKind) => versionOf({ title: "Table", why: "Useful", what: kind === "plan" ? "All of it" : "", software: null, pictures: [] });
+const approval = () => ({ name: "Table", about: "", column: "later", version: version("idea") });
 const ON_IT = "   401 403 403 403 200 200 200 200";
 const LEAD = "    401 403 403 403 403 403 200 200";
 const CASES: Case[] = [
@@ -184,6 +212,8 @@ const CASES: Case[] = [
   { route: "PATCH /api/tickets/:id", expect: TICKET_STAFF.replaceAll("200", "409"), body: () => ({ status: "waiting" }), state: "free" },
   { route: "PATCH /api/tickets/:id", expect: TICKET_STAFF, body: () => ({ categoryId: 2 }) },
   { route: "PATCH /api/tickets/:id", expect: TICKET_STAFF.replaceAll("200", "409"), body: () => ({ categoryId: 2 }), state: "done" },
+  { route: "PATCH /api/tickets/:id", expect: TICKET_STAFF, body: () => ({ softwareId: newSoftware() }) },
+  { route: "PATCH /api/tickets/:id", expect: TICKET_STAFF.replaceAll("200", "409"), body: () => ({ softwareId: null }), state: "done" },
   { route: "PATCH /api/tickets/:id", expect: TICKET_LEAD, body: () => ({ urgent: true }) },
   { route: "PATCH /api/tickets/:id", expect: TICKET_LEAD, body: () => ({ status: "waiting", categoryId: 2, urgent: true }) },
   { route: "POST /api/tickets/:id/close", expect: READER },
@@ -246,6 +276,44 @@ const CASES: Case[] = [
   ...ofProject("POST /api/projects/:id/subtasks/:sid/take", STAFF),
   ...ofProject("PUT /api/projects/:id/subtasks/:sid/place", ON_IT, () => ({ after: null })),
   ...ofProject("DELETE /api/projects/:id/subtasks/:sid", ON_IT),
+
+  { route: "GET /api/software", expect: EVERYBODY },
+  { route: "POST /api/software", expect: STAFF.replaceAll("200", "201"), body: () => ({ name: `Player ${Math.random()}`, about: "", icon: "app", url: "", categoryId: null }) },
+  { route: "PATCH /api/software/:id", expect: STAFF, url: () => `/api/software/${newSoftware()}`, body: () => ({ archived: true }) },
+  { route: "DELETE /api/software/:id", expect: ADMIN, url: () => `/api/software/${newSoftware()}` },
+
+  { route: "GET /api/proposals", expect: EVERYBODY },
+  { route: "GET /api/proposals/decided", expect: EVERYBODY },
+  { route: "GET /api/proposals/counts", expect: EVERYBODY },
+  { route: "POST /api/proposals", expect: EVERYBODY.replaceAll("200", "201"), body: () => ({ kind: "idea", title: `New ${Math.random()}`, why: "Useful" }) },
+  { route: "POST /api/proposals", expect: STAFF.replaceAll("200", "201"), body: () => ({ kind: "plan", title: `New ${Math.random()}`, why: "Useful", what: "All of it" }) },
+  ofProposal("GET /api/proposals/:id", "idea", "open", EVERYBODY),
+  ofProposal("GET /api/proposals/:id", "plan", "declined", EVERYBODY),
+  ofProposal("PATCH /api/proposals/:id", "idea", "open", "401 200 403 403 403 403 403 403", () => ({ title: "Other" })),
+  ofProposal("PATCH /api/proposals/:id", "idea", "approved", "401 409 403 403 403 403 403 403", () => ({ title: "Other" })),
+  ofProposal("PATCH /api/proposals/:id", "plan", "open", "401 403 403 200 403 403 200 200", () => ({ title: "Other" })),
+  ofProposal("PATCH /api/proposals/:id", "plan", "declined", "401 403 403 409 403 403 409 409", () => ({ title: "Other" })),
+  ofProposal("PUT /api/proposals/:id/vote", "idea", "open", EVERYBODY, () => ({ vote: "down" })),
+  ofProposal("PUT /api/proposals/:id/vote", "plan", "open", EVERYBODY, () => ({ vote: "up" })),
+  ofProposal("PUT /api/proposals/:id/vote", "idea", "approved", EVERYBODY.replaceAll("200", "409"), () => ({ vote: "up" })),
+  ofProposal("POST /api/proposals/:id/comments", "idea", "open", EVERYBODY, () => text),
+  ofProposal("POST /api/proposals/:id/comments", "plan", "approved", EVERYBODY, () => text),
+  ofProposal("DELETE /api/proposals/:id/comments/:cid", "idea", "declined", "401 200 403 403 403 403 403 200"),
+  ofProposal("POST /api/proposals/:id/approve", "idea", "open", LEAD, approval),
+  ofProposal("POST /api/proposals/:id/approve", "idea", "approved", LEAD, approval),
+  ofProposal("POST /api/proposals/:id/approve", "plan", "declined", LEAD.replaceAll("200", "409"), approval),
+  ofProposal("POST /api/proposals/:id/decline", "plan", "open", LEAD, () => ({ answer: "Not now", version: version("plan") })),
+  ofProposal("POST /api/proposals/:id/decline", "idea", "declined", LEAD, () => ({ answer: "Not now", version: version("plan") })),
+  ofProposal("POST /api/proposals/:id/decline", "idea", "approved", LEAD.replaceAll("200", "409"), () => ({ answer: "Not now", version: version("idea") })),
+  ofProposal("POST /api/proposals/:id/reopen", "idea", "declined", LEAD),
+  ofProposal("POST /api/proposals/:id/reopen", "idea", "approved", LEAD.replaceAll("200", "409")),
+  ofProposal("DELETE /api/proposals/:id", "idea", "open", "401 200 403 403 403 403 403 200"),
+  ofProposal("DELETE /api/proposals/:id", "plan", "open", "401 403 403 200 403 403 403 200"),
+  ofProposal("DELETE /api/proposals/:id", "idea", "approved", "401 409 403 403 403 403 403 200"),
+  { route: "GET /api/attachments/:id", expect: EVERYBODY, url: () => `/api/attachments/${pictures.idea}` },
+  { route: "GET /api/attachments/:id/small", expect: EVERYBODY, url: () => `/api/attachments/${pictures.idea}/small` },
+  { route: "DELETE /api/attachments/:id", expect: EVERYBODY.replaceAll("200", "403"), url: () => `/api/attachments/${pictures.idea}` },
+  { route: "PUT /api/attachments/:id/small", expect: EVERYBODY.replaceAll("200", "403"), url: () => `/api/attachments/${pictures.idea}/small`, body: () => jpeg() },
 
   { route: "POST /api/settings/handbook/categories", expect: ADMIN, body: () => ({ names: [{ en: `Name ${Math.random()}` }] }) },
   { route: "PUT /api/settings/handbook/categories/order", expect: ADMIN, body: () => ({ ids: allMainCategories() }) },
@@ -338,6 +406,29 @@ test("`can` of a project says exactly what the routes allow", async () => {
       }
     }
   }
+});
+
+test("`can` of an idea or a plan says exactly what the routes allow", async () => {
+  const tries: Record<string, [method: string, path: string, body?: unknown]> = {
+    vote: ["PUT", "/vote", { vote: "up" }],
+    change: ["PATCH", "", { title: "Other" }],
+    decide: ["POST", "/reopen"],
+    remove: ["DELETE", ""],
+  };
+  for (const kind of ["idea", "plan"] as const) {
+    for (const state of ["open", "declined"] as const) {
+      for (const who of WHO.filter((w) => w !== "visitor")) {
+        const { can } = await ok<Proposal>(people[who]("GET", `/api/proposals/${newProposal(kind, state).proposal}`));
+        assert.deepEqual(Object.keys(can).sort(), [...Object.keys(tries), "erase"].sort());
+        assert.equal(can.erase, who === "admin");
+        for (const [action, [method, path, body]] of Object.entries(tries)) {
+          const { status } = await people[who](method, `/api/proposals/${newProposal(kind, state).proposal}${path}`, body);
+          assert.equal(status === 200, can[action as keyof typeof can], `${action} as ${who}, ${state} ${kind}: ${status}`);
+        }
+      }
+    }
+  }
+  for (const odd of ["0", "-1", "1.5", "abc", "1e999", "%00"]) await refused(people.admin("GET", `/api/proposals/${odd}`), 404, "not_found");
 });
 
 test("`can` says exactly what the routes allow", async () => {

@@ -1,47 +1,51 @@
 import { Alert, ApiError, Button, Dialog, Field, Input, intoSight, session, tell, useErrorText, useSaving } from "@rond/ui";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type { Days, Project } from "../../shared/projects/contract";
+import type { Days, Project, ProjectRow } from "../../shared/projects/contract";
 import { isDay, today } from "../../shared/projects/days";
-import { change, keepLost } from "./store";
+import { change, keepLost, type Full, type Shelf, type Thing } from "./store";
 
 /** The longest name of a project or a subtask, and the longest text about a project. */
 export const NAME = 90;
 export const ABOUT = 500;
 
-interface FormProps {
+interface FormProps<T extends Thing, F extends Full<T>> {
   title: string;
   /** On the button. */
   action?: string;
+  /** Left out: it is about a project. */
+  on?: Shelf<T, F>;
+  /** It cannot be done any more, and why. What somebody typed stays, to read and to copy. */
+  tooLate?: ReactNode;
   onClose: () => void;
   /** What to ask the server, or null when something is not right yet. That answers with the project, or null when nothing was changed. */
-  work: () => (() => Promise<Project | null>) | null;
-  onDone?: (project: Project | null) => void;
+  work: () => (() => Promise<F | null>) | null;
+  onDone?: (answer: F | null) => void;
   /** What it was about is gone, and so is this form in a moment. Without this a line on the page says so. */
   onLost?: (error: unknown) => void;
   children: ReactNode;
 }
 /** A dialog that saves one change: it closes when that worked, and says why when it did not. */
-export function Form({ title, action, onClose, work, onDone, onLost, children }: FormProps) {
+export function Form<T extends Thing = ProjectRow, F extends Full<T> = Full<T>>({ title, action, on, tooLate, onClose, work, onDone, onLost, children }: FormProps<T, F>) {
   const { t } = useTranslation();
   const errorText = useErrorText();
   const { busy, error, save } = useSaving({ title, text: "sending.notDone" });
   const submit = () => {
     const call = work();
-    if (!call || busy) return;
+    if (!call || busy || tooLate) return;
     void save(async () => {
       const me = session.get().user?.id;
       const lost = (error: unknown) => (onLost ? onLost(error) : tell({ form: `project.${title}`, title, text: "sending.notDone", error }));
-      let project: Project | null;
+      let answer: F | null;
       try {
-        project = await change({ call });
+        answer = await change<T, F, F | null>({ on, call });
       } catch (error) {
         keepLost(me, title, error);
         if (!(error instanceof ApiError && error.status === 404)) throw error;
         lost(error);
         return onClose();
       }
-      onDone?.(project);
+      onDone?.(answer);
       onClose();
     });
   };
@@ -53,14 +57,14 @@ export function Form({ title, action, onClose, work, onDone, onLost, children }:
       onSubmit={submit}
       footer={
         <>
-          <Button variant="secondary" disabled={busy} onClick={onClose}>{t("common.cancel")}</Button>
-          <Button type="submit" loading={busy}>{action ?? t("common.save")}</Button>
+          <Button variant="secondary" disabled={busy} onClick={onClose}>{t(tooLate ? "common.close" : "common.cancel")}</Button>
+          {!tooLate && <Button type="submit" loading={busy}>{action ?? t("common.save")}</Button>}
         </>
       }
     >
       <div className="space-y-5">
         {children}
-        {!!error && <Alert ref={intoSight} tone="bad">{errorText(error)}</Alert>}
+        {tooLate ? <Alert ref={intoSight} tone="warn">{tooLate}</Alert> : !!error && <Alert ref={intoSight} tone="bad">{errorText(error)}</Alert>}
       </div>
     </Dialog>
   );

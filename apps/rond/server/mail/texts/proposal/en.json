@@ -1,0 +1,15 @@
+{
+  "idea": {
+    "approved": "Your idea ‘{{title}}’ is approved",
+    "declined": "We are not going to do your idea ‘{{title}}’",
+    "why": "You get this mail because you sent in this idea."
+  },
+  "plan": {
+    "approved": "Your plan ‘{{title}}’ is approved",
+    "declined": "We are not going to do your plan ‘{{title}}’",
+    "why": "You get this mail because this plan is yours."
+  },
+  "onBoard": "It is on the board now, as ‘{{project}}’. Everybody who voted for it, has a vote on that project too.",
+  "thanks": "Thank you for thinking along.",
+  "answer": "This is what the project team says about it:"
+}

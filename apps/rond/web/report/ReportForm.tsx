@@ -1,22 +1,27 @@
 import { Alert, Button, Card, Dialog, Field, Input, LoadFailed, Loading, Reason, Ring, Select, Textarea, buttonClass, intoSight, post, refreshLive, useKeepPlace, useLive, useSending } from "@rond/ui";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import type { SoftwareName } from "../../shared/software/contract";
 import type { Attachment, Category, Person, TicketList, TicketSummary } from "../contract";
 import { Screenshots } from "../screenshots/Screenshots";
 import { pictures } from "../screenshots/pictures";
+import { SOFTWARE } from "../software/ideas";
+import { PickedSoftware, useSoftware } from "../software/parts";
 import { catchUp } from "../tickets/actions";
 import { Faces, useListOf, useNameOf } from "../tickets/parts";
 
 interface Draft {
   categoryId: number | null;
+  /** All of it, so it is on the page before the list is. */
+  software: SoftwareName | null;
   title: string;
   body: string;
   attachments: Attachment[];
   /** What Send was pressed for, and the newest report there was by then. */
   tried: { what: string; after: number } | null;
 }
-const EMPTY: Draft = { categoryId: null, title: "", body: "", attachments: [], tried: null };
+const EMPTY: Draft = { categoryId: null, software: null, title: "", body: "", attachments: [], tried: null };
 const MAX = { title: 120, body: 5000 };
 
 interface Sent {
@@ -70,6 +75,21 @@ export function ReportForm() {
   return <Card className="p-5 md:p-[22px]">{error ? <LoadFailed onRetry={refresh} /> : <Loading />}</Card>;
 }
 
+/** `?software=3`: somebody comes from the page with the software. What they were typing stays; what it is about and who gets it are filled in. */
+function useAsked(categories: Category[], change: (values: Partial<Draft>) => void) {
+  const [params, setParams] = useSearchParams();
+  const asked = params.get("software");
+  const { data, error } = useSoftware(asked !== null);
+  const ready = !!data || !!error;
+  useEffect(() => {
+    if (asked === null || !ready) return;
+    const one = data?.software.find((s) => String(s.id) === asked && !s.archived);
+    if (one) change({ software: { id: one.id, name: one.name, icon: one.icon }, ...(categories.some((c) => c.id === one.categoryId) && { categoryId: one.categoryId }) });
+    // Only once: whoever takes it off does not get it back.
+    setParams((now) => (now.delete("software"), now), { replace: true });
+  }, [asked, ready]);
+}
+
 /** Apart from the waiting above: only once the form is on the page can it say itself that a report was not sent. */
 function Fields({ categories, mailbox, mine }: { categories: Category[]; /** Where people can mail instead, while that works. */ mailbox: string | null; mine: TicketSummary[] | undefined }) {
   const { t } = useTranslation();
@@ -82,6 +102,8 @@ function Fields({ categories, mailbox, mine }: { categories: Category[]; /** Whe
   /** This one is in, and only the answer got lost. */
   const [found, setFound] = useState<Sent | null>(null);
 
+  useAsked(categories, change);
+
   const category = categories.find((c) => c.id === draft.categoryId);
   // As the server keeps it (`oneLine` in @rond/platform), or a report whose answer got lost is not found back below.
   const title = draft.title.replace(/\p{Bidi_Control}/gu, "").replace(/[\s\p{Cc}]+/gu, " ").trim();
@@ -93,7 +115,7 @@ function Fields({ categories, mailbox, mine }: { categories: Category[]; /** Whe
     body: !body ? t("report.needBody") : tooLong(body, MAX.body),
   };
   // How many pictures, because one that is still on its way when Send is pressed has no name yet.
-  const what = JSON.stringify([draft.categoryId, title, body, draft.attachments.length + report.uploads.length]);
+  const what = JSON.stringify([draft.categoryId, draft.software?.id, title, body, draft.attachments.length + report.uploads.length]);
   const { tried: last } = draft;
   const arrived = report.error && last?.what === what ? mine?.find((r) => r.id > last.after && r.title === title) : undefined;
   useEffect(() => {
@@ -114,8 +136,8 @@ function Fields({ categories, mailbox, mine }: { categories: Category[]; /** Whe
     // While that list is not there, nobody can tell which one is new.
     change({ tried: mine ? { what, after: Math.max(0, ...mine.map((r) => r.id)) } : null });
     void report.send({
-      post: (attachmentIds) => post<Sent>("/api/tickets", { categoryId: category!.id, title, body, attachmentIds }).catch(catchUp),
-      onSent: () => void refreshLive("/api/tickets"),
+      post: (attachmentIds) => post<Sent>("/api/tickets", { categoryId: category!.id, title, body, attachmentIds, ...(draft.software && { softwareId: draft.software.id }) }).catch(catchUp),
+      onSent: () => void Promise.all([refreshLive("/api/tickets"), refreshLive(SOFTWARE)]),
       outcome: ({ id }) => ({ text: "report.sent.short", to: `/tickets/${id}`, link: "report.sent.view" }),
       title,
       page: "/",
@@ -126,6 +148,7 @@ function Fields({ categories, mailbox, mine }: { categories: Category[]; /** Whe
   return (
     <Card className="p-5 md:p-[22px]">
       <form ref={form} onSubmit={send} noValidate className="space-y-[18px]">
+        {draft.software && <PickedSoftware software={draft.software} disabled={!!phase} onOff={() => change({ software: null })} />}
         <Field label={t("report.category")} error={tried && wrong.category}>
           {(f) => (
             <Select {...f} disabled={!!phase} value={category?.id ?? ""} onChange={(e) => change({ categoryId: Number(e.target.value) })}>
@@ -169,14 +192,22 @@ function Fields({ categories, mailbox, mine }: { categories: Category[]; /** Whe
           </Button>
         </div>
       </form>
-      {mailbox && (
-        <p className="mt-[18px] border-t border-line pt-4 text-small [overflow-wrap:anywhere] text-muted">
-          {t("report.orMail")}{" "}
-          <a href={`mailto:${mailbox}`} className="font-semibold text-link underline underline-offset-3">
-            {mailbox}
-          </a>
+      <div className="mt-[18px] space-y-1.5 border-t border-line pt-4 text-small [overflow-wrap:anywhere] text-muted">
+        {mailbox && (
+          <p>
+            {t("report.orMail")}{" "}
+            <a href={`mailto:${mailbox}`} className="font-semibold text-link underline underline-offset-3">
+              {mailbox}
+            </a>
+          </p>
+        )}
+        <p>
+          {t("report.idea")}{" "}
+          <Link to="/say" className="font-semibold text-link underline underline-offset-3">
+            {t("app.say")}
+          </Link>
         </p>
-      )}
+      </div>
       {(sent ?? found) && (
         <SentDialog
           sent={(sent ?? found)!}

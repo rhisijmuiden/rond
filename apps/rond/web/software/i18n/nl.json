@@ -1,0 +1,181 @@
+{
+  "software": {
+    "title": "Onze software",
+    "intro": "Alles wat wij ondersteunen. Meld een bug of stel iets nieuws voor.",
+    "add": "Software toevoegen",
+    "edit": "Software wijzigen",
+    "editOne": "{{name}} wijzigen",
+    "bugs_one": "open bug",
+    "bugs_other": "open bugs",
+    "ideas_one": "idee",
+    "ideas_other": "ideeën",
+    "report": "Bug melden",
+    "newTab": "opent in een nieuw tabblad",
+    "empty": "Hier komt alle software te staan waar wij je bij helpen. De lijst is nog leeg. Iets melden kan al wel.",
+    "emptyStaff": "Zet hier de software neer die jullie ondersteunen. Dan kan iedereen er een bug over melden of een idee bij insturen.",
+    "toReport": "Naar Melden",
+    "old": "Niet meer in gebruik ({{count}})",
+    "which": "Over welke software?",
+    "none": "Niet over software",
+    "put": "Bewaar",
+    "takeOff": "Haal weg",
+    "about": "Over {{name}}",
+    "notAbout": "Niet over {{name}}",
+    "showAll": "Over {{name}}, toon alles weer",
+    "this": "deze software",
+    "deleteText": "Tickets en ideeën erover blijven staan, maar zonder deze software erbij. Dit kan niet ongedaan worden gemaakt. Gebruiken jullie het alleen niet meer? Zet dan ‘In gebruik’ uit.",
+    "form": {
+      "name": "Hoe heet het?",
+      "about": "Waar is het voor?",
+      "aboutHint": "In één zin, zoals ‘Planning van de uitzendingen’.",
+      "icon": "Plaatje",
+      "url": "Webadres",
+      "category": "Waar gaat een bug heen?",
+      "categoryHint": "Naar de mensen van deze categorie. Hun gezichten staan bij de software.",
+      "noCategory": "Wie meldt, kiest zelf",
+      "inUse": "In gebruik",
+      "inUseText": "Zet je dit uit, dan kan niemand er meer iets over melden. Wat er al over is, blijft staan."
+    },
+    "icons": {
+      "app": "Programma",
+      "tv": "Televisie",
+      "radio": "Radio",
+      "microphone": "Microfoon",
+      "camera": "Camera",
+      "phone": "Telefoon",
+      "website": "Website",
+      "calendar": "Agenda",
+      "chart": "Grafiek",
+      "people": "Mensen",
+      "files": "Bestanden",
+      "server": "Server"
+    }
+  },
+  "ideas": {
+    "by": {
+      "idea": "Idee van {{name}}",
+      "plan": "Plan van {{name}}"
+    },
+    "byGone": {
+      "idea": "Idee van een verwijderd account",
+      "plan": "Plan van een verwijderd account"
+    },
+    "make": {
+      "idea": "Idee insturen",
+      "plan": "Plan plaatsen"
+    },
+    "change": {
+      "idea": "Idee wijzigen",
+      "plan": "Plan wijzigen"
+    },
+    "saved": "‘{{title}}’ is gewijzigd.",
+    "read": "Lees het plan",
+    "waits": "Wacht op projectleiding",
+    "plans": {
+      "title": "Wat maken we eerst?",
+      "text": "Plannen van de Rondmakers. Stem op wat jou het meeste helpt."
+    },
+    "list": {
+      "title": "Ideeën van collega’s",
+      "text": "Vind je het handig? Na goedkeuring wordt een idee een project.",
+      "none": "Er wacht nu geen idee. Heb jij er een? Stuur het in, dan kan iedereen erop stemmen.",
+      "noneAbout": "Er wacht nu geen idee over {{name}}. Heb jij er een? Stuur het in."
+    },
+    "vote": {
+      "up": "Handig",
+      "down": "Niet handig",
+      "first": "Dit eerst",
+      "on": "Jouw stem over {{title}}",
+      "askIdea": "Vind jij dit handig?",
+      "askPlan": "Moet dit eerst?",
+      "secret": "Niemand ziet wat jij stemt. Druk nog een keer om je stem weg te halen."
+    },
+    "form": {
+      "title": {
+        "idea": "Je idee in één zin",
+        "plan": "Hoe heet het plan?"
+      },
+      "example": {
+        "idea": "Bijv. één agenda voor alle studio’s",
+        "plan": "Bijv. een studio reserveren"
+      },
+      "why": {
+        "idea": "Waarom is het handig?",
+        "plan": "Waar helpt het bij?"
+      },
+      "whyHint": "Dit staat ook op de kaart. Houd het dus kort.",
+      "what": "Hoe gaat het werken?",
+      "whatHint": "Schrijf het voor iemand die er niets van weet.",
+      "sketch": "Schets of plaatjes",
+      "needTitle": "Zeg in een paar woorden wat het is.",
+      "needWhy": "Vertel waarom.",
+      "needWhat": "Vertel hoe het gaat werken.",
+      "everyone": "Iedereen kan dit lezen.",
+      "everyoneText": "Alle collega’s zien je naam, je tekst en je afbeeldingen."
+    },
+    "sent": {
+      "title": {
+        "idea": "Je idee staat erbij",
+        "plan": "Je plan staat erbij"
+      },
+      "text": "Iedereen kan nu stemmen en reageren.",
+      "next": "De projectleiding beslist. Wat het wordt, zie je bij Denk mee.",
+      "view": {
+        "idea": "Bekijk je idee",
+        "plan": "Bekijk je plan"
+      },
+      "short": {
+        "idea": "Je idee ‘{{title}}’ is ingestuurd.",
+        "plan": "Je plan ‘{{title}}’ is geplaatst."
+      },
+      "not": "‘{{title}}’ is niet ingestuurd.",
+      "back": "Terug naar je tekst"
+    },
+    "approve": {
+      "title": "Goedkeuren",
+      "button": "Goedkeuren",
+      "text": "Dit wordt een project op het bord, zichtbaar voor iedereen. De stemmen ervoor gaan mee.",
+      "cut": "De tekst was te lang voor een project. Kijk of het zo klopt.",
+      "column": "Waar komt het op het bord?",
+      "word": "Bericht aan {{name}}",
+      "wordAll": "Bericht erbij",
+      "wordHint": "Iedereen kan dit lezen.",
+      "done": "‘{{title}}’ staat nu als project op het bord."
+    },
+    "decline": {
+      "title": "Dit gaan we niet doen",
+      "button": "Niet doen",
+      "word": "Wat wil je tegen {{name}} zeggen?",
+      "why": "Waarom niet?",
+      "hint": "Houd het vriendelijk: iedereen kan dit lezen.",
+      "empty": "Schrijf er iets bij. Dat is wel zo aardig."
+    },
+    "reopen": "Zet weer open",
+    "now": "Zo staat het er nu",
+    "tooLate": {
+      "approved": "Iemand anders heeft dit net goedgekeurd. Je hoeft niets meer te doen.",
+      "declined": "Iemand anders heeft net besloten dit niet te doen. Wil je het toch? Zet het dan eerst weer open.",
+      "change": "Hier is net over beslist, dus wijzigen kan niet meer. Je tekst staat hier nog, als je hem wilt kopiëren."
+    },
+    "decided": {
+      "title": "Besloten",
+      "yes": "Goedgekeurd",
+      "no": "Doen we niet",
+      "approved": "Dit is goedgekeurd",
+      "project": "Goedgekeurd. Het staat nu als project op het bord:",
+      "declined": "Dit gaan we niet doen",
+      "became": "Nu een project:"
+    },
+    "deleteText": "De tekst, de afbeeldingen, de stemmen en de reacties gaan weg. Dit kan niet ongedaan worden gemaakt.",
+    "deleteProject": "Het project blijft gewoon staan.",
+    "missing": "Dit is er niet meer",
+    "missingText": "Dit idee of plan is verwijderd."
+  },
+  "errors": {
+    "software_name_taken": "Deze naam staat al in de lijst. Kijk ook bij Niet meer in gebruik.",
+    "software_unknown": "Deze software is er niet meer. Haal hem weg of kies een andere.",
+    "proposal_decided": "Hier heeft iemand anders net over beslist.",
+    "too_many_ideas": "Je hebt al veel ideeën ingestuurd. Je tekst blijft staan: probeer het later opnieuw.",
+    "proposal_changed": "Dit is net gewijzigd, dus er is nog niets besloten. Hierboven staat de nieuwe tekst. Klopt het nog? Druk dan nog een keer."
+  }
+}

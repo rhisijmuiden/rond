@@ -15,6 +15,9 @@ const MATCHES: Record<Filter, (ticket: TicketSummary, me: number) => boolean> = 
 };
 export const matching = (tickets: TicketSummary[], filter: Filter, me: number) => tickets.filter((ticket) => MATCHES[filter](ticket, me));
 
+/** What is about this piece of software. */
+export const isAbout = (ticket: TicketSummary, softwareId: number) => ticket.software?.id === softwareId;
+
 /** The tickets that were not there before. The first time nothing is new. */
 export function arrivals(before: ReadonlySet<number> | null, tickets: TicketSummary[]): TicketSummary[] {
   return before ? tickets.filter((ticket) => !before.has(ticket.id)) : [];

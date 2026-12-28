@@ -1,6 +1,6 @@
 import "@rond/ui/styles.css";
 import { lazyPage, mountPlatformApp } from "@rond/ui";
-import { ArrowUp, BookOpen, CircleDot, Inbox, Link, Plus, SquareKanban, Tags, UsersRound } from "lucide-react";
+import { ArrowUp, BookOpen, CircleDot, Inbox, LayoutGrid, Link, Plus, SquareKanban, Tags, UsersRound } from "lucide-react";
 import handbookEn from "./handbook/i18n/en.json";
 import handbookNl from "./handbook/i18n/nl.json";
 import textEn from "./handbook/text/i18n/en.json";
@@ -13,6 +13,8 @@ import { TicketPage } from "./pages/Ticket";
 import projectsEn from "./projects/i18n/en.json";
 import projectsNl from "./projects/i18n/nl.json";
 import { ProjectsBadge, SayBadge, StaffOrSay } from "./projects/menu";
+import softwareEn from "./software/i18n/en.json";
+import softwareNl from "./software/i18n/nl.json";
 import { AnswersBadge, MailBadge, OpenBadge } from "./tickets/badges";
 
 // People start on the report page, or on the ticket that a mail is about. The rest comes after it, so nobody waits for pages that most people never see.
@@ -27,13 +29,14 @@ const CategoriesPage = lazyPage(() => import("./pages/Categories"), "CategoriesP
 const HandbookSettingsPage = lazyPage(() => import("./pages/HandbookSettings"), "HandbookSettingsPage");
 const MailboxPage = lazyPage(() => import("./pages/Mailbox"), "MailboxPage");
 
-const SayPage = lazyPage(() => import("./projects/SayPage"), "SayPage");
+const SayPage = lazyPage(() => import("./software/SayPage"), "SayPage");
+const SoftwarePage = lazyPage(() => import("./software/SoftwarePage"), "SoftwarePage");
 const BoardPage = lazyPage(() => import("./projects/ProjectsPage"), "BoardPage");
 const TimelinePage = lazyPage(() => import("./projects/ProjectsPage"), "TimelinePage");
 const DonePage = lazyPage(() => import("./projects/ProjectsPage"), "DonePage");
 
 /** Every part has groups of its own, but shares `errors`. */
-const join = (app: typeof en, handbook: typeof handbookEn, text: typeof textEn, projects: typeof projectsEn) => ({ ...app, ...handbook, ...text, ...projects, errors: { ...app.errors, ...handbook.errors, ...projects.errors } });
+const join = (app: typeof en, handbook: typeof handbookEn, text: typeof textEn, projects: typeof projectsEn, software: typeof softwareEn) => ({ ...app, ...handbook, ...text, ...projects, ...software, errors: { ...app.errors, ...handbook.errors, ...projects.errors, ...software.errors } });
 
 mountPlatformApp({
   appName: "Rond",
@@ -43,6 +46,7 @@ mountPlatformApp({
       items: [
         { to: "/", label: "app.report", icon: Plus, end: true, badge: AnswersBadge },
         { to: "/say", label: "app.say", icon: ArrowUp, badge: SayBadge },
+        { to: "/software", label: "app.software", icon: LayoutGrid },
       ],
     },
     {
@@ -67,6 +71,7 @@ mountPlatformApp({
     { path: "/tickets/:id", element: <TicketPage /> },
     { path: "/tickets", element: <TicketsPage />, role: "staff" },
     { path: "/say", element: <SayPage /> },
+    { path: "/software", element: <SoftwarePage /> },
     ...[
       { path: "/projects", page: <BoardPage /> },
       { path: "/projects/timeline", page: <TimelinePage /> },
@@ -83,5 +88,5 @@ mountPlatformApp({
     { path: "/settings/handbook", element: <HandbookSettingsPage />, role: "admin" },
     { path: "/settings/mailbox", element: <MailboxPage />, role: "admin" },
   ],
-  translations: { en: join(en, handbookEn, textEn, projectsEn), nl: join(nl, handbookNl, textNl, projectsNl) },
+  translations: { en: join(en, handbookEn, textEn, projectsEn, softwareEn), nl: join(nl, handbookNl, textNl, projectsNl, softwareNl) },
 });

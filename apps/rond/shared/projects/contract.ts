@@ -1,3 +1,4 @@
+import type { ProposalKind } from "../software/contract.ts";
 import type { Column } from "./places.ts";
 
 /** What the server sends, as agreed in docs/api-contract.md under "Projects". */
@@ -64,5 +65,7 @@ export interface ProjectRow extends Days {
   comments: number;
   subtasks: Subtask[];
   can: Can;
+  /** The idea or the plan that it was. The server always sends it. Optional only until every fixture of the page has it. */
+  from: { id: number; kind: ProposalKind; author: Person | null } | null;
 }
 export type Project = Omit<ProjectRow, "comments"> & { comments: Comment[] };

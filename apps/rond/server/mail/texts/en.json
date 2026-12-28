@@ -14,6 +14,7 @@
   "answerOnClosed": "This report is done already. Not solved after all? Then open it again.",
   "closedText": "{{actor}} finished it. Not solved after all? Pick that in Rond and it opens again. An answer to this mail does not do that. Is it about something else? Then send a new mail to {{mailbox}}.",
   "addMore": "Forgot something, or want to add a photo? Just answer this mail.",
+  "software": "Software: {{software}}",
   "thisIsIt": "This is what we have:",
   "stays": {
     "files": "This did not come along: {{files}}. Send it smaller, or as a PDF or a photo.",

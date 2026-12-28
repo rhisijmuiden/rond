@@ -11,7 +11,7 @@ One Node process serves the API and the built web app on port 8080, with one SQL
 
 ## Access
 
-- `packages/platform/src/auth.ts` checks the session for everything under `/api`. `users.ts` keeps the system routes for administrators. App routes call `requireRole(req, role)` or `requireStaff(req)` themselves; for tickets and projects see below.
+- `packages/platform/src/auth.ts` checks the session for everything under `/api`. `users.ts` keeps the system routes for administrators. App routes call `requireRole(req, role)` or `requireStaff(req)` themselves; for tickets, projects, ideas and plans see below.
 - Both checks look at the route that was matched, not at the text of the address, so `/%61pi/users` is no way around them.
 - The session is looked at twice: before anything is read, so a stranger cannot send much, and again when all of the call is in. A slow one can take minutes, and meanwhile somebody can lose a role. Only a picture is read after that second look: until it is in a ticket, which takes another call, nobody but its sender can see it.
 - Checking a password takes a fifth of a second on purpose, on one of the four threads that also read files and look up host names. So only two are checked at a time (`crypto.ts`). Strangers who keep trying make each other wait, and whoever signs in with a password, but not the pages and not the sign-in with Microsoft.
@@ -24,7 +24,7 @@ One Node process serves the API and the built web app on port 8080, with one SQL
 |---|---|---|
 | `/etc/rond/env` | root, readable for `rond` | Settings: port, proxy, update repository |
 | `/var/lib/rond/app.db` | `rond` | Database |
-| `/var/lib/rond/attachments` | `rond` | Screenshots, pictures of the handbook and what came along with a mail, one file each, most screenshots with a small version next to it (`<id>.small`). The name is a random id without extension; the rest is in the table `attachments` |
+| `/var/lib/rond/attachments` | `rond` | Screenshots, pictures of the handbook, of ideas and of plans, and what came along with a mail, one file each, most screenshots with a small version next to it (`<id>.small`). The name is a random id without extension; the rest is in the table `attachments` |
 | `/var/lib/rond/conf/secret.key` | `rond` | Key that encrypts stored passwords and client secrets |
 | `/var/lib/rond/conf/initial-password` | `rond` | First password of `admin`, gone after it is changed, never in a backup |
 | `/var/lib/rond/updates` | `rond` | Downloaded package, emptied at every start |
@@ -46,13 +46,13 @@ Every open browser asks for `/api/tickets/counts` twice a minute, and for the li
 
 ### Screenshots
 
-An upload goes straight to disk, as `.attachment-<id>` in the data folder. It moves to `attachments` when it is complete and turns out to be a picture, so that folder never has half a file. A row without a ticket is an upload that nobody used yet, or a picture of the [handbook](#handbook): then it is in `article_pictures` too. Every hour the uploads that were not used for a day go, and the files that no row knows. While a backup runs no file is deleted.
+An upload goes straight to disk, as `.attachment-<id>` in the data folder. It moves to `attachments` when it is complete and turns out to be a picture, so that folder never has half a file. A row without a ticket is an upload that nobody used yet, or a picture of the [handbook](#handbook): then it is in `article_pictures` too, or of an [idea or a plan](#software-ideas-and-plans): then it is in `proposal_pictures`. `FREE` in `attachments.ts` is the only place that says what is in nothing. Every hour the uploads that were not used for a day go, and the files that no row knows. While a backup runs no file is deleted.
 
 Uploads stop when less than 500 MB is free. On a full disk SQLite cannot write, and then nothing works any more, not even deleting something to make room.
 
 ### Outbox
 
-A change never waits for the mail server. It adds rows to `mail_outbox` in its own transaction, so there is no mail about something that did not happen. `mail/outbox.ts` sends them in the background: one at a time, over one connection. A row has only ids, of a ticket or of a project (`mail/project-mail.ts`). The text is made at the moment of sending, with the rights and the language that the reader has by then. When it would say something that is no longer so, such as "can you take it?" about a ticket that somebody has, `renderMail()` gives nothing and the row goes.
+A change never waits for the mail server. It adds rows to `mail_outbox` in its own transaction, so there is no mail about something that did not happen. `mail/outbox.ts` sends them in the background: one at a time, over one connection. A row has only ids, of a ticket, a project (`mail/project-mail.ts`), or an idea or a plan (`mail/proposal-mail.ts`). The last two wait five minutes first, so that one mail tells everything; what they share is in `mail/later.ts`. The text is made at the moment of sending, with the rights and the language that the reader has by then. When it would say something that is no longer so, such as "can you take it?" about a ticket that somebody has, `renderMail()` gives nothing and the row goes.
 
 An attempt is written down before the mail goes out, and the row goes when the mail server has it. So when Rond stops or the disk is full in between, a mail counts as tried and cannot go out without end. When it tries again and when it gives up: see [api-contract.md](api-contract.md#mail). An address that the mail server refuses is kept with the person (`users.mail_refused`) until a mail goes out again, so that others can see it.
 
@@ -74,7 +74,7 @@ All in `apps/rond/server/mailbox`. What decides is apart from what does somethin
 
 Rond only reads, so nothing in the mailbox says which mail is done. That is in `mail_in`, with a row for every mail that Rond ever saw. The list goes in there first, then every mail has its turn, the oldest first. An attempt is written down before the work. The ticket, the mails about it and the end of the row are one transaction, so whatever happens halfway, a mail becomes one ticket. A mail can also turn up late, between older ones. So Rond goes through the whole list after every start and once a day.
 
-`mail_sent` has the id of every mail that Rond sent, also while reading is off: to whom, and about which ticket. A mail about a project has 0 there: an answer to it then waits for an administrator, and does not become a new ticket. With that an answer finds its ticket, and a mail that did not arrive its person (`users.mail_bounced`). Microsoft takes every mail at first, so that mark does not go when the next one is sent, but when the person mails, or gets another address.
+`mail_sent` has the id of every mail that Rond sent, also while reading is off: to whom, and about which ticket. A mail about a project, an idea or a plan has 0 there: an answer to it then waits for an administrator, and does not become a new ticket. With that an answer finds its ticket, and a mail that did not arrive its person (`users.mail_bounced`). Microsoft takes every mail at first, so that mark does not go when the next one is sent, but when the person mails, or gets another address.
 
 A restore turns reading off. Two copies of Rond that read one mailbox make two tickets of every mail.
 
@@ -105,7 +105,7 @@ In `apps/rond/server/projects`. What the server and the browser both need is in 
 
 | File | What |
 |---|---|
-| `rules.ts` | Who may see a project: `maySee()`, the only place that decides it. What somebody can do: `can()`, which the page gets with every project, and `refusal()` for the routes. And the line in the log for every change, with numbers only |
+| `rules.ts` | Who may see a project: `maySee()`, the only place that decides it. What somebody can do: `can()`, which the page gets with every project, and `refusal()` for the routes |
 | `view.ts` | What somebody gets to see. Hidden projects and comments for staff only are left out here, also from numbers |
 | `work.ts` | What a change does |
 | `routes.ts` | The routes. `change()` looks first whether somebody sees the project, then whether they may, and only then at what they sent, so no answer tells that a hidden project exists |
@@ -115,7 +115,25 @@ A subtask with a ticket has no person and no end of its own: both are read from 
 
 A move is one project to one place, not a whole order. The server does it with the order that is there, so two leads who move at the same time do not undo each other.
 
-The projects make the table `mail_outbox` again, because a mail can be about one of them. So a later change of that table belongs in their list of migrations.
+The projects make the table `mail_outbox` again, because a mail can be about one of them, and so do the ideas and plans after that. So a later change of that table belongs in the list of migrations of the last one, `software`.
+
+## Software, ideas and plans
+
+In `apps/rond/server/software`, with the types in `apps/rond/shared/software`. An idea and a plan are one table, `proposals`, with one set of routes.
+
+| File | What |
+|---|---|
+| `software.ts` | The list of software. A bug is an ordinary ticket with a `software_id`, so there is nothing else for it |
+| `names.ts` | The name and icon of the software that something is about, also for tickets, and whether something new can be about it |
+| `rules.ts` | What somebody can do with an idea or a plan: `can()` for the page, `refusal()` for the routes |
+| `view.ts` | What somebody gets to see. Everybody sees every idea and plan. The project that one became goes through `maySee()` of the projects |
+| `work.ts` | What a change does. Approving makes the project with `ProjectWork`, in the same transaction, so a full board decides nothing |
+| `proposals.ts` | The routes of ideas and plans |
+| `schema.ts` | The tables, in a list of their own called `software` |
+
+`proposal_votes` has who voted, because a vote can be taken back. That never leaves the database: answers have numbers only, `logChanges()` (`server/log.ts`, shared with the projects) leaves out the name for a vote, and Fastify does not write its own line for that route, with the address of the browser in it.
+
+Files of pictures go after the transaction, never in it: when that fails, the pictures are still there.
 
 ## In the browser
 

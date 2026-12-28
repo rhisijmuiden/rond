@@ -83,7 +83,7 @@ function registerChanges(server: FastifyInstance, db: Db, work: TicketWork, atta
   };
 
   server.post("/api/tickets", async (req, reply): Promise<{ id: number; goesTo: Person[] }> => {
-    const report = z.object({ categoryId: rowId, title: line(3, 120), body: text, attachmentIds }).parse(req.body);
+    const report = z.object({ categoryId: rowId, softwareId: rowId.nullable().default(null), title: line(3, 120), body: text, attachmentIds }).parse(req.body);
     const id = db.transaction(() => work.create(req.user!.id, report));
     reply.status(201);
     return { id, goesTo: goesTo(db, [req.user!.id])(report.categoryId) };
@@ -144,14 +144,15 @@ function registerChanges(server: FastifyInstance, db: Db, work: TicketWork, atta
 
   server.patch<IdParam>("/api/tickets/:id", async (req) =>
     change(req, (t, me) => {
-      const b = z.object({ status: z.enum(["busy", "waiting"]).optional(), categoryId: rowId.optional(), urgent: z.boolean().optional() }).parse(req.body);
+      const b = z.object({ status: z.enum(["busy", "waiting"]).optional(), categoryId: rowId.optional(), softwareId: rowId.nullable().optional(), urgent: z.boolean().optional() }).parse(req.body);
       // All of it or nothing, so first see whether everything is allowed.
       if (b.status !== undefined) may("status", t, me);
-      if (b.categoryId !== undefined) may("category", t, me);
+      if (b.categoryId !== undefined || b.softwareId !== undefined) may("category", t, me);
       if (b.urgent !== undefined) may("urgent", t, me);
 
       if (b.status !== undefined && b.status !== t.status) work.changeStatus(t, b.status, me.id);
       if (b.categoryId !== undefined && b.categoryId !== t.categoryId) work.move(t, b.categoryId, me.id);
+      if (b.softwareId !== undefined && b.softwareId !== t.softwareId) work.setSoftware(t, b.softwareId);
       if (b.urgent !== undefined && b.urgent !== (t.urgent === 1)) work.setUrgent(t, b.urgent, me.id);
     }),
   );

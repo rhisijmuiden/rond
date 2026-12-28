@@ -10,7 +10,7 @@ const APP = join(import.meta.dirname, "../../../apps/rond/web");
 const read = (file: string): Tree => JSON.parse(readFileSync(file, "utf8"));
 const flatten = (tree: Tree, prefix = ""): [string, string][] => Object.entries(tree).flatMap(([k, v]) => (typeof v === "string" ? [[prefix + k, v] as [string, string]] : flatten(v, `${prefix}${k}.`)));
 
-const dirs = [join(UI, "i18n"), ...["", "handbook", "handbook/text", "projects"].map((part) => join(APP, part, "i18n"))];
+const dirs = [join(UI, "i18n"), ...["", "handbook", "handbook/text", "projects", "software"].map((part) => join(APP, part, "i18n"))];
 const texts = (lang: string) => dirs.flatMap((dir) => flatten(read(join(dir, `${lang}.json`))));
 const en = new Map(texts("en"));
 const nl = new Map(texts("nl"));

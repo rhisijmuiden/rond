@@ -2,7 +2,7 @@ import { isStaff, type Db, type SessionUser } from "@rond/platform";
 import * as z from "zod";
 import type { Doc } from "../../shared/handbook/format.js";
 import { imagesOf } from "../../shared/handbook/text.js";
-import type { AttachmentStore } from "../attachments.js";
+import { IN_PROPOSAL, type AttachmentStore } from "../attachments.js";
 import { mayReadArticle } from "./access.js";
 
 /** For who may read an article that has it in one of its versions, and for who has it in a draft. */
@@ -17,9 +17,9 @@ export function mayReadPicture(db: Db, id: string, user: SessionUser): boolean {
 export class Pictures {
   constructor(private db: Db, private attachments: AttachmentStore) {}
 
-  /** Before a text is saved. A picture of a ticket never gets in: the reporter did not send it for that. */
+  /** Before a text is saved. A picture of a ticket never gets in: the reporter did not send it for that. One of an idea or a plan goes when that goes. */
   accept(doc: Doc, user: SessionUser) {
-    const find = this.db.prepare("SELECT uploader_id FROM attachments WHERE id = ? AND type LIKE 'image/%' AND ticket_id IS NULL");
+    const find = this.db.prepare(`SELECT uploader_id FROM attachments WHERE id = ? AND type LIKE 'image/%' AND ticket_id IS NULL AND NOT ${IN_PROPOSAL}`);
     const seen = new Set<string>();
     for (const { id, where } of imagesOf(doc)) {
       if (seen.has(id)) continue;

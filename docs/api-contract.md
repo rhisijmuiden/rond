@@ -118,6 +118,7 @@ type ByMail = {                 // it came by mail (see Mailbox)
 
 type TicketSummary = {
   id: number; title: string; category: { id: number; name: Name };
+  software: SoftwareName | null; // what it is about (see Software). For everybody who may see the ticket
   status: Status; urgent: boolean;
   reporter: Person | null;      // null: account was deleted
   assignee: Person | null; helpers: Person[];
@@ -165,18 +166,18 @@ These are the categories of tickets. The [main categories](#main-categories) of 
 - A new installation starts with: Studio and broadcast, Workplace and account, Website and app, Studio and building, Software bug, New idea, Not sure.
 
 ## Screenshots
-- `POST /api/attachments?name=<file name>` with the image as the raw body and its own `Content-Type` -> 201 `Attachment`. At most 10 MB (413 `attachment_too_large`), PNG, JPEG or WebP by content, not by name (415 `attachment_type`), at most 50 megapixels (400 `attachment_dimensions`). Someone can have 20 uploads that are not in a ticket or in the [handbook](#the-text-of-an-article) yet (429 `too_many_uploads`); what is not used within 24 hours is deleted. One in a draft of an article is used. 400 `attachment_incomplete` when the connection broke halfway.
+- `POST /api/attachments?name=<file name>` with the image as the raw body and its own `Content-Type` -> 201 `Attachment`. At most 10 MB (413 `attachment_too_large`), PNG, JPEG or WebP by content, not by name (415 `attachment_type`), at most 50 megapixels (400 `attachment_dimensions`). Someone can have 20 uploads that are not in a ticket, in the [handbook](#the-text-of-an-article) or in an [idea or a plan](#pictures-of-an-idea-or-a-plan) yet (429 `too_many_uploads`); what is not used within 24 hours is deleted. One in a draft of an article is used. 400 `attachment_incomplete` when the connection broke halfway.
 - 507 `disk_full` when the server has less than 500 MB free. Only uploads stop then, so there is room for everything else, and an administrator can still clear up.
 - The browser makes the picture smaller first by drawing it again: the longest side is at most 2560 px for a screenshot (the file was a PNG) and 1920 px for a photo (any other file). A capture of a whole page may be longer, up to 16,000 px, so that it stays 960 px wide. Drawing it again also removes the location that phones put in a photo.
 - `name` in the answer is the file name without folders and with the extension that fits the content. Without a name it is `screenshot`.
-- `GET /api/attachments/:id` -> the image; `HEAD` gives only the headers. A `MailFile` comes as `application/octet-stream` and always as a download, so no browser opens it by itself. Only for who uploaded it as long as it is not in a ticket or in the handbook; after that for who may read the message it belongs to. One in the handbook is only for staff: for who may read an article that has it in one of its versions, and for who has it in a draft. Otherwise 404.
-- `DELETE /api/attachments/:id` -> `{ ok: true }`: your own, not yet used, with its small version. 403 when it is in a ticket or in the handbook, 404 when you may not see it.
+- `GET /api/attachments/:id` -> the image; `HEAD` gives only the headers. A `MailFile` comes as `application/octet-stream` and always as a download, so no browser opens it by itself. Only for who uploaded it as long as it is in nothing; after that for who may read the message it belongs to. One in the handbook is only for staff: for who may read an article that has it in one of its versions, and for who has it in a draft. One in an idea or a plan is for everybody who signs in. Otherwise 404.
+- `DELETE /api/attachments/:id` -> `{ ok: true }`: your own, not yet used, with its small version. 403 when it is in a ticket, in the handbook, or in an idea or a plan, 404 when you may not see it.
 - `PUT /api/attachments/:id/small` with a small version for the tiles as the raw body -> `{ ok: true }`. For the same pictures as `DELETE`, with the same 403 and 404. JPEG by content (415), at most 100 kB (413) and 1000 px a side (400 `attachment_dimensions`). 400 `attachment_incomplete` and 507 are as above. A second one changes nothing. The browser sends it right after the picture: what a tile shows, so cut from the top to a shape between 1:2 and 2:1, 288 px on the short side. A picture of less than 40 kB gets none.
 - `GET /api/attachments/:id/small` -> the small version, or the image itself when there is none. For who may see the image.
-- A report or message has at most 6 (`attachmentIds`), shown in that order. One that came by mail can have more. An unknown, used or someone else's id: 400 `attachment_unknown`. One that is in the handbook is used.
+- A report or message has at most 6 (`attachmentIds`), shown in that order. One that came by mail can have more. An unknown, used or someone else's id: 400 `attachment_unknown`. One that is in the handbook, or in an idea or a plan, is used.
 
 ## Tickets
-- `POST /api/tickets { categoryId, title, body, attachmentIds? }` -> 201 `{ id, goesTo: Person[] }`, with the same people as in `GET /api/categories`. `title` 3 to 120 characters on one line, `body` 1 to 5000 (by [mail](#mailbox) 20,000). Before the server counts, it cleans every title and text: characters that turn the reading direction go out, and so do control characters (a space comes in their place in a title; line breaks and tabs stay in a text). 400 `category_unknown` (also archived). At most 20 reports an hour for one person: 429 `too_many_tickets`. The same report again within 10 minutes (same person, category, title, text and pictures) answers with the number that is there: an answer can get lost on its way back, and then people try again. That gives no second mail and does not count for the hour. Without pictures the earlier report has to be open still: after it was closed the same words are a new report. When somebody moved it to another category meanwhile, it is still the same report.
+- `POST /api/tickets { categoryId, softwareId?, title, body, attachmentIds? }` -> 201 `{ id, goesTo: Person[] }`, with the same people as in `GET /api/categories`. `title` 3 to 120 characters on one line, `body` 1 to 5000 (by [mail](#mailbox) 20,000). Before the server counts, it cleans every title and text: characters that turn the reading direction go out, and so do control characters (a space comes in their place in a title; line breaks and tabs stay in a text). 400 `category_unknown` (also archived), 400 `software_unknown` (also archived). `softwareId` can be null. At most 20 reports an hour for one person: 429 `too_many_tickets`. The same report again within 10 minutes (same person, category, software, title, text and pictures) answers with the number that is there: an answer can get lost on its way back, and then people try again. That gives no second mail and does not count for the hour. Without pictures the earlier report has to be open still: after it was closed the same words are a new report. When somebody moved it to another category meanwhile, it is still the same report. Without pictures, the same words about other software are another report. With the same pictures it is the same one: each is sent only once, so then a colleague changed the software.
 - `GET /api/tickets/mine` -> `{ tickets: TicketSummary[], older: number }`: what you reported, open ones first (last changed on top), then the 20 last closed. `older` is how many closed ones are not in it. With `?all=1` you get those too, and `older` is 0.
 - `GET /api/tickets` (staff) -> `{ tickets: TicketSummary[] }`: all open ones, urgent first, then oldest first.
 - `GET /api/tickets/done?q=&before=&beforeId=` (staff) -> `{ tickets: TicketSummary[], more: boolean }`: 50 at a time, last closed first. For the next ones, `before` and `beforeId` are `closedAt` and `id` of the last one you have: both or neither (400). They are a place in the list, so it does not matter when that ticket is reopened or deleted. `q` looks in number (`12` or `#12`), title and report: all words have to be there. Capitals make no difference, accents do: `café` finds `CAFÉ`, but not `cafe`. Only the first 100 characters count.
@@ -188,7 +189,7 @@ Every call below answers with the changed `Ticket`, and marks it as read for you
 - `POST /api/tickets/:id/take`: 409 `already_taken` when someone else has it; when you have it already, nothing changes. `POST .../release`: the assignee gives it back, status `new`.
 - `PUT /api/tickets/:id/assignee { userId: number | null }` (lead): 400 `not_staff`. null gives it back, yourself is the same as `take`. Who gets a ticket is no longer a helper.
 - `POST /api/tickets/:id/helpers { userId, body? }` (`body` becomes a note), `DELETE /api/tickets/:id/helpers/:userId`. 400 `not_staff`, 409 `already_on_it`. The same question again within 10 minutes (same person, colleague and text) changes nothing and is no 409. Everybody with `can.help` may also take someone off, themselves included.
-- `PATCH /api/tickets/:id { status?: "busy" | "waiting", categoryId?, urgent? }`. `status` needs an assignee (409 `no_assignee`).
+- `PATCH /api/tickets/:id { status?: "busy" | "waiting", categoryId?, softwareId?: number | null, urgent? }`. `status` needs an assignee (409 `no_assignee`). `softwareId` is for who has `can.category`. It writes no event and sends no mail, and 400 `software_unknown` is as with a new report, unless the ticket is about that already.
 - `POST /api/tickets/:id/close { body?, attachmentIds? }` (`body` becomes a reply, before the event). `POST .../reopen { body, attachmentIds? }` (`body` becomes a reply, after the event): back to `busy`, or `new` without an assignee. 409 `ticket_open` when it is not closed. Who has no role any more is then off the ticket. The pictures belong to that reply, so without a `body` they are a 400. When that reply is in already (the same message again, see above) no second one is made. The same again within 10 minutes (same person, text and pictures) changes nothing and is no 409. When somebody opened (or closed) the ticket since, it closes (or opens) once more.
 - A closed ticket has to be reopened first for anything but a reply or a note, so also for a question (`waiting`): 409 `ticket_closed`.
 - `DELETE /api/tickets/:id` (admin) -> `{ ok: true }`: with all messages and screenshots, for good.
@@ -216,6 +217,7 @@ Only when outgoing mail is turned on. In the language of the reader, with a link
 | Closed by the reporter or by a colleague | Assignee and helpers: there is nothing left to do, with the last reply when there is one. Who reported it gets the mail for the reporter instead |
 | Note | Assignee and helpers, and who can have asked for it |
 | Put on a project, or given a subtask, by somebody else | That person, five minutes later: see [Mail about a project](#mail-about-a-project) |
+| An idea or a plan is approved or declined by somebody else | Who sent it in, five minutes later: see [Mail about an idea or a plan](#mail-about-an-idea-or-a-plan) |
 
 "Who can have asked for it" is every colleague who wrote something there since the writer last answered, also when they do not work on it:
 - What the writer says in a row, until a colleague writes something, is one answer. What staff says to the reporter is no answer to a colleague, who does not hear that. Nor are the words that come with asking for help.
@@ -226,7 +228,7 @@ Only when outgoing mail is turned on. In the language of the reader, with a link
 
 Assignees and helpers without a role do not count: a closed ticket can still have them. One change gives nobody more than one mail. When staff reopens a ticket, the reporter gets the text as a reply, unless that reply was in already. Mail goes to the address of the account, or else to the user name when that is an address.
 
-Every mail has a plain text and an HTML version (`apps/rond/server/mail/layout.ts`), and the headers `Auto-Submitted: auto-generated` (`auto-replied` when it answers a mail) and `X-Auto-Response-Suppress: OOF, AutoReply` against holiday replies. Microsoft 365 takes out the first one when Rond sends through it. The second one is not `All`, because then Exchange does not report either that a mail did not arrive. A mail has no pictures or files: when they belong to what it shows, it says how many there are in Rond. Of a text it shows at most 5000 characters. The link is `<public address>/tickets/<id>`, with the public address from the settings and never from the request. The subject is `[#12] Title`.
+Every mail has a plain text and an HTML version (`apps/rond/server/mail/layout.ts`), and the headers `Auto-Submitted: auto-generated` (`auto-replied` when it answers a mail) and `X-Auto-Response-Suppress: OOF, AutoReply` against holiday replies. Microsoft 365 takes out the first one when Rond sends through it. The second one is not `All`, because then Exchange does not report either that a mail did not arrive. A mail has no pictures or files: when they belong to what it shows, it says how many there are in Rond. Of a text it shows at most 5000 characters. When the ticket is about software, the mail to who can take it, gets it or is asked for help begins with `Software: <name>`. The link is `<public address>/tickets/<id>`, with the public address from the settings and never from the request. The subject is `[#12] Title`.
 
 While Rond reads the [mailbox](#mailbox), a mail begins with a line that says "type your answer above this line" and who will read it. At the end it says from which address this person can answer: from another one, Rond does not know who it is. The mail that a report is done does not ask for an answer. Otherwise it says that answers belong in Rond, because nobody reads them. Which of the two is decided when it goes out.
 
@@ -566,6 +568,7 @@ type ProjectRow = Days & {
   comments: number;                              // how many you may read
   subtasks: Subtask[];                           // in their order
   can: { vote, tick, change, lead, leave, erase: boolean };
+  from: { id: number; kind: "idea" | "plan"; author: Person | null } | null;   // what it was before it was approved
 };
 type Project = Omit<ProjectRow, "comments"> & { comments: Comment[] };   // oldest first
 ```
@@ -581,7 +584,7 @@ type Project = Omit<ProjectRow, "comments"> & { comments: Comment[] };   // olde
 ## Changing a project
 Every change answers with the `Project`, unless something else stands there. Fields that are not in this list are refused (400 `validation_failed`). What is sent is how it has to be, so the same call twice is the same as once.
 
-- `POST /api/projects { name, column, hidden }` -> 201, at the bottom of the column. The same three again by the same person within 10 minutes, while it is open: 200 with the one that is there. 409 `too_many_projects`.
+- `POST /api/projects { name, column, hidden }` -> 201, at the bottom of the column. The same three again by the same person within 10 minutes, while it is open: 200 with the one that is there. One that an idea or a plan became does not count for that. 409 `too_many_projects`.
 - `PATCH /api/projects/:id { name?, about?, hidden?, join?: number[], leave?: number[] }`. Send only what was changed, also of the people: who came and who went. `join` takes staff only (400 `not_staff`). Who goes off it loses the open subtasks in it, except those with a ticket.
 - `PUT /api/projects/:id/place { column, after: number | null }` -> `{ projects }` as the first list. Right after the project `after`, or on top with null. When `after` is not in that column any more, it comes at the end. The server does this with the order that it has, so what another lead has just moved stays. The project itself is gone or finished: no error, just the list.
 - `PUT /api/projects/:id/days { start, end, along? }`, both null: without a date. With `along: true` the subtasks that are not done move by as many days as the start of the project does, seen from what the server has. 400 `days_invalid`: a day that does not exist or is not in 2000 to 2099, only one of both, or the last before the first. Also when a subtask would get such a day. Then nothing changes.
@@ -596,7 +599,7 @@ A finished project refuses everything with 409 `project_done`, except comments, 
 - `POST /api/projects/:id/comments { body, staffOnly?: boolean }`. While the project is hidden, the server makes it a comment for staff only, and it stays that for good, also when the project is shown later. The page sends `staffOnly: true` when it said that only staff would read it: the project can have been shown while somebody was typing.
 - The same words by the same person in the same project within 10 minutes are one comment, as long as nobody said something in between. Words for staff only do not count for words that everybody reads.
 - `DELETE /api/projects/:id/comments/:cid`. One that is gone already, or that you may not know of, changes nothing and is no error.
-- 429 `too_many_messages` after 60 in an hour, for who has no role.
+- 429 `too_many_messages` after 60 in an hour, for who has no role. Those on [ideas and plans](#ideas-and-plans) count too.
 
 ## Subtasks
 - `POST /api/projects/:id/subtasks { name, kind?, ticketId? }`, at the bottom. The same name and kind again by the same person within 10 minutes, while it is open: there is no second one. 409 `too_many_subtasks`.
@@ -628,3 +631,130 @@ One kind, to who was put on a project or got a subtask from somebody else. It go
 | Comment | 5,000 characters |
 | Open projects | 200 |
 | Subtasks in a project | 200 |
+
+# Software
+
+What the team looks after. Everybody sees the list, can report a bug and can send in an idea about it. The types of this part and the next are in `apps/rond/shared/software/contract.ts`.
+
+```ts
+type Software = {
+  id: number; name: string; about: string;      // about: one line, can be ""
+  icon: Icon;                                   // one of ICONS in contract.ts
+  url: string;                                  // or ""
+  archived: boolean;                            // not in use any more. Only staff gets those
+  categoryId: number | null;                    // where a bug goes. null: whoever reports it picks one
+  goesTo: Person[];                             // who gets a bug, from that category
+  bugs: number;                                 // open tickets about it
+  ideas: number;                                // open ideas about it, without plans
+};
+type SoftwareName = Pick<Software, "id" | "name" | "icon">;
+```
+
+- A bug is an ordinary [ticket](#tickets) with a `softwareId`, as private as every ticket. Everybody sees only how many are open.
+- `goesTo` is as in `GET /api/categories`: chosen as if you are not there. A category that is archived counts as none: `categoryId` is null and `goesTo` is empty, until it is open again.
+- What is archived keeps its name in the tickets, ideas and plans about it, for everybody who sees those. Nothing new can be about it.
+
+All calls answer `{ software: Software[] }`: by name, the archived ones after the others.
+- `GET /api/software` (everybody).
+- `POST /api/software { name, about, icon, url, categoryId: number | null }` (staff) -> 201. All fields have to be there.
+- `PATCH /api/software/:id` (staff) with any of those and `archived`. What is not sent stays as it is.
+- `DELETE /api/software/:id` (admin). Its tickets, ideas and plans stay, without it.
+- 409 `software_name_taken`: archived ones count too, capitals make no difference. 400 `address_invalid`: `url` is not empty and not an `http://` or `https://` address, or has a password in it, as with [Links](#links). 400 `category_unknown` (also archived). 404 `not_found`.
+- `name` has 2 to 60 characters, `about` at most 140, both on one line. An address has at most 500.
+
+# Ideas and plans
+
+One thing with two kinds, a "proposal". An idea is from anybody, and people say whether it is useful. A plan is from staff, mostly with a sketch, and people vote for what they want first. Votes are advice: a project lead decides. What is approved becomes a [project](#projects).
+
+Everybody who signs in sees all of them, with the name of who sent them in. There are no hidden ones: what is not ready for everybody is a hidden project. Nobody ever sees who voted, also not an administrator: no answer has it, and the log has no name and no address with a vote.
+
+## Who may do what with an idea or a plan
+A number that does not exist answers 404 `not_found`. After that the server looks whether you may (403 `forbidden`), then whether it is still open (409 `proposal_decided`), and then at what was sent. Fields that are not in the list are refused (400 `validation_failed`).
+
+| | Everybody | Its author | Lead | Administrator |
+|---|---|---|---|---|
+| Read, vote while it is open, comment | x | x | x | x |
+| Send in an idea | x | | x | x |
+| Send in a plan | staff | | x | x |
+| Change an idea while it is open | | x | | |
+| Change a plan while it is open | | with a role | x | x |
+| Approve, decline, open again | | | x | x |
+| Delete it | | while it is open | | x |
+| Delete a comment | your own | | | x |
+
+`can` in every proposal says what this person can do now. `can.decide` stays true after the decision, because a lead can open again what was declined.
+
+## Types of the ideas and plans
+```ts
+type Picture = { id: string; name: string; width: number; height: number };   // id of an Attachment
+type ProposalRow = {
+  id: number; kind: "idea" | "plan";
+  title: string; why: string;                   // of a plan: what it is good for
+  software: SoftwareName | null;
+  author: Person | null; createdAt: string;
+  picture: Picture | null;                      // the first one
+  up: number; down: number;                     // down is always 0 for a plan
+  mine: "up" | "down" | null;                   // what you voted
+  comments: number;
+  news: boolean;
+  state: "open" | "approved" | "declined"; decidedAt: string | null;
+  answer: string;                               // what was said with the decision, or ""
+  project: { id: number; name: string } | null; // what it became
+  can: { vote, change, decide, remove, erase: boolean };
+};
+type Proposal = Omit<ProposalRow, "comments"> & {
+  what: string;                                 // what the plan is. "" for an idea
+  version: string;                              // other words, pictures or software: another version. For a decision
+  pictures: Picture[];
+  comments: Comment[];                          // oldest first, never with staffOnly
+};
+```
+
+`project` is null for who may not see that project, because it was hidden later, and also when it was deleted. Nothing tells which of the two it is.
+
+`news`, since you last opened it:
+- You sent it in: somebody else said something, or somebody else decided.
+- You wrote in it: somebody else said something.
+- You are a lead: an open idea of somebody else that you never opened.
+
+## Reading ideas and plans
+- `GET /api/proposals` -> `{ proposals: ProposalRow[] }`: what is open, newest first.
+- `GET /api/proposals/decided` -> `{ proposals: ProposalRow[] }`: the last 20 that were decided, the last one first.
+- `GET /api/proposals/counts` -> `{ news: number }`: how many in these two lists have `news`.
+- `GET /api/proposals/:id` -> `Proposal`, and it counts as seen. Nothing else does that.
+
+## Changing an idea or a plan
+Every change answers with the `Proposal`, unless something else stands there.
+
+- `POST /api/proposals { kind, title, why, what, softwareId?: number | null, attachmentIds? }` -> 201. `what` is only for a plan, and has to be there then. The same kind, title and `why` again by the same person within 10 minutes, while it is open: 200 with the one that is there. 400 `software_unknown` (also archived). 429 `too_many_ideas` for who has no role: after 10 in an hour, and with 50 that are open.
+- `PATCH /api/proposals/:id { title?, why?, what?, softwareId?, attachmentIds? }`. What is not sent stays as it is.
+- `PUT /api/proposals/:id/vote { vote: "up" | "down" | null }`. null takes it back. "down" for a plan is a 400.
+- `POST /api/proposals/:id/comments { body }`, `DELETE /api/proposals/:id/comments/:cid`: as with a [project](#comments-on-a-project), with the same limit, and never for staff only. Also after the decision.
+- `POST /api/proposals/:id/approve { name, about, column, version, answer? }`: makes a visible project at the bottom of that column. Who voted "up" has voted for that project. Approved already, also by another lead at the same moment: the answer as it is now, and no second project. Declined already: 409 `proposal_decided`. No room on the board: 409 `too_many_projects`, and nothing is decided.
+- `POST /api/proposals/:id/decline { answer, version }`. Declined already: the answer as it is now. Approved already: 409 `proposal_decided`.
+- `version` in both is that of what the lead had on the screen. Did the words, the pictures or the software change since: 409 `proposal_changed`, and nothing is decided.
+- `POST /api/proposals/:id/reopen`: only what was declined, and the answer goes. Open already is no error. Approved: 409 `proposal_decided`.
+- `DELETE /api/proposals/:id` -> `{ ok: true }`. For good, with its pictures. A project that it became stays, with `from: null`.
+
+When a project is deleted, what it came from stays approved. When an account is deleted, its votes go and what it sent in stays.
+
+## Pictures of an idea or a plan
+Those of [Screenshots](#screenshots). `attachmentIds` is the whole list, in the order in which they are shown. With `PATCH`, the ones that are not in it any more are deleted for good. Only your own uploads that are in nothing yet, and what is in this proposal already: 400 `attachment_unknown`. A file that is no picture is refused as well. From then on everybody who signs in can see them, and nobody can use or delete them somewhere else.
+
+## Mail about an idea or a plan
+One kind, to who sent it in, when somebody else approved or declined it. It goes five minutes later and is made at that moment: approved, with the name of the project, or declined, both with the answer. It does not say who decided. When it is open again or deleted by then, there is no mail. Is it decided once more after that mail went out, then there is another one.
+
+- When the project is hidden at the moment that it goes, or deleted, the mail does not name it, whoever it is for.
+- The link is `<public address>/say?idea=<id>`, also for a plan.
+- For the rest it is as a [mail about a project](#mail-about-a-project): an answer waits for an administrator.
+
+## Limits of the ideas and plans
+
+| What | At most |
+|---|---|
+| Title | 3 to 90 characters, one line |
+| `why` | 2,000 characters |
+| `what` | 5,000 characters |
+| Answer with a decision | 1,000 characters |
+| Comment | 5,000 characters |
+| Pictures | 6 |

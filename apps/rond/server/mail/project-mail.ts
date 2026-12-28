@@ -1,9 +1,8 @@
-import { isStaff, parseRoles, type Db, type MailMessage } from "@rond/platform";
+import { isStaff, type Db } from "@rond/platform";
 import { formatDay } from "../../shared/projects/days.js";
-import { mailAddress, peopleById } from "../people.js";
+import { peopleById } from "../people.js";
 import { maySee } from "../projects/rules.js";
-import { mailHtml, type MailParts } from "./layout.js";
-import { plainText } from "./render.js";
+import { fillIn, laterMail, readerOf, type LaterMail } from "./later.js";
 import en from "./texts/en.json";
 import nl from "./texts/nl.json";
 import projectEn from "./texts/project/en.json";
@@ -15,12 +14,10 @@ const TEXTS = { en: { ...en, project: projectEn }, nl: { ...nl, project: project
  * What somebody else put this person on or gave them in a project, from `since` on, or null when nothing of that is left
  * to tell. Of a hidden project it tells no name: every mail stays in the sent items of the shared mailbox.
  */
-export function renderProjectMail(db: Db, ids: { userId: number; projectId: number; since: string }, publicUrl: string | null): { message: MailMessage; answer: null } | null {
-  const user = db.prepare("SELECT username, email, language, roles FROM users WHERE id = ?").get(ids.userId) as { username: string; email: string | null; language: string; roles: string } | undefined;
+export function renderProjectMail(db: Db, ids: { userId: number; projectId: number; since: string }, publicUrl: string | null): LaterMail | null {
+  const reader = readerOf(db, ids.userId);
   const project = db.prepare("SELECT name, hidden, done_at AS doneAt FROM projects WHERE id = ?").get(ids.projectId) as { name: string; hidden: number; doneAt: string | null } | undefined;
-  const to = user && mailAddress(user);
-  if (!to || !project || project.doneAt !== null) return null;
-  const reader = { id: ids.userId, roles: parseRoles(user.roles) };
+  if (!reader || !project || project.doneAt !== null) return null;
   const hidden = project.hidden === 1;
   if (!isStaff(reader) || !maySee(reader, { hidden })) return null;
 
@@ -33,22 +30,12 @@ export function renderProjectMail(db: Db, ids: { userId: number; projectId: numb
   const last = subtasks.length > 0 ? subtasks.reduce((a, b) => (b.at > a.at ? b : a)) : joined;
   if (!last) return null;
 
-  const language = user.language === "nl" ? "nl" : "en";
+  const { language } = reader;
   const all = TEXTS[language];
   const texts = all.project;
-  const fill = (text: string, values: Record<string, string>) => text.replace(/\{\{(\w+)\}\}/g, (_, key: string) => values[key] ?? "");
   const kind = hidden ? "hidden" : subtasks.length === 0 ? "joined" : subtasks.length === 1 ? "subtask" : "subtasks";
-  const heading = fill(texts[kind], { actor: peopleById(db, [last.byId])(last.byId)?.name ?? all.someone, project: project.name, count: String(subtasks.length) });
-  const list = subtasks.map((s) => (s.end ? fill(texts.row, { name: s.name, day: formatDay(s.end, language) }) : s.name)).join("\n");
+  const heading = fillIn(texts[kind], { actor: peopleById(db, [last.byId])(last.byId)?.name ?? all.someone, project: project.name, count: String(subtasks.length) });
+  const list = subtasks.map((s) => (s.end ? fillIn(texts.row, { name: s.name, day: formatDay(s.end, language) }) : s.name)).join("\n");
   const paragraphs = hidden ? [texts.hiddenText] : subtasks.length > 0 ? [texts.thisIsIt, list, texts.noTime] : [texts.joinedText, texts.noTime];
-  const parts: MailParts = {
-    language,
-    preview: `${heading}. ${paragraphs[0]}`,
-    heading,
-    paragraphs,
-    button: publicUrl ? { label: all.open, url: `${publicUrl}/projects?open=${ids.projectId}` } : undefined,
-    // Also while Rond reads the mailbox: an answer to this never gets into the project by itself.
-    footer: `${texts.why} ${all.footer}`,
-  };
-  return { message: { to, date: new Date(ids.since), subject: heading, text: plainText(parts), html: mailHtml(parts) }, answer: null };
+  return laterMail(reader, ids.since, publicUrl && `${publicUrl}/projects?open=${ids.projectId}`, { heading, paragraphs, why: texts.why });
 }

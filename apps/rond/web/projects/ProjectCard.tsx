@@ -2,7 +2,7 @@ import { Chip, cx } from "@rond/ui";
 import { ArrowDown, ArrowUp, ArrowUp as Vote, GripVertical } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ProjectRow } from "../../shared/projects/contract";
-import { Meta, OpenLink, People, ProjectRing, SMALL, useVotes } from "./parts";
+import { Meta, OpenLink, People, ProjectRing, SMALL, TalkButton, useVotes } from "./parts";
 import { peopleOf } from "./rows";
 import { Subtasks, type SubtaskActions } from "./Subtasks";
 
@@ -17,18 +17,6 @@ interface Props extends SubtaskActions {
   onFold: () => void;
   /** Just made here: it lights up. */
   fresh?: boolean;
-}
-
-/** The button with the comments, on the board and on "Have your say". */
-export function TalkButton({ project: p, className }: { project: ProjectRow; className?: string }) {
-  const { t } = useTranslation();
-  const count = p.comments;
-  return (
-    <OpenLink project={p.id} talk className={cx(SMALL, "gap-2 whitespace-nowrap", className)}>
-      {p.news && <span aria-hidden className="size-2 rounded-full bg-brand" />}
-      <span>{count ? t("projects.comments", { count }) : t("projects.react")}{p.news && <span className="sr-only">, {t("status.news")}</span>}<span className="sr-only">: {p.name}</span></span>
-    </OpenLink>
-  );
 }
 
 /** One project on the board. A mouse grabs it by its head, a finger by the dots, so a finger on the rest scrolls the page. */
@@ -60,7 +48,7 @@ export function ProjectCard({ project: p, open, first, last, onStep, onFold, fre
           <People people={people} className="mr-0.5 @min-[20rem]:hidden" />
           <Chip><span aria-hidden className="flex items-center gap-1 @min-[20rem]:hidden"><Vote className="size-3.5" />{p.votes}</span><span className="@max-[20rem]:sr-only">{votes(p)}</span></Chip>
           {p.hidden && <Chip tone="warn">{t("projects.hidden")}</Chip>}
-          <TalkButton project={p} className="ml-auto" />
+          <TalkButton project={p.id} of={p} name={p.name} className="ml-auto" />
         </div>
         {list && <div className="mt-3.5"><Subtasks project={p} {...actions} /></div>}
         <div className={cx("mt-3.5 flex flex-wrap items-center justify-end gap-1.5", !list && (full ? "@min-[28rem]:mt-0" : "@min-[20rem]:mt-0"))}>
