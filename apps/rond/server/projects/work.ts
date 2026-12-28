@@ -105,16 +105,18 @@ export class ProjectWork {
     else this.db.prepare("DELETE FROM project_votes WHERE project_id = ? AND user_id = ?").run(id, userId);
   }
 
-  say(p: ProjectRow, byId: number, { body, staffOnly }: Words) {
+  say(p: ProjectRow, byId: number, { body, staffOnly: forStaff }: Words) {
     const staff = staffIds(this.db).has(byId);
-    // Whoever has no role any more cannot see what they said to staff, so for them that does not count.
-    const earlier = this.db
-      .prepare("SELECT 1 FROM project_comments WHERE project_id = ? AND author_id = ? AND body = ? AND created_at > ? AND (staff_only = 0 OR ?)")
-      .get(p.id, byId, body, minutesAgo(AGAIN_MINUTES), Number(staff));
-    if (earlier) return;
+    const staffOnly = Number(p.hidden || forStaff);
+    // Sent twice, because an answer got lost: then it is the last thing that was said. "Yes" to a second question is not. Words
+    // for staff do not count for words that everybody reads, or a customer could tell that they are there.
+    const last = this.db
+      .prepare("SELECT author_id AS authorId, body, created_at AS at FROM project_comments WHERE project_id = ? AND staff_only <= ? ORDER BY id DESC LIMIT 1")
+      .get(p.id, staffOnly) as { authorId: number | null; body: string; at: string } | undefined;
+    if (last?.authorId === byId && last.body === body && last.at > minutesAgo(AGAIN_MINUTES)) return;
     const { n } = this.db.prepare("SELECT COUNT(*) AS n FROM project_comments WHERE author_id = ? AND created_at > ?").get(byId, minutesAgo(60)) as { n: number };
     if (!staff && n >= MAX_COMMENTS_PER_HOUR) throw new HttpError(429, "too_many_messages");
-    this.db.prepare("INSERT INTO project_comments (project_id, author_id, staff_only, created_at, body) VALUES (?, ?, ?, ?, ?)").run(p.id, byId, Number(p.hidden || staffOnly), now(), body);
+    this.db.prepare("INSERT INTO project_comments (project_id, author_id, staff_only, created_at, body) VALUES (?, ?, ?, ?, ?)").run(p.id, byId, staffOnly, now(), body);
   }
   /** One that is not there, or that this person cannot know of, is gone already. */
   unsay(projectId: number, commentId: number, me: SessionUser, erase: boolean) {
