@@ -138,6 +138,8 @@ export function change<T extends Thing = ProjectRow, F extends Full<T> = Full<T>
 
 /** Their session ended before the server did this. They hear it once they are back. */
 export function keepLost(me: number | undefined, name: string, error: unknown) {
+  const now = session.get().user?.id;
+  if (now !== undefined && now !== me) return; // somebody else is here: the name can be of a hidden project
   const ended = error instanceof ApiError ? error.status === 401 : session.get().ended;
   if (me && ended) keepUnsent(me, `project.${name}`, { title: name, page: location.pathname, failed: { text: "sending.notDone", link: "projects.look" } });
 }
