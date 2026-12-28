@@ -75,6 +75,11 @@ test("the line under a title has the word in it, also far into a long one", () =
   assert.ok(line.length <= 142);
   const short = "Iedere vrijdag om twaalf uur, ook in de vakantie, gaat de E-mail weg";
   assert.equal(lineWith(short, "Nieuwsbrief", "email"), short);
+  // Also far away in a line that is a whole article, on every place around the end of a piece, and without holding up the server.
+  for (let n = 1300; n < 2100; n += 7) assert.match(lineWith(`${"x".repeat(n)} e-mail ${"y".repeat(9000)}`, "Nieuwsbrief", "email")!, /^\u2026x+ e-mail y+\u2026$/);
+  const start = performance.now();
+  for (let i = 0; i < 20; i++) lineWith(`${"xyz ".repeat(49_000)}e-mail`, "Nieuwsbrief", "email");
+  assert.ok(performance.now() - start < 1_000, "20 long articles within a second");
   assert.equal(lineWith("E-mail", "Email", "email"), undefined, "it is in the title already");
 });
 

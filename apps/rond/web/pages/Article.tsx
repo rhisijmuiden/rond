@@ -30,7 +30,7 @@ interface Coming {
 /** To where somebody was searching. */
 function ToHandbook() {
   const { t } = useTranslation();
-  return <Back to={(useLocation().state as Coming | null)?.from ?? "/handbook"}>{t("handbook.title")}</Back>;
+  return <Back className="shrink-0" to={(useLocation().state as Coming | null)?.from ?? "/handbook"}>{t("handbook.title")}</Back>;
 }
 
 const wide = matchMedia("(min-width: 48rem)");

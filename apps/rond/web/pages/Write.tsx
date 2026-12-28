@@ -1,4 +1,4 @@
-import { Alert, ApiError, At, Button, Card, ConfirmDialog, Dialog, Field, Input, LoadFailed, Loading, PageHeader, Pill, cx, get, intoSight, post, refreshLive, unsaved, useErrorText, useKeepPlace, useLive, useSession } from "@rond/ui";
+import { Alert, ApiError, At, Button, Card, ConfirmDialog, Dialog, Field, Input, LoadFailed, Loading, PageHeader, Pill, cx, get, intoSight, keepUnsent, post, refreshLive, unsaved, useErrorText, useKeepPlace, useLive, useSession } from "@rond/ui";
 import { Check, CloudOff, Loader2 } from "lucide-react";
 import { Suspense, lazy, useEffect, useRef, useState, useSyncExternalStore, type ComponentRef } from "react";
 import { useTranslation } from "react-i18next";
@@ -7,6 +7,7 @@ import type { Article, Found, Handbook, Missing } from "../../shared/handbook/co
 import { HANDBOOK, articleUrl } from "../handbook/actions";
 import { Difference } from "../handbook/Difference";
 import { openWriting, startOf, type Text, type Writing } from "../handbook/draft";
+import { firstDifference } from "../handbook/differs";
 import { KINDS } from "../handbook/list";
 import { CategoryField, useSayings } from "../handbook/parts";
 import { template } from "../handbook/text/templates";
@@ -61,7 +62,8 @@ function Desk({ writing, article }: { writing: Writing; /** null: it is not ther
   const errorText = useErrorText();
   const navigate = useNavigate();
   const location = useLocation();
-  const { from } = (location.state as Coming | null) ?? {};
+  const { from, start } = (location.state as Coming | null) ?? {};
+  const [me] = useState(useSession().user!.id);
   const { copy, status, round, error, other, gone, publishing, published } = useSyncExternalStore(writing.watch, writing.get);
   const { text } = copy;
   const { data: book } = useLive<Handbook>(HANDBOOK);
@@ -132,6 +134,7 @@ function Desk({ writing, article }: { writing: Writing; /** null: it is not ther
     </button>
   );
   const isWaiting = status === "waiting";
+  const differs = other ? firstDifference(text, other) : [];
   const Icon = isWaiting ? CloudOff : status === "saving" || publishing || then ? Loader2 : Check;
   const words = then ? t("handbook.write.pictures", { count: waiting }) : publishing ? t(isWaiting ? "handbook.write.notYetOut" : "handbook.write.publishing") : t(`handbook.write.status.${status}`);
   const inPlace = code === "article_title_required" || code === "category_unknown" || code === "draft_changed" || (code === "article_changed" && isBehind);
@@ -194,12 +197,17 @@ function Desk({ writing, article }: { writing: Writing; /** null: it is not ther
                 key={round}
                 ref={editor}
                 start={text.doc}
+                begins={!!start}
                 kind={text.kind}
                 locked={locked}
                 awaited={!!then}
                 onChange={(doc, waiting) => {
-                  setWaiting(waiting);
+                  setWaiting(waiting.length);
                   writing.change({ doc });
+                  // The text is kept in the browser, a picture is not: when the page goes now, somebody hears that when they are back.
+                  const { id, articleId } = writing.get().copy;
+                  const page = articleId ? `/handbook/${articleId}/edit` : `/handbook/new${id ? `?draft=${id}` : ""}`;
+                  keepUnsent(me, "handbook.pictures", waiting.length ? { title: waiting.join(", "), page, failed: { text: "articleText.notIn", link: "articleText.back" } } : undefined);
                 }}
                 onPicture={(file) => sendPicture(file, () => undefined, new AbortController().signal)}
                 onFind={async (q) => (q.trim() ? (await get<Found>(`${HANDBOOK}/search?q=${encodeURIComponent(q.trim())}`)).articles.filter(({ id }) => id !== copy.articleId) : [])}
@@ -256,10 +264,12 @@ function Desk({ writing, article }: { writing: Writing; /** null: it is not ther
               <dt className="text-muted">{t("handbook.other.this")}</dt>
               <dd className="font-semibold">
                 <At iso={copy.changedAt} />
+                <span className="block font-normal text-muted [overflow-wrap:anywhere]">{differs[0]}</span>
               </dd>
               <dt className="text-muted">{t("handbook.other.that")}</dt>
               <dd className="font-semibold">
                 <At iso={other.savedAt} />
+                <span className="block font-normal text-muted [overflow-wrap:anywhere]">{differs[1]}</span>
               </dd>
             </dl>
           </div>

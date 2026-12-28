@@ -83,12 +83,23 @@ export function marked(text: string, q: string): { text: string; hit: boolean }[
   return out;
 }
 
+/** A line can be a whole article, and marked() looks at every letter. So this looks in pieces, that overlap more than a word is long. */
+const PIECE = 2_000;
+const OVERLAP = 600;
+
 /** The line in which a word stands, to show under the title. Undefined when all words are in the title. */
 export function lineWith(text: string, title: string, q: string, longest = 140) {
-  const words = wordsOf(q).filter((word) => !fold(title).includes(word));
-  const line = words.length ? text.split("\n").find((l) => words.some((word) => fold(l).includes(word))) : undefined;
+  const name = fold(title);
+  const words = wordsOf(q).filter((word) => !name.includes(word));
+  const has = (part: string) => {
+    const folded = fold(part);
+    return words.some((word) => folded.includes(word));
+  };
+  const line = words.length ? text.split("\n").find(has) : undefined;
   if (!line || line.length <= longest) return line;
-  const [first] = marked(line, words.join(" "));
-  const from = first!.hit ? 0 : Math.max(0, first!.text.length - Math.floor(longest / 3));
+  let start = 0;
+  while (start + PIECE < line.length && !has(line.slice(start, start + PIECE))) start += PIECE - OVERLAP;
+  const [first] = marked(line.slice(start, start + PIECE), words.join(" "));
+  const from = start + (first!.hit ? 0 : Math.max(0, first!.text.length - Math.floor(longest / 3)));
   return `${from ? "\u2026" : ""}${line.slice(from, from + longest)}${from + longest < line.length ? "\u2026" : ""}`;
 }

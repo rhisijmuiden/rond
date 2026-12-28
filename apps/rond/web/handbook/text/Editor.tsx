@@ -65,6 +65,7 @@ interface Writing {
 /** Where an article is written. Only with lazy(): most people only read. */
 export default function Editor({
   start,
+  begins,
   kind,
   locked,
   awaited,
@@ -78,6 +79,8 @@ export default function Editor({
 }: {
   /** Read once. Another text: give the editor another `key`. */
   start: Doc;
+  /** A new article: the cursor stands in the text already. */
+  begins: boolean;
   /** Which hints it shows in empty places. */
   kind: Kind;
   /** While it is being published nobody can type. */
@@ -88,8 +91,8 @@ export default function Editor({
   head: ReactNode;
   /** At the end of the bar: the button Publish. `warns`: something looks like a password. The button does not stand out then. */
   end(warns: boolean): ReactNode;
-  /** At most every 300 ms, and at once when a picture came in. `waiting`: how many pictures are not in yet. */
-  onChange(doc: Doc, waiting: number): void;
+  /** At most every 300 ms, and at once when a picture came in. `waiting`: the names of the pictures that are not in yet. */
+  onChange(doc: Doc, waiting: string[]): void;
   onPicture(file: File): Promise<{ id: string; width: number; height: number }>;
   /** Articles to link to. */
   onFind(q: string): Promise<{ id: number; title: string }[]>;
@@ -129,7 +132,7 @@ export default function Editor({
       clearTimeout(timer);
       timer = 0;
       const doc = read(now().doc);
-      const waiting = waitingIn(now().doc).length;
+      const waiting = waitingIn(now().doc).map(({ key }) => uploads.get(key)?.file.name ?? "");
       const json = JSON.stringify([doc, waiting]);
       if (json === told) return;
       if (told) {
@@ -292,6 +295,9 @@ export default function Editor({
       view.removeEventListener("resize", follow);
     };
   }, []);
+  useEffect(() => {
+    if (editor && begins) goBack();
+  }, [editor]);
   useImperativeHandle(ref, () => ({
     focus: () => editor?.view.focus(),
     show(path) {

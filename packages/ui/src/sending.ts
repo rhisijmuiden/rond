@@ -84,6 +84,9 @@ const UNSENT = "unsent";
 /** Held as long as a message is on its way, so that other tabs can tell. */
 const LOCK = "rond.sending";
 
+/** What gets lost when this page goes now, to tell somebody when they are back. Without `about`: nothing any more. */
+export const keepUnsent = (userId: number, form: string, about?: About) => writeDraft(userId, UNSENT, { ...readDraft(userId, UNSENT, {}), [form]: about }, {});
+
 type Form<D extends Draft, S> = ReturnType<typeof newForm<D, S>>;
 const forms = new Map<string, Pick<Form<Draft, unknown>, "get" | "isBusy" | "uncover" | "stop">>();
 
@@ -114,7 +117,6 @@ function newForm<D extends Draft, S>(name: string, userId: number, key: string, 
     set({ ...get(), ...values });
     if (values.draft) writeDraft(userId, key, values.draft, empty);
   };
-  const keepUnsent = (about?: About) => writeDraft(userId, UNSENT, { ...readDraft(userId, UNSENT, {}), [name]: about }, {});
   /** The form itself says it when it is on the page. Otherwise a line does. */
   const say = (news: Outcome) => {
     if (shown) said = { news, at: covers ? Infinity : Date.now() };
@@ -125,7 +127,7 @@ function newForm<D extends Draft, S>(name: string, userId: number, key: string, 
   /** Goes before every change. A message that is on its way stays as it is; one that waits for a picture does not go any more. */
   const mayChange = () => {
     if (get().phase === "message") return false;
-    keepUnsent();
+    keepUnsent(userId, name);
     if (get().phase === "pictures") {
       attempt++;
       update({ phase: null, calledOff: true });
@@ -157,7 +159,7 @@ function newForm<D extends Draft, S>(name: string, userId: number, key: string, 
     dismiss((o) => o.form === name); // that was about the one before
     said = null;
     const mine = ++attempt;
-    keepUnsent(about);
+    keepUnsent(userId, name, about);
     update({ ...nothing, uploads: get().uploads, phase: "pictures" });
     get()
       .uploads.filter((u) => u.error)
@@ -178,7 +180,7 @@ function newForm<D extends Draft, S>(name: string, userId: number, key: string, 
       return say(notSent(name, about, error));
     }
     if (mine !== attempt) return;
-    keepUnsent();
+    keepUnsent(userId, name);
     update({ ...nothing, draft: empty, sent: shown ? answer : null });
     say({ form: name, title: about.title, ...outcome(answer) });
     onSent(answer);

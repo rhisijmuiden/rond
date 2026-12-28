@@ -1,5 +1,5 @@
-import { Alert, Button, Field, Textarea, cx, del, intoSight, post, useErrorText, useSaving } from "@rond/ui";
-import { useState } from "react";
+import { Alert, Button, Field, Textarea, cx, del, intoSight, post, readDraft, useErrorText, useSaving, useSession, writeDraft } from "@rond/ui";
+import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Article } from "../../shared/handbook/contract";
 import { HANDBOOK, articleUrl, showArticle } from "./actions";
@@ -31,6 +31,7 @@ export const Failed = ({ error }: { error: unknown }) => {
   );
 };
 
+const NO_WORDS = { text: "" };
 export type Answer = ReturnType<typeof useAnswer>;
 /** What somebody says about an article: that it worked, or what went wrong. The same at the end of it and next to the steps. */
 export function useAnswer(article: Article, { onYes, onUndo, onProblem }: { onYes: () => void; onUndo: () => void; onProblem: () => void }) {
@@ -38,8 +39,22 @@ export function useAnswer(article: Article, { onYes, onUndo, onProblem }: { onYe
   /** The number of the answer, to take it back. */
   const [yes, setYes] = useState<number | null>(null);
   /** The field for what goes wrong is open. */
-  const [asks, setAsks] = useState(false);
-  const [problem, setProblem] = useState("");
+  const { user } = useSession();
+  // In the browser, as the ticks are: somebody looks something up on another page and comes back.
+  const [me] = useState(user!.id);
+  const [problem, setText] = useState(() => readDraft(me, `problem.${article.id}`, NO_WORDS).text);
+  const [asks, setAsks] = useState(!!problem);
+  const setProblem = (text: string) => {
+    setText(text);
+    writeDraft(me, `problem.${article.id}`, { text }, NO_WORDS);
+  };
+  const field = useRef<HTMLTextAreaElement>(null);
+  /** The cursor goes to the field when somebody opens it, and not when it was still open: then the page would jump there. */
+  const byHand = useRef(false);
+  const put = useCallback((box: HTMLTextAreaElement | null) => {
+    field.current = box;
+    if (byHand.current) box?.focus();
+  }, []);
   const checks = `${articleUrl(article.id)}/checks`;
   return {
     busy,
@@ -48,8 +63,16 @@ export function useAnswer(article: Article, { onYes, onUndo, onProblem }: { onYe
     asks,
     problem,
     setProblem,
-    open: () => setAsks(true),
-    flip: () => setAsks(!asks),
+    field: put,
+    open: () => {
+      byHand.current = true;
+      setAsks(true);
+      field.current?.focus();
+    },
+    flip: () => {
+      byHand.current = true;
+      setAsks(!asks);
+    },
     forget: () => setYes(null),
     sayYes: () =>
       void change(
@@ -80,8 +103,6 @@ export function useAnswer(article: Article, { onYes, onUndo, onProblem }: { onYe
       ),
   };
 }
-
-const focus = (field: HTMLElement | null) => field?.focus();
 
 /** At the end of an article, for who just did what it says. */
 export function StillRight({ article, answer, said }: { article: Article; answer: Answer; said: Sayings }) {
@@ -116,7 +137,7 @@ export function StillRight({ article, answer, said }: { article: Article; answer
       {answer.asks && (
         <div className="w-full space-y-3">
           <Field label={t(`handbook.check.${kind}.what`)} hint={t("handbook.check.hint")} className="scroll-mt-6">
-            {(f) => <Textarea {...f} ref={focus} rows={3} maxLength={300} placeholder={t(`handbook.check.${kind}.example`)} value={answer.problem} onChange={(e) => answer.setProblem(e.target.value)} />}
+            {(f) => <Textarea {...f} ref={answer.field} rows={3} maxLength={300} placeholder={t(`handbook.check.${kind}.example`)} value={answer.problem} onChange={(e) => answer.setProblem(e.target.value)} />}
           </Field>
           <SecretWarning text={answer.problem} />
           <Button loading={answer.busy} disabled={!answer.problem.trim()} onClick={answer.sayProblem}>

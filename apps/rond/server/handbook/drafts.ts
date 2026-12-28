@@ -7,7 +7,7 @@ import { fold } from "../../shared/handbook/search.js";
 import { tidy } from "../../shared/handbook/text.js";
 import { rowId } from "../input.js";
 import { newestVersion } from "./access.js";
-import { aWhileAgo, showArticle, toWrite } from "./articles.js";
+import { aWhileAgo, emptyLog, showArticle, toWrite } from "./articles.js";
 import type { Pictures } from "./pictures.js";
 import { addVersion, isSame, written, type WrittenRow } from "./versions.js";
 
@@ -111,6 +111,7 @@ export function registerDrafts(server: FastifyInstance, { ctx: { db } }: Platfor
     const had = pictures.held("draft_id = ?", id);
     db.prepare("DELETE FROM article_drafts WHERE id = ?").run(id);
     pictures.release(had);
+    emptyLog(db); // what somebody throws away can be a password
     return { ok: true };
   });
 
