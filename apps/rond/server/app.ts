@@ -18,6 +18,7 @@ import { Mailbox } from "./mailbox/state.js";
 import { registerProjects } from "./projects/routes.js";
 import { PROJECT_MIGRATIONS } from "./projects/schema.js";
 import { MIGRATIONS } from "./schema.js";
+import { SOFTWARE_MIGRATIONS } from "./software/schema.js";
 import { registerTeam } from "./team.js";
 import { TicketWork } from "./ticket-work.js";
 import { registerTickets } from "./tickets.js";
@@ -39,6 +40,7 @@ async function registerApp(server: FastifyInstance, platform: Platform) {
   platform.ctx.db.exec("PRAGMA secure_delete = ON");
   migrate(platform.ctx.db, HANDBOOK_MIGRATIONS, "handbook");
   migrate(platform.ctx.db, PROJECT_MIGRATIONS, "projects");
+  migrate(platform.ctx.db, SOFTWARE_MIGRATIONS, "software");
   const attachments = new AttachmentStore(platform);
   const outbox = new Outbox(platform);
   const work = new TicketWork(platform.ctx.db, attachments, outbox);
