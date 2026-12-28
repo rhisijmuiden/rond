@@ -6,13 +6,14 @@ Eenvoudig meldingen, projecten en ideeën bijhouden, voor teams van vrijwilliger
 
 Rond is voor teams die een grote servicedesk te veel vinden. Geen servicetijden en geen escalaties: iemand meldt iets, iemand pakt het op, en iedereen ziet hoe het ervoor staat.
 
-**Stand van zaken:** melden en tickets zijn er, ook per mail, en een handboek met links (versie 0.4). Projecten en ideeën volgen.
+**Stand van zaken:** melden en tickets zijn er, ook per mail, een handboek met links, en projecten (versie 0.5). Software en ideeën volgen.
 
 - Melden kost een minuut, ook op je telefoon: een categorie, je vraag en als je wilt een foto
 - Het team ziet wat er openstaat en wie ermee bezig is, pakt een ticket op met één klik en vraagt elkaar om hulp
 - Mail als er iets gebeurt, voor iedereen in de eigen taal
 - Liever mailen dan een formulier? Een mail naar je gedeelde mailbox in Microsoft 365 wordt een ticket, en een antwoord komt erin
 - Een handboek voor het team: uitleg, how-to's om af te vinken op je telefoon, en alle links die je nodig hebt
+- Projecten op een bord en een tijdlijn: wat voorgaat, wie wat doet, en iedereen kan stemmen en meepraten
 - Iedereen logt in met het Microsoft 365-account van de organisatie
 - Nederlands en Engels, licht en donker
 - Mail gaat via je eigen mailserver of via Microsoft 365

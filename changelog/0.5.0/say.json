@@ -1,0 +1,7 @@
+{
+  "apps": ["rond"],
+  "changes": [
+    { "kind": "added", "en": "Have your say: everyone sees what the team works on, votes for what matters and joins the discussion.", "nl": "Denk mee: iedereen ziet waar het team aan werkt, stemt op wat belangrijk is en praat mee." },
+    { "kind": "improved", "en": "The menu on a phone shows more at once.", "nl": "Het menu op een telefoon laat meer tegelijk zien." }
+  ]
+}

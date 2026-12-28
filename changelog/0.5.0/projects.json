@@ -1,0 +1,10 @@
+{
+  "apps": ["rond"],
+  "changes": [
+    { "kind": "added", "en": "Projects on a board: now, next and later. Project management decides the order, by dragging or with two arrows.", "nl": "Projecten op een bord: nu, straks en later. De projectleiding bepaalt de volgorde, door te slepen of met twee pijlen." },
+    { "kind": "added", "en": "A project has subtasks. Fixers tick them off, and take what nobody does yet.", "nl": "Een project heeft subtaken. Rondmakers vinken ze af, en pakken op wat nog niemand doet." },
+    { "kind": "added", "en": "A timeline shows what happens when, and who does it.", "nl": "Een tijdlijn laat zien wat er wanneer gebeurt, en wie het doet." },
+    { "kind": "added", "en": "Is something not for everyone yet? A hidden project is only for fixers.", "nl": "Is iets nog niet voor iedereen? Een verborgen project is alleen voor Rondmakers." },
+    { "kind": "added", "en": "A ticket can become part of a project. The reporter's words do not come along.", "nl": "Een ticket kan bij een project horen. De woorden van de melder gaan niet mee." }
+  ]
+}
