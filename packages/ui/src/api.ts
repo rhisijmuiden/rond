@@ -47,6 +47,7 @@ function read<T>(url: string, status: number, statusText: string, text: string):
 
 export async function api<T = unknown>(method: string, url: string, body?: unknown): Promise<T> {
   const change = method === "GET" ? 0 : 1;
+  const me = onScreen;
   changes += change;
   try {
     const res = await fetch(url, {
@@ -57,7 +58,10 @@ export async function api<T = unknown>(method: string, url: string, body?: unkno
     });
     const version = res.headers.get("X-Rond-Version"); // a proxy that answers by itself has none
     if (ours && version) theirs = version;
-    return read<T>(url, res.status, res.statusText, await res.text());
+    const text = await res.text();
+    // What the one before was allowed to see is not for who came after. Signing in itself is where that changes.
+    if (me !== undefined && onScreen !== me && !url.startsWith("/api/auth/")) throw new DOMException("Somebody else is here now", "AbortError");
+    return read<T>(url, res.status, res.statusText, text);
   } finally {
     changes -= change;
   }

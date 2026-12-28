@@ -1,0 +1,8 @@
+{
+  "apps": ["rond"],
+  "changes": [
+    { "kind": "added", "en": "Send in your own idea. Colleagues say whether they find it useful, and join the discussion.", "nl": "Stuur je eigen idee in. Collega’s stemmen of ze het handig vinden, en praten mee." },
+    { "kind": "added", "en": "Fixers share their plans with a sketch, and everyone votes for what comes first.", "nl": "Rondmakers delen hun plannen met een schets erbij, en iedereen stemt op wat eerst moet." },
+    { "kind": "added", "en": "The project lead approves an idea, and it is on the board as a project. When it is not going to happen, you read why.", "nl": "De projectleiding keurt een idee goed, en het staat als project op het bord. Gaat het niet door, dan lees je waarom." }
+  ]
+}

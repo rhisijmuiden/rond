@@ -14,6 +14,7 @@
   "answerOnClosed": "Deze melding is al rond. Is het toch niet opgelost? Zet hem dan weer open.",
   "closedText": "{{actor}} heeft hem afgerond. Toch niet opgelost? Kies dat in Rond, dan gaat hij weer open. Met een antwoord op deze mail gebeurt dat niet. Is er iets anders? Stuur dan een nieuwe mail naar {{mailbox}}.",
   "addMore": "Nog iets vergeten, of een foto erbij? Antwoord gewoon op deze mail.",
+  "software": "Software: {{software}}",
   "thisIsIt": "Dit hebben we:",
   "stays": {
     "files": "Dit kon niet mee: {{files}}. Stuur het kleiner, of als pdf of foto.",

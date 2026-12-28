@@ -4,7 +4,7 @@ import { pictureUrl } from "./Gallery";
 import { sendPicture } from "./sendPicture";
 
 /** How a screenshot gets to the server, and away again. */
-export const pictures: Pictures<Attachment> = {
+export const pictures = {
   send: sendPicture,
-  remove: (picture) => void del(pictureUrl(picture)).catch(() => undefined), // the server throws away what is never sent
-};
+  remove: (picture: Pick<Attachment, "id">) => void del(pictureUrl(picture)).catch(() => undefined), // the server throws away what is never sent
+} satisfies Pictures<Attachment>;

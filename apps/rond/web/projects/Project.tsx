@@ -5,13 +5,14 @@ import type { Comment, ProjectRow, Subtask } from "../../shared/projects/contrac
 import { formatDay, formatDays } from "../../shared/projects/days";
 import { COLUMNS, into } from "../../shared/projects/places";
 import { hasPlan, replan } from "../../shared/projects/plan";
+import { useBy } from "../software/parts";
 import { useListOf } from "../tickets/parts";
 import { addSubtask, hide, leave, move, plan as planStep, reopen, take, tick } from "./actions";
 import { NAME } from "./form";
 import { EditProject, EditSubtask, FinishProject, ShowProject } from "./forms";
-import { Meta, People, ProjectRing, Problems, Vote, useOpened } from "./parts";
+import { Meta, OpenLink, People, ProjectRing, Problems, Vote, useOpened } from "./parts";
 import { peopleOf } from "./rows";
-import { useProject, useRun, type Step } from "./store";
+import { PROJECTS, projectUrl, useOne, useRun, type Step } from "./store";
 import { Subtasks } from "./Subtasks";
 import { Talk } from "./Talk";
 
@@ -67,6 +68,7 @@ function Project({ project: p, projects, comments, failed, onRetry, talk, onClos
   const { t, i18n } = useTranslation();
   const { user } = useSession();
   const listOf = useListOf();
+  const by = useBy();
   const [open, setOpen] = useState<"edit" | "finish" | "show" | Subtask | null>(null);
   const { run: start, add, problems, close: closeProblem } = useRun();
   const run = (step: Step, name = p.name) => start(step, name, t("projects.notSaved", { name }));
@@ -98,6 +100,7 @@ function Project({ project: p, projects, comments, failed, onRetry, talk, onClos
         <>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-small text-muted"><p><Meta project={p} /></p>{p.hidden && <Chip tone="warn">{t("projects.hidden")}</Chip>}</div>
           {people.length > 0 && <p className="text-small text-muted">{t("projects.with", { names: listOf(people) })}</p>}
+          {p.from && <p className="text-small"><OpenLink to="/say" idea={p.from.id} className="font-semibold text-link underline underline-offset-3">{by(p.from)}</OpenLink></p>}
         </>
       }
       after={<span className="flex shrink-0 items-center gap-4"><People people={people} className="max-md:hidden" />{on && <Vote project={p} run={run} />}</span>}
@@ -153,7 +156,7 @@ function Project({ project: p, projects, comments, failed, onRetry, talk, onClos
             </Row>
           )}
         </div>
-        <Talk project={p} comments={comments} failed={failed} onRetry={onRetry} here={talk} />
+        <Talk about={{ url: projectUrl(p.id), draft: `comment.${p.id}`, open: { open: p.id }, title: p.name, hidden: p.hidden, erase: p.can.erase }} comments={comments} failed={failed} onRetry={onRetry} here={talk} />
       </div>
       {open === "edit" && <EditProject project={p} onClose={close} onGone={onClose} />}
       {open === "finish" && <FinishProject project={p} onClose={close} />}
@@ -167,9 +170,9 @@ function Project({ project: p, projects, comments, failed, onRetry, talk, onClos
 export function OpenedProject({ projects, done = [] }: { /** On the board. */ projects: ProjectRow[]; done?: ProjectRow[] }) {
   const { t } = useTranslation();
   const { id, talk, close } = useOpened();
-  const { project, comments, missing, failed, refresh } = useProject(id, [...projects, ...done]);
+  const { row: project, full, missing, failed, refresh } = useOne(PROJECTS, id, [...projects, ...done]);
   if (id === null) return null;
-  if (project) return <Project key={id} project={project} projects={projects} comments={comments} failed={failed} onRetry={refresh} talk={talk} onClose={close} />;
+  if (project) return <Project key={id} project={project} projects={projects} comments={full?.comments} failed={failed} onRetry={refresh} talk={talk} onClose={close} />;
   if (missing || id === 0) return <Missing onClose={close} />;
   if (!failed) return null; // on its way
   return <Dialog title={t("projects.title")} onClose={close} footer={<Button variant="secondary" onClick={close}>{t("common.close")}</Button>}><LoadFailed onRetry={refresh} /></Dialog>;

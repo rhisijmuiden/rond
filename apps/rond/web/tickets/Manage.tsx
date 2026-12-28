@@ -4,6 +4,7 @@ import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import type { Category, Ticket } from "../contract";
+import { useChoices } from "../software/parts";
 import { changeTicket, ticketUrl } from "./actions";
 import { ColleagueOptions, useColleagues } from "./dialogs";
 import { useNameOf, useNamesIn } from "./parts";
@@ -92,6 +93,7 @@ export function Manage({ ticket }: { ticket: Ticket }) {
   // With yourself, to take it over. When that is all, there is nobody to give it to.
   const people = useColleagues(can.assign, user!.id);
   const categories = useLive<{ categories: Category[] }>(can.category ? "/api/categories" : null).data?.categories ?? [];
+  const { choices } = useChoices(ticket.software, can.category);
   if (!can.assign && !can.category && !can.status && !can.urgent && !can.delete) return null;
 
   const save = async (call: Promise<Ticket>) => {
@@ -126,6 +128,12 @@ export function Manage({ ticket }: { ticket: Ticket }) {
               {nameOf(c.name)}
             </option>
           ))}
+        </Choice>
+      )}
+      {can.category && choices.length > 0 && (
+        <Choice label={t("software.which")} action={(id) => t(id ? "software.put" : "software.takeOff")} value={String(ticket.software?.id ?? "")} values={["", ...choices.map((s) => String(s.id))]} onSave={(id) => change({ softwareId: Number(id) || null })}>
+          <option value="">{t("software.none")}</option>
+          {choices.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </Choice>
       )}
       {can.status && (

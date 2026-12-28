@@ -4,9 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } fr
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
 import type { Person, TicketList, TicketSummary } from "../contract";
+import { useSoftware } from "../software/parts";
 import { useTake, type Outcome } from "../tickets/actions";
 import { DoneList } from "../tickets/DoneList";
-import { FILTERS, arrivals, isOn, matching, type Filter } from "../tickets/list";
+import { FILTERS, arrivals, isAbout, isOn, matching, type Filter } from "../tickets/list";
 import { peopleIn, shortNames } from "../tickets/names";
 import { Orbit } from "../tickets/Orbit";
 import { TicketLink } from "../tickets/parts";
@@ -25,7 +26,7 @@ function useArrivals(tickets: TicketSummary[] | undefined) {
   return arrived;
 }
 
-function Empty({ what }: { what: Filter | "person" }) {
+function Empty({ what }: { what: Filter | "person" | "software" }) {
   const { t } = useTranslation();
   return (
     <div role="status" className="flex flex-col items-center gap-3 px-5 py-12 text-center">
@@ -36,14 +37,14 @@ function Empty({ what }: { what: Filter | "person" }) {
 }
 
 /** The open tickets, with the picture next to them. */
-function OpenList({ tickets, filter, person }: { tickets: TicketSummary[]; filter: Filter; person: Person | undefined }) {
+function OpenList({ tickets, filter, person, software }: { tickets: TicketSummary[]; filter: Filter; person: Person | undefined; /** The number of what they are about, or 0. */ software: number }) {
   const { t } = useTranslation();
   const { user } = useSession();
   const take = useTake();
   const arrived = useArrivals(tickets);
   const [outcome, setOutcome] = useState<(Outcome & { id: number; /** How the ticket was then. */ at: string }) | null>(null);
   const [pointed, setPointed] = useState<number | null>(null);
-  const shown = person ? tickets.filter((ticket) => isOn(ticket, person.id)) : matching(tickets, filter, user!.id);
+  const shown = software ? tickets.filter((ticket) => isAbout(ticket, software)) : person ? tickets.filter((ticket) => isOn(ticket, person.id)) : matching(tickets, filter, user!.id);
   const names = useMemo(() => shortNames(peopleIn(tickets)), [tickets]);
 
   const takenAt = useRef(-Infinity);
@@ -87,7 +88,7 @@ function OpenList({ tickets, filter, person }: { tickets: TicketSummary[]; filte
               </ul>
             </>
           ) : (
-            <Empty what={person ? "person" : filter} />
+            <Empty what={software ? "software" : person ? "person" : filter} />
           )}
         </Card>
         <p aria-live="polite" className="sr-only">
@@ -102,7 +103,7 @@ function OpenList({ tickets, filter, person }: { tickets: TicketSummary[]; filte
   );
 }
 
-/** What the tickets page shows is in its address, so a link and the back button work: ?show=free, ?who=3 or ?show=done&q=laptop. */
+/** What the tickets page shows is in its address, so a link and the back button work: ?show=free, ?who=3, ?software=3 or ?show=done&q=laptop. */
 export function TicketsPage() {
   const { t } = useTranslation();
   const { user } = useSession();
@@ -111,7 +112,10 @@ export function TicketsPage() {
   const show = params.get("show");
   const done = show === "done";
   const filter = FILTERS.find((f) => f === show) ?? "all";
-  const personId = Number(params.get("who"));
+  const software = Number(params.get("software")) || 0;
+  const list = useSoftware(software > 0).data?.software;
+  const about = list?.find((s) => s.id === software)?.name ?? t("software.this");
+  const personId = software ? 0 : Number(params.get("who"));
   const people = data?.tickets.flatMap((ticket) => (ticket.assignee ? [ticket.assignee, ...ticket.helpers] : ticket.helpers));
   const person = personId ? (people?.find((p) => p.id === personId) ?? { id: personId, name: t("tickets.somebody") }) : undefined;
   const search = useCallback((q: string) => setParams(q ? { show: "done", q } : { show: "done" }, { replace: true }), [setParams]);
@@ -129,13 +133,19 @@ export function TicketsPage() {
       />
       <div role="group" aria-label={t("tickets.filter")} className="mb-4 flex flex-wrap gap-2.5">
         {FILTERS.map((f) => (
-          <Pill key={f} on={!done && !person && filter === f} onClick={() => setParams(f === "all" ? {} : { show: f })}>
+          <Pill key={f} on={!done && !person && !software && filter === f} onClick={() => setParams(f === "all" ? {} : { show: f })}>
             {t(`tickets.filters.${f}`)} <span className="ml-0.5 font-normal tabular-nums">{data && matching(data.tickets, f, user!.id).length}</span>
           </Pill>
         ))}
         <Pill on={done} onClick={() => setParams({ show: "done" })}>
           {t("tickets.filters.done")}
         </Pill>
+        {software > 0 && !done && (
+          <Pill on aria-label={t("software.showAll", { name: about })} onClick={() => setParams({})} className="inline-flex items-center gap-1.5">
+            <span>{t("software.about", { name: about })}</span>
+            <X className="size-3.5 shrink-0" aria-hidden />
+          </Pill>
+        )}
         {person && (
           <Pill on aria-label={t("tickets.clearPerson", { name: person.name })} onClick={() => setParams({})} className="inline-flex items-center gap-1.5">
             <span>{person.name}</span>
@@ -152,7 +162,7 @@ export function TicketsPage() {
           <Loading />
         )
       ) : (
-        <OpenList tickets={data.tickets} filter={filter} person={person} />
+        <OpenList tickets={data.tickets} filter={filter} person={person} software={software} />
       )}
     </>
   );

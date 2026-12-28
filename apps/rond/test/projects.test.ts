@@ -30,7 +30,7 @@ const later = (minutes: number) => t.p.ctx.db.exec(`UPDATE projects SET created_
 test("a new project, for everybody, and it stays one when the answer gets lost", async () => {
   const made = await add(lead, "  Studio\n1 ");
   assert.deepEqual(made, {
-    id: made.id, name: "Studio 1", about: "", column: "now", hidden: false, doneAt: null, start: null, end: null, people: [], votes: 0, voted: false, news: false, subtasks: [], comments: [],
+    id: made.id, name: "Studio 1", about: "", column: "now", hidden: false, doneAt: null, start: null, end: null, people: [], votes: 0, voted: false, news: false, subtasks: [], comments: [], from: null,
     can: { vote: true, tick: true, change: true, lead: true, leave: false, erase: false },
   });
   const wanted = { name: "Studio 1", column: "now", hidden: false };

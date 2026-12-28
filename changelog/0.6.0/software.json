@@ -1,0 +1,7 @@
+{
+  "apps": ["rond"],
+  "changes": [
+    { "kind": "added", "en": "Our software: everything the team supports on one page. Report a bug or send in an idea from there.", "nl": "Onze software: alles wat het team ondersteunt op één pagina. Meld daar een bug of stuur een idee in." },
+    { "kind": "added", "en": "A ticket shows which software it is about, and fixers can see all tickets about one piece of software.", "nl": "Bij een ticket staat over welke software het gaat, en Rondmakers zien alle tickets over één programma bij elkaar." }
+  ]
+}

@@ -1,7 +1,9 @@
 import { isStaff, type Db, type SessionUser } from "@rond/platform";
+import type { SoftwareName } from "../shared/software/contract.js";
 import type { Attachment } from "./attachments.js";
 import type { Name } from "./categories.js";
 import { mailAddress, peopleById, type Person } from "./people.js";
+import { softwareNames } from "./software/names.js";
 import { can, maySee, type Status, type TicketState } from "./ticket-rules.js";
 
 /** What somebody gets to see of tickets. The types are those of docs/api-contract.md. */
@@ -10,6 +12,8 @@ export interface TicketSummary {
   id: number;
   title: string;
   category: { id: number; name: Name };
+  /** What it is about. Also when that is not in use any more. */
+  software: SoftwareName | null;
   status: Status;
   urgent: boolean;
   reporter: Person | null;
@@ -87,6 +91,7 @@ export interface TicketRow extends TicketState {
   title: string;
   body: string;
   categoryId: number;
+  softwareId: number | null;
   urgent: number;
   createdAt: string;
   /** JSON of `StoredMail`. */
@@ -95,7 +100,7 @@ export interface TicketRow extends TicketState {
 
 export const findTicket = (db: Db, id: number) =>
   db
-    .prepare("SELECT id, title, body, category_id AS categoryId, status, urgent, reporter_id AS reporterId, assignee_id AS assigneeId, created_at AS createdAt, mail FROM tickets WHERE id = ?")
+    .prepare("SELECT id, title, body, category_id AS categoryId, software_id AS softwareId, status, urgent, reporter_id AS reporterId, assignee_id AS assigneeId, created_at AS createdAt, mail FROM tickets WHERE id = ?")
     .get(id) as TicketRow | undefined;
 
 export const helperIds = (db: Db, ticketId: number) => (db.prepare("SELECT user_id AS id FROM ticket_helpers WHERE ticket_id = ?").all(ticketId) as { id: number }[]).map((r) => r.id);
@@ -106,7 +111,7 @@ export function categoryNames(db: Db): Map<number, Name> {
 }
 
 type SummaryRow = Record<"id" | "category_id" | "urgent" | "unread", number> &
-  Record<"title" | "created_at" | "updated_at", string> & { status: Status; reporter_id: number | null; assignee_id: number | null; closed_at: string | null };
+  Record<"title" | "created_at" | "updated_at", string> & { status: Status; software_id: number | null; reporter_id: number | null; assignee_id: number | null; closed_at: string | null };
 
 // Parts of SQL about ticket `t` and reader :me, shared by the lists and the counts so they always agree.
 
@@ -127,7 +132,7 @@ const MINE = `t.id IN (
   SELECT id FROM (SELECT id FROM tickets WHERE reporter_id = :me AND closed_at IS NOT NULL ORDER BY closed_at DESC, id DESC LIMIT 20))`;
 
 const SELECT = `
-  SELECT t.id, t.title, t.category_id, t.status, t.urgent, t.reporter_id, t.assignee_id, t.created_at, t.closed_at,
+  SELECT t.id, t.title, t.category_id, t.software_id, t.status, t.urgent, t.reporter_id, t.assignee_id, t.created_at, t.closed_at,
     COALESCE((SELECT m.created_at FROM ticket_messages m WHERE ${VISIBLE} ORDER BY m.id DESC LIMIT 1), t.created_at) AS updated_at,
     (t.reporter_id IS :me OR ${ON_IT}) AND ${HAS_NEWS} AS unread
   FROM tickets t`;
@@ -142,10 +147,12 @@ function summaries(db: Db, me: SessionUser, rest: string, params: Record<string,
     : [];
   const person = peopleById(db, [...rows.flatMap((r) => [r.reporter_id, r.assignee_id]), ...helpers.map((h) => h.user_id)]);
   const names = categoryNames(db);
+  const software = softwareNames(db);
   return rows.map((r) => ({
     id: r.id,
     title: r.title,
     category: { id: r.category_id, name: names.get(r.category_id)! },
+    software: software(r.software_id),
     status: r.status,
     urgent: staff && r.urgent === 1,
     reporter: person(r.reporter_id),

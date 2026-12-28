@@ -8,6 +8,7 @@ let id = 1000;
 const ticket = (assignee: Person | null, status: Status = assignee ? "busy" : "new", urgent = false): TicketSummary => ({
   id: ++id,
   title: `Ticket ${id}`,
+  software: null,
   category: { id: 1, name: { en: "Studio", nl: "Studio" } },
   status,
   urgent,

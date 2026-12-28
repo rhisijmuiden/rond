@@ -1,7 +1,7 @@
 /** Who gets which mail, in what language, and what happens when the mail server does not want it. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { HttpError, serializeRoles, type MailMessage, type Platform } from "@rond/platform";
+import { HttpError, migrate, serializeRoles, type MailMessage, type Platform } from "@rond/platform";
 import { startGraphMock } from "../../../packages/platform/test/graph-mock.ts";
 import { startTestPlatform } from "../../../packages/platform/test/helpers.ts";
 import { smtpMockConfig, startSmtpMock } from "../../../packages/platform/test/smtp-mock.ts";
@@ -10,7 +10,10 @@ import { renderMail } from "../server/mail/render.ts";
 import en from "../server/mail/texts/en.json";
 import nl from "../server/mail/texts/nl.json";
 import type { Person } from "../server/people.ts";
+import { HANDBOOK_MIGRATIONS } from "../server/handbook/schema.ts";
+import { PROJECT_MIGRATIONS } from "../server/projects/schema.ts";
 import { MIGRATIONS } from "../server/schema.ts";
+import { SOFTWARE_MIGRATIONS } from "../server/software/schema.ts";
 import { ok, report, somebody, startRond, upload, type Somebody, type TestPlatform } from "./helpers.ts";
 
 /** Puts something in the place of the mail server. */
@@ -543,6 +546,7 @@ test("a slow or broken mail server is not in the way of anyone", async () => {
 /** A ticket with an outbox, without the app: nothing else sends mail and the clock can be set. */
 async function withClock(use: (bare: TestPlatform, outbox: Outbox, clock: { minutes: number }) => Promise<void>) {
   const bare = await startTestPlatform({ migrations: MIGRATIONS });
+  for (const [list, scope] of [[HANDBOOK_MIGRATIONS, "handbook"], [PROJECT_MIGRATIONS, "projects"], [SOFTWARE_MIGRATIONS, "software"]] as const) migrate(bare.p.ctx.db, list, scope);
   const clock = { minutes: 0 };
   try {
     bare.p.ctx.db.prepare("INSERT INTO tickets (title, body, category_id, created_at) VALUES ('Title', 'Body', 1, '2026-01-01T00:00:00.000Z')").run();
@@ -919,6 +923,6 @@ test("texts: the same in both languages, with the same values, and nothing empty
   for (const [key, text] of english) {
     assert.ok(text.trim() && dutch.get(key)!.trim(), key);
     assert.deepEqual(values(dutch.get(key)!), values(text), key);
-    for (const v of values(text)) assert.ok(["{{actor}}", "{{person}}", "{{category}}", "{{count}}", "{{name}}", "{{number}}", "{{mailbox}}", "{{files}}", "{{address}}", "{{long}}"].includes(v), `${key}: ${v}`);
+    for (const v of values(text)) assert.ok(["{{actor}}", "{{person}}", "{{category}}", "{{count}}", "{{name}}", "{{number}}", "{{mailbox}}", "{{files}}", "{{software}}", "{{address}}", "{{long}}"].includes(v), `${key}: ${v}`);
   }
 });

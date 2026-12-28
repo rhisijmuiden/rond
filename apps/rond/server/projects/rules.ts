@@ -1,5 +1,4 @@
-import { HttpError, hasRole, isStaff, type Platform, type SessionUser } from "@rond/platform";
-import type { FastifyInstance } from "fastify";
+import { HttpError, hasRole, isStaff, type SessionUser } from "@rond/platform";
 import type { Can, ProjectRow } from "../../shared/projects/contract.js";
 
 type Who = Pick<SessionUser, "id" | "roles">;
@@ -29,13 +28,4 @@ export function refusal(action: keyof Can, project: ProjectRow, user: Who, whenD
   const may = action === "leave" ? isStaff(user) : can(user, { ...project, doneAt: null })[action];
   if (!may) return new HttpError(403, "forbidden");
   return project.doneAt !== null && !whenDone ? new HttpError(409, "project_done") : null;
-}
-
-/** One line in the log for every change. Ids only: the log is no place for the name of a hidden project. Nor for who voted: nobody gets to see that. */
-export function logProjects(scope: FastifyInstance, { ctx: { log } }: Platform) {
-  scope.addHook("onSend", async (req, reply) => {
-    if (req.method === "GET" || req.method === "HEAD") return;
-    const path = req.url.split("?")[0]!;
-    log.info({ ...(!/\/vote\/?$/.test(path) && { user: req.user?.id }), method: req.method, path, status: reply.statusCode }, "a change in the projects");
-  });
 }

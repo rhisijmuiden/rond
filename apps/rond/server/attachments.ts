@@ -18,8 +18,10 @@ const SMALL = ".small";
 const MAX_SMALL_BYTES = 100 * 1000;
 const MAX_SMALL_SIDE = 1000;
 const MAX_PER_MESSAGE = 6;
-/** In nothing yet: not in a ticket, and not in an article of the handbook or a draft of one. */
-const FREE = "ticket_id IS NULL AND NOT EXISTS (SELECT 1 FROM article_pictures p WHERE p.attachment_id = attachments.id)";
+/** In an idea or a plan. */
+export const IN_PROPOSAL = "EXISTS (SELECT 1 FROM proposal_pictures p WHERE p.attachment_id = attachments.id)";
+/** In nothing yet: not in a ticket, not in an article of the handbook or a draft of one, and not in an idea or a plan. */
+const FREE = `ticket_id IS NULL AND NOT EXISTS (SELECT 1 FROM article_pictures p WHERE p.attachment_id = attachments.id) AND NOT ${IN_PROPOSAL}`;
 /** Uploads somebody can have that are in nothing yet. */
 const MAX_UNUSED = 20;
 const UNUSED_HOURS = 24;
@@ -186,6 +188,11 @@ export class AttachmentStore {
     });
   }
 
+  /** Whether it is a picture that `userId` uploaded and that is in nothing yet. */
+  isFreePicture(id: string, userId: number) {
+    return !!this.db.prepare(`SELECT 1 FROM attachments WHERE id = ? AND uploader_id = ? AND type LIKE 'image/%' AND ${FREE}`).get(id, userId);
+  }
+
   /** Call it after the rows are gone for good. While a backup runs the files stay: it counts on what it saw at the start. */
   removeFiles(ids: string[]) {
     if (this.platform.backup.isRunning) return; // cleanUp takes them later
@@ -216,7 +223,7 @@ export class AttachmentStore {
   }
 }
 
-type Row = { id: string; name: string; type: string; size: number; uploader_id: number | null; ticket_id: number | null; in_handbook: number };
+type Row = { id: string; name: string; type: string; size: number; uploader_id: number | null; ticket_id: number | null; in_handbook: number; in_proposal: number };
 
 /** In a scope of its own: here a body is a file, which the route reads itself. */
 export async function registerAttachments(server: FastifyInstance, platform: Platform, store: AttachmentStore) {
@@ -225,19 +232,25 @@ export async function registerAttachments(server: FastifyInstance, platform: Pla
   const mayRead = (id: string, { user }: FastifyRequest) => {
     const row = db
       .prepare(
-        `SELECT a.*, EXISTS (SELECT 1 FROM article_pictures WHERE attachment_id = a.id) AS in_handbook, m.internal, t.status, t.reporter_id AS reporterId, t.assignee_id AS assigneeId
+        `SELECT a.*, EXISTS (SELECT 1 FROM article_pictures WHERE attachment_id = a.id) AS in_handbook, EXISTS (SELECT 1 FROM proposal_pictures WHERE attachment_id = a.id) AS in_proposal,
+           m.internal, t.status, t.reporter_id AS reporterId, t.assignee_id AS assigneeId
            FROM attachments a LEFT JOIN tickets t ON t.id = a.ticket_id LEFT JOIN ticket_messages m ON m.id = a.message_id WHERE a.id = ?`,
       )
       .get(id) as (Row & TicketState & { internal: number | null }) | undefined;
     if (!row) return undefined;
-    const allowed = row.ticket_id !== null ? maySee(row, user!) && (!row.internal || isStaff(user)) : row.in_handbook ? mayReadPicture(db, id, user!) : row.uploader_id === user!.id;
-    return allowed ? row : undefined;
+    const allowed = () => {
+      if (row.ticket_id !== null) return maySee(row, user!) && (!row.internal || isStaff(user));
+      if (row.in_handbook) return mayReadPicture(db, id, user!);
+      // An idea or a plan is for everybody who signs in, and so are its pictures.
+      return row.in_proposal === 1 || row.uploader_id === user!.id;
+    };
+    return allowed() ? row : undefined;
   };
   /** Your own upload, for as long as it is in nothing. */
   const unused = (id: string, req: FastifyRequest) => {
     const row = mayRead(id, req);
     if (!row) throw new HttpError(404, "not_found");
-    if (row.ticket_id !== null || row.in_handbook) throw new HttpError(403, "forbidden");
+    if (row.ticket_id !== null || row.in_handbook || row.in_proposal) throw new HttpError(403, "forbidden");
     return row;
   };
 

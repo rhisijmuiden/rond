@@ -2,8 +2,7 @@ import { Alert, Lightbox, MAX_PICTURES, Ring, UnreadableImage, cx, intoSight, is
 import { Camera, ImagePlus, RotateCw, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import type { Attachment } from "../contract";
-import { pictureUrl, smallUrl } from "./Gallery";
+import { pictureUrl, smallUrl, type Shown } from "./Gallery";
 
 /** Pictures can be pasted and dropped anywhere on the page, so nobody has to aim. Tells whether something is being dragged. */
 function useDropAndPaste(place: RefObject<HTMLElement | null>, add: (files: File[]) => void) {
@@ -78,7 +77,7 @@ function Pick({ onOpen, onFiles, capture, disabled, className, children }: { onO
 const TILE = "relative size-24 overflow-hidden rounded-md border bg-surface-2";
 const CORNER = "absolute top-1 right-1 grid size-7 place-items-center rounded-full bg-ink/85 text-white transition-colors hover:bg-ink disabled:opacity-50";
 
-type WithPictures = Pick<Sending<{ attachments: Attachment[] }, unknown>, "draft" | "uploads" | "remark" | "phase" | "willAdd" | "add" | "retry" | "cancel" | "remove">;
+type WithPictures = Pick<Sending<{ attachments: Shown[] }, unknown>, "draft" | "uploads" | "remark" | "phase" | "willAdd" | "add" | "retry" | "cancel" | "remove">;
 
 /** Adds screenshots to a report or a reply: pick, take a photo, drop or paste. What was added shows as small pictures. */
 export function Screenshots({ form, compact }: { form: WithPictures; /** One line instead of a large area. */ compact?: boolean }) {

@@ -123,6 +123,9 @@
   /* What came in while the page was open lights up for a moment. */
   .arrived { animation: arrived 4s ease-out; }
 
+  /* What a sketch lies on: paper with dots. */
+  .sketch-paper { background: radial-gradient(var(--brand-border) 1.25px, transparent 1.25px) center / 16px 16px var(--brand-surface-2); }
+
   .avatar { background: var(--brand-surface-2); color: var(--brand-text); }
   .avatar-0 { background: var(--brand-primary-dark); color: white; }
   .avatar-1 { background: color-mix(in srgb, black, var(--brand-info) 58%); color: white; }

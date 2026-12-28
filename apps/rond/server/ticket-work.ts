@@ -1,23 +1,22 @@
 import { HttpError, type Db } from "@rond/platform";
 import type { AttachmentStore } from "./attachments.js";
 import type { Notice, Outbox } from "./mail/outbox.js";
+import { AGAIN_MINUTES, minutesAgo, now } from "./moments.js";
 import { candidates, staffIds } from "./people.js";
+import { mustBeInUse } from "./software/names.js";
 import type { Status } from "./ticket-rules.js";
 import { findTicket, helperIds, type EventType, type Message, type StoredEvent, type StoredMail, type TicketRow } from "./ticket-view.js";
 
 const MAX_REPORTS_PER_HOUR = 20;
 /** Replies, closing and reopening, over all tickets of someone without a role: every one of them mails people. */
 const MAX_MESSAGES_PER_HOUR = 60;
-/** The answer can get lost on its way back. When the same comes in again within this time, it has to stay one. */
-const AGAIN_MINUTES = 10;
 /** How staff divide the work is not something the reporter hears about. */
 const INTERNAL_EVENTS: EventType[] = ["help", "helpEnded", "urgent"];
 
-const now = () => new Date().toISOString();
-const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
-
 interface Report {
   categoryId: number;
+  /** What it is about, when somebody said so. */
+  softwareId?: number | null;
   title: string;
   body: string;
   attachmentIds: string[];
@@ -48,9 +47,11 @@ export class TicketWork {
     const { n } = this.db.prepare("SELECT COUNT(*) AS n FROM tickets WHERE reporter_id = ? AND created_at > ?").get(reporterId, minutesAgo(60)) as { n: number };
     if (limited && n >= MAX_REPORTS_PER_HOUR) throw new HttpError(429, "too_many_tickets");
     this.mustBeOpenCategory(report.categoryId);
+    const { softwareId = null } = report;
+    if (softwareId !== null) mustBeInUse(this.db, softwareId);
     const { lastInsertRowid } = this.db
-      .prepare("INSERT INTO tickets (title, body, category_id, reporter_id, created_at, mail) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(report.title, report.body, report.categoryId, reporterId, now(), mail ? JSON.stringify(mail) : null);
+      .prepare("INSERT INTO tickets (title, body, category_id, software_id, reporter_id, created_at, mail) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(report.title, report.body, report.categoryId, softwareId, reporterId, now(), mail ? JSON.stringify(mail) : null);
     const id = Number(lastInsertRowid);
     this.attachments.claim(report.attachmentIds, reporterId, id, null);
     // Whoever mails gets the number back: there is no page that shows it. On the page he does it himself, and then he gets no mail.
@@ -132,6 +133,12 @@ export class TicketWork {
     this.outbox.add(t.id, event, byId, ["moved", candidates(this.db, categoryId, byId === t.reporterId ? [] : [t.reporterId]).filter((id) => !known.includes(id))]);
   }
 
+  /** Without a line in the history and without a mail: nobody has anything to do because of it. */
+  setSoftware(t: TicketRow, softwareId: number | null) {
+    if (softwareId !== null) mustBeInUse(this.db, softwareId);
+    this.db.prepare("UPDATE tickets SET software_id = ? WHERE id = ?").run(softwareId, t.id);
+  }
+
   setUrgent(t: TicketRow, urgent: boolean, byId: number) {
     this.db.prepare("UPDATE tickets SET urgent = ? WHERE id = ?").run(Number(urgent), t.id);
     this.addEvent(t.id, byId, { type: "urgent", urgent });
@@ -195,15 +202,16 @@ export class TicketWork {
 
   /**
    * When it was closed since, the same words mean that it went wrong again. The same pictures cannot: each is sent only
-   * once. Somebody can have moved it to another category meanwhile.
+   * once. Somebody can have moved it to another category meanwhile. The same words about other software are another
+   * report. Unless the pictures are the same: then a colleague changed the software, and nothing else tells that.
    */
-  private sameReport(reporterId: number, { categoryId, title, body, attachmentIds }: Report) {
+  private sameReport(reporterId: number, { categoryId, softwareId = null, title, body, attachmentIds }: Report) {
     const earlier = this.db
       .prepare(
-        `SELECT id FROM tickets t WHERE reporter_id = ? AND title = ? AND body = ? AND created_at > ? AND (closed_at IS NULL OR ?)
+        `SELECT id FROM tickets t WHERE reporter_id = ? AND title = ? AND body = ? AND created_at > ? AND (closed_at IS NULL OR ?) AND (software_id IS ? OR ?)
          AND (category_id = ? OR EXISTS (SELECT 1 FROM ticket_messages WHERE ticket_id = t.id AND event ->> 'type' = 'category'))`,
       )
-      .all(reporterId, title, body, minutesAgo(AGAIN_MINUTES), attachmentIds.length, categoryId) as { id: number }[];
+      .all(reporterId, title, body, minutesAgo(AGAIN_MINUTES), attachmentIds.length, softwareId, attachmentIds.length, categoryId) as { id: number }[];
     return earlier.find(({ id }) => this.hasPictures(id, null, attachmentIds))?.id;
   }
   /**

@@ -6,6 +6,7 @@
     "tickets": "Tickets",
     "projects": "Projects",
     "say": "Have your say",
+    "software": "Software",
     "team": "Team",
     "categories": "Categories",
     "open": "{{count}} open",
@@ -14,7 +15,9 @@
     "news_one": "{{count}} ticket with news",
     "news_other": "{{count}} tickets with news",
     "projectNews_one": "{{count}} project with news",
-    "projectNews_other": "{{count}} projects with news"
+    "projectNews_other": "{{count}} projects with news",
+    "ideaNews_one": "{{count}} idea or plan with news",
+    "ideaNews_other": "{{count}} ideas or plans with news"
   },
   "status": {
     "new": "New",
@@ -47,6 +50,7 @@
     "goesTo": "Goes to {{names}}",
     "goesToHint": "Pick a category to see who gets it.",
     "orMail": "Prefer to mail? Send your report from your {{org}} address to",
+    "idea": "Do you have an idea? Send it in at",
     "send": "Send",
     "needCategory": "Pick what it is about.",
     "needTitle": "Say in a few words what is wrong.",
@@ -115,6 +119,7 @@
   },
   "coming": {
     "title": "What is coming",
+    "done": "All of this is here now",
     "progress": "Step {{current}} of {{total}}",
     "steps": {
       "foundation": { "name": "The foundation", "text": "Sign-in, roles, mail and backup." },
@@ -144,6 +149,7 @@
     "arrived_one": "New ticket: {{title}}",
     "arrived_other": "{{count}} tickets came in.",
     "empty": {
+      "software": "No open tickets about this right now.",
       "all": "Everything is done.",
       "free": "Everything has been taken.",
       "mine": "You have no tickets right now.",

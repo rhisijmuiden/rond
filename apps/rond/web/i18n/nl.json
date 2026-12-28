@@ -6,6 +6,7 @@
     "tickets": "Tickets",
     "projects": "Projecten",
     "say": "Denk mee",
+    "software": "Software",
     "team": "Team",
     "categories": "Categorieën",
     "open": "{{count}} open",
@@ -14,7 +15,9 @@
     "news_one": "{{count}} ticket met nieuws",
     "news_other": "{{count}} tickets met nieuws",
     "projectNews_one": "{{count}} project met nieuws",
-    "projectNews_other": "{{count}} projecten met nieuws"
+    "projectNews_other": "{{count}} projecten met nieuws",
+    "ideaNews_one": "{{count}} idee of plan met nieuws",
+    "ideaNews_other": "{{count}} ideeën of plannen met nieuws"
   },
   "status": {
     "new": "Nieuw",
@@ -47,6 +50,7 @@
     "goesTo": "Komt bij {{names}}",
     "goesToHint": "Kies een categorie, dan zie je bij wie het terechtkomt.",
     "orMail": "Liever mailen? Stuur je melding vanaf je {{org}}-adres naar",
+    "idea": "Heb je een idee? Stuur het in bij",
     "send": "Versturen",
     "needCategory": "Kies waar het over gaat.",
     "needTitle": "Zeg in een paar woorden wat er is.",
@@ -115,6 +119,7 @@
   },
   "coming": {
     "title": "Wat eraan komt",
+    "done": "Dit kan nu allemaal",
     "progress": "Stap {{current}} van {{total}}",
     "steps": {
       "foundation": { "name": "De basis", "text": "Inloggen, rollen, mail en back-up." },
@@ -144,6 +149,7 @@
     "arrived_one": "Nieuw ticket: {{title}}",
     "arrived_other": "Er zijn {{count}} tickets bij gekomen.",
     "empty": {
+      "software": "Hier zijn nu geen open tickets over.",
       "all": "Alles is rond.",
       "free": "Alles is opgepakt.",
       "mine": "Je hebt nu geen tickets.",

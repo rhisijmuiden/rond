@@ -4,27 +4,28 @@ import * as z from "zod";
 import { KINDS, type Can, type Project, type ProjectRow, type Subtask } from "../../shared/projects/contract.js";
 import { COLUMNS } from "../../shared/projects/places.js";
 import { clean, rowId, rowIds, text } from "../input.js";
-import type { Outbox } from "../mail/outbox.js";
-import { logProjects, refusal } from "./rules.js";
+import { VOTE, logChanges } from "../log.js";
+import { refusal } from "./rules.js";
 import { board, countNews, findProject, finished, markSeen, readProject } from "./view.js";
-import { ProjectWork } from "./work.js";
+import type { ProjectWork } from "./work.js";
 
 type IdParam = { Params: { id: string } };
 type SubtaskParam = { Params: { id: string; sid: string } };
 
 const name = line(1, 90);
 const about = z.string().transform(clean).pipe(z.string().max(500));
+/** For what an idea becomes. */
+export { about as projectAbout, name as projectName };
 const day = z.string().nullable(); // what is wrong with a day is said in words of its own: days_invalid
 const after = rowId.nullable();
 
 /** The routes: who may do it and with what input. What a change does is in work.ts, what people see in view.ts. */
-export function registerProjects(server: FastifyInstance, platform: Platform, outbox: Outbox) {
+export function registerProjects(server: FastifyInstance, platform: Platform, work: ProjectWork) {
   const { db } = platform.ctx;
-  const work = new ProjectWork(db, outbox);
   const freeWork = () => db.transaction(() => work.freeWork());
   platform.onPeopleChanged(freeWork);
   freeWork(); // roles can also change while Rond is not running
-  logProjects(server, platform);
+  logChanges(server, platform, "the projects");
 
   const visible = (req: FastifyRequest<IdParam>): ProjectRow => {
     const project = findProject(db, req.user!, Number(req.params.id));
@@ -120,7 +121,7 @@ export function registerProjects(server: FastifyInstance, platform: Platform, ou
 
   // ---- what everybody can do -----------------------------------------------
 
-  server.put<IdParam>("/api/projects/:id/vote", async (req) => change(req, "vote", (p, me) => work.vote(p.id, me.id, z.strictObject({ on: z.boolean() }).parse(req.body).on)));
+  server.put<IdParam>("/api/projects/:id/vote", VOTE, async (req) => change(req, "vote", (p, me) => work.vote(p.id, me.id, z.strictObject({ on: z.boolean() }).parse(req.body).on)));
   server.post<IdParam>("/api/projects/:id/comments", async (req) => change(req, null, (p, me) => work.say(p, me.id, words.parse(req.body))));
   server.delete<{ Params: { id: string; cid: string } }>("/api/projects/:id/comments/:cid", async (req) => change(req, null, (p, me) => work.unsay(p.id, Number(req.params.cid), me, p.can.erase)));
   server.post<IdParam>("/api/projects/:id/leave", async (req) => change(req, "leave", (p, me) => work.leave(p.id, me.id)));

@@ -4,10 +4,11 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate, useSearchParams, type LinkProps } from "react-router-dom";
 import type { Kind, Person, ProjectRow } from "../../shared/projects/contract";
+import type { ProposalKind } from "../../shared/software/contract";
 import { formatDay, today } from "../../shared/projects/days";
 import { Faces } from "../tickets/parts";
 import { vote } from "./actions";
-import { isUnsure, type Problem, type Step } from "./store";
+import { saysItself, type Problem, type Step } from "./store";
 
 /** A button inside a card: quieter than `Button`, and large enough for a finger. */
 export const SMALL = "inline-flex min-h-11 items-center justify-center rounded-md border border-line bg-surface px-3.5 text-small font-semibold transition-colors hover:border-brand-light";
@@ -36,7 +37,7 @@ export function Problems({ problems, close, className }: { problems: Problem[]; 
     <div className={cx("sticky z-30 space-y-2", className)}>
       {problems.map(({ name, text, error }) => (
         <Alert key={text} tone="bad" onClose={() => close(text)} className="shadow-float">
-          {isUnsure(error) ? t("sending.unsure", { title: name }) : text} {errorText(error)}
+          {saysItself(error) ? t("sending.unsure", { title: name }) : text} {errorText(error)}
         </Alert>
       ))}
     </div>
@@ -81,23 +82,48 @@ export function Meta({ project: p }: { project: ProjectRow }) {
   return <>{count > 0 && `${t("projects.done", { done: p.subtasks.filter((s) => s.done).length, count })} · `}<When end={p.end} /></>;
 }
 
-/** What opens a project: `?open=12`, so a link works and Back closes it. With `talk` it opens at the discussion. */
-export function OpenLink({ project, talk, ...link }: Omit<LinkProps, "to" | "state"> & { project: number; talk?: boolean }) {
+/** What is open is in the address, so a link works and Back closes it: `?open=12` is a project, `?idea=12` an idea or a plan, `?new=idea` the form for one. `?approve=12` and `?decline=12` go on top of that idea when it is open. */
+export type Opened = { open: number } | { idea: number } | { new: ProposalKind } | { approve: number } | { decline: number };
+/** Only one of them at a time. The rest of the address stays, such as what the list is about. */
+export const opening = (what: Opened, params: URLSearchParams) => {
+  const { open: _, idea, new: __, approve: ___, decline: ____, ...rest } = Object.fromEntries(params);
+  const below = idea && ("approve" in what || "decline" in what) && { idea };
+  return new URLSearchParams({ ...rest, ...below, ...Object.fromEntries(Object.entries(what).map(([name, id]) => [name, String(id)])) });
+};
+/** With `talk` it opens at the discussion. `to`: on another page. */
+export function OpenLink({ project, idea, make, talk, to, ...link }: Omit<LinkProps, "to" | "state"> & { project?: number; idea?: number; make?: ProposalKind; talk?: boolean; to?: string }) {
   const [params] = useSearchParams();
-  return <Link {...link} to={{ search: `?${new URLSearchParams({ ...Object.fromEntries(params), open: String(project) })}` }} state={{ here: true, talk }} />;
+  const { pathname } = useLocation();
+  const what = make ? { new: make } : idea ? { idea } : { open: project! };
+  return <Link {...link} to={{ pathname: to, search: `?${opening(what, to && to !== pathname ? new URLSearchParams() : params)}` }} state={{ here: true, talk }} />;
 }
-export function useOpened() {
+export function useOpened(name: "open" | "idea" | "new" | "approve" | "decline" = "open") {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const state = useLocation().state as { here?: boolean; talk?: boolean } | null;
+  const drop = () => setParams((now) => (now.delete(name), now), { replace: true });
   return {
-    /** 0: something that no project can have. */
-    id: params.has("open") ? (/^[1-9]\d{0,14}$/.test(params.get("open")!) ? Number(params.get("open")) : 0) : null,
+    /** 0: something that nothing can have. */
+    id: params.has(name) ? (/^[1-9]\d{0,14}$/.test(params.get(name)!) ? Number(params.get(name)) : 0) : null,
     talk: !!state?.talk,
-    open: (id: number) => setParams({ ...Object.fromEntries(params), open: String(id) }, { state: { here: true } }),
-    // Closing is going back, or else Back opens every project again that was closed. Not for who came in by a link.
-    close: () => (state?.here ? navigate(-1) : setParams((now) => (now.delete("open"), now), { replace: true })),
+    /** `instead`: of what is open now, so Back does not go there. */
+    open: (id: number, instead?: boolean) => setParams(opening({ [name]: id } as Opened, params), instead ? { replace: true } : { state: { here: true, talk: params.has("idea") && state?.talk } }),
+    // Closing is going back, or else Back opens everything again that was closed. Not for who came in by a link.
+    close: () => (state?.here ? navigate(-1) : drop()),
+    /** Closes it and stays on this page, also for who came here to open it. */
+    drop,
   };
+}
+
+/** The button with the comments: on the board, and on "Have your say". */
+export function TalkButton({ of: { comments: count, news }, name, className, ...what }: { project?: number; idea?: number; of: { comments: number; news: boolean }; name: string; className?: string }) {
+  const { t } = useTranslation();
+  return (
+    <OpenLink {...what} talk className={cx(SMALL, "gap-2 whitespace-nowrap", className)}>
+      {news && <span aria-hidden className="size-2 rounded-full bg-brand" />}
+      <span>{count ? t("projects.comments", { count }) : t("projects.react")}{news && <span className="sr-only">, {t("status.news")}</span>}<span className="sr-only">: {name}</span></span>
+    </OpenLink>
+  );
 }
 
 export function useVotes() {

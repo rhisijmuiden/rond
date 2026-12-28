@@ -2,6 +2,7 @@ import { Button, Mono, Since, cx } from "@rond/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TicketSummary } from "../contract";
+import { SoftwareChip } from "../software/parts";
 import { Faces, News, StatusChip, TicketLink, UrgentChip, useNameOf } from "./parts";
 
 /** Four columns when the list is wide enough, and otherwise one card for every ticket: with who is on it on the right, or on a phone at the bottom. */
@@ -68,6 +69,7 @@ export function TicketRow({ ticket, names, onTake, arrived, onPoint }: Props) {
           {/* With real spaces, or a screen reader makes one word of it. */}
           <Mono>{ticket.id}</Mono> <span>{nameOf(ticket.category.name)}</span> <span>{ticket.reporter ? names.get(ticket.reporter.id) : t("who.deleted")}</span> {ticket.unread && <News />}
         </p>
+        {ticket.software && <p className="mt-1 flex"><SoftwareChip software={ticket.software} /></p>}
       </div>
       <div className="row-start-1 flex flex-wrap gap-1.5 *:whitespace-normal @min-[600px]:col-start-2 @min-[600px]:*:whitespace-nowrap">
         <StatusChip status={ticket.status} />

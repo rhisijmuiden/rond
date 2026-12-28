@@ -8,9 +8,8 @@ import type { Column } from "../../shared/projects/places";
 import { move, plan, tick as tickOff } from "./actions";
 import { Board } from "./Board";
 import { EditSubtask, NewProject } from "./forms";
-import { Circle, Meta, OpenLink, People, Problems, ProjectRing, SMALL, When, useNewDay, useOpened, useVotes } from "./parts";
+import { Circle, Meta, OpenLink, People, Problems, ProjectRing, SMALL, TalkButton, When, useNewDay, useOpened, useVotes } from "./parts";
 import { OpenedProject } from "./Project";
-import { TalkButton } from "./ProjectCard";
 import { peopleOf } from "./rows";
 import { useProjects, useRun } from "./store";
 import { Timeline } from "./Timeline";
@@ -68,7 +67,7 @@ function Done({ projects }: { projects: ProjectRow[] }) {
             <Chip>{votes(p)}</Chip>
             {p.hidden && <Chip tone="warn">{t("projects.hidden")}</Chip>}
             <People people={peopleOf(p)} />
-            <TalkButton project={p} className="ml-auto" />
+            <TalkButton project={p.id} of={p} name={p.name} className="ml-auto" />
           </li>
         ))}
       </ul>

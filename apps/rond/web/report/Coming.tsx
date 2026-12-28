@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 /** The five steps from the plan. Move CURRENT along with every step that is released. */
 const STEPS = ["foundation", "tickets", "mailbox", "projects", "software"] as const;
-const CURRENT = 3;
+const CURRENT = 4;
 
 const RADIUS = 44;
 const STROKE = 12;
@@ -25,7 +25,7 @@ export function Coming() {
             ))}
           </svg>
           <div>
-            <h2 className="text-lg leading-snug tracking-tight">{t("coming.title")}</h2>
+            <h2 className="text-lg leading-snug tracking-tight">{t(CURRENT + 1 < STEPS.length ? "coming.title" : "coming.done")}</h2>
             <p className="text-small text-sidebar-fg">{t("coming.progress", { current: CURRENT + 1, total: STEPS.length })}</p>
           </div>
         </div>
