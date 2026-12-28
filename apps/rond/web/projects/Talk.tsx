@@ -24,7 +24,7 @@ function useKeepPlaceIn() {
 }
 
 /** What somebody is writing is kept, as an answer in a ticket. There are no pictures in it. */
-const EMPTY = { attachments: [] as Attachment[], body: "" };
+export const EMPTY = { attachments: [] as Attachment[], body: "" };
 
 /** What it is about: a project, or an idea or a plan. */
 interface About<T extends Thing, F extends Full<T>> {

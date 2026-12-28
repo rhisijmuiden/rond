@@ -79,7 +79,8 @@
       "title": "Ideeën van collega’s",
       "text": "Vind je het handig? Na goedkeuring wordt een idee een project.",
       "none": "Er wacht nu geen idee. Heb jij er een? Stuur het in, dan kan iedereen erop stemmen.",
-      "noneAbout": "Er wacht nu geen idee over {{name}}. Heb jij er een? Stuur het in."
+      "noneAbout": "Er wacht nu geen idee over {{name}}. Heb jij er een? Stuur het in.",
+      "noneOld": "Er wacht nu geen idee over {{name}}."
     },
     "vote": {
       "up": "Handig",
@@ -148,13 +149,14 @@
       "word": "Wat wil je tegen {{name}} zeggen?",
       "why": "Waarom niet?",
       "hint": "Houd het vriendelijk: iedereen kan dit lezen.",
-      "empty": "Schrijf er iets bij. Dat is wel zo aardig."
+      "empty": "Schrijf er iets bij. Dat is wel zo aardig.",
+      "done": "‘{{title}}’ staat nu bij Besloten."
     },
     "reopen": "Zet weer open",
     "now": "Zo staat het er nu",
     "tooLate": {
-      "approved": "Iemand anders heeft dit net goedgekeurd. Je hoeft niets meer te doen.",
-      "declined": "Iemand anders heeft net besloten dit niet te doen. Wil je het toch? Zet het dan eerst weer open.",
+      "approved": "Dit is net goedgekeurd. Je hoeft niets meer te doen.",
+      "declined": "Er is net besloten dit niet te doen. Wil je het toch? Zet het dan eerst weer open.",
       "change": "Hier is net over beslist, dus wijzigen kan niet meer. Je tekst staat hier nog, als je hem wilt kopiëren."
     },
     "decided": {
@@ -164,18 +166,26 @@
       "approved": "Dit is goedgekeurd",
       "project": "Goedgekeurd. Het staat nu als project op het bord:",
       "declined": "Dit gaan we niet doen",
-      "became": "Nu een project:"
+      "became": "Nu een project:",
+      "news": {
+        "idea": "Er is beslist over je idee ‘{{title}}’",
+        "plan": "Er is beslist over je plan ‘{{title}}’"
+      }
     },
     "deleteText": "De tekst, de afbeeldingen, de stemmen en de reacties gaan weg. Dit kan niet ongedaan worden gemaakt.",
     "deleteProject": "Het project blijft gewoon staan.",
     "missing": "Dit is er niet meer",
-    "missingText": "Dit idee of plan is verwijderd."
+    "missingText": "Dit idee of plan is verwijderd.",
+    "new": "Nieuw",
+    "meanwhile": "Dit is intussen gewijzigd. Wat jij typte, staat er nog. De rest is zoals het nu is.",
+    "unsent": "Dit had je getypt. Je kunt het nog kopiëren."
   },
   "errors": {
     "software_name_taken": "Deze naam staat al in de lijst. Kijk ook bij Niet meer in gebruik.",
     "software_unknown": "Deze software is er niet meer. Haal hem weg of kies een andere.",
-    "proposal_decided": "Hier heeft iemand anders net over beslist.",
+    "proposal_decided": "Hier is net over beslist.",
     "too_many_ideas": "Je hebt al veel ideeën ingestuurd. Je tekst blijft staan: probeer het later opnieuw.",
-    "proposal_changed": "Dit is net gewijzigd, dus er is nog niets besloten. Hierboven staat de nieuwe tekst. Klopt het nog? Druk dan nog een keer."
+    "proposal_changed": "Dit is net gewijzigd, dus er is nog niets besloten. Hierboven staat de nieuwe tekst. Klopt het nog? Druk dan nog een keer.",
+    "vote_late": "Je stem telt niet mee: hier is net over beslist."
   }
 }

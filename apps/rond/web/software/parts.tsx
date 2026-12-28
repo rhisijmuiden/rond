@@ -34,13 +34,16 @@ export function PickedSoftware({ software, disabled, onOff }: { software: Softwa
   const Picture = PICTURES[software.icon];
   const off = t("software.notAbout", { name: software.name });
   return (
-    <p className="flex w-fit max-w-full items-center gap-2.5 rounded-md bg-brand-soft pl-3 font-semibold [overflow-wrap:anywhere]">
-      <Picture className="size-5 shrink-0 text-link" strokeWidth={1.8} aria-hidden />
-      <span className="min-w-0 py-2">{t("software.about", { name: software.name })}</span>
-      <button type="button" disabled={disabled} onClick={onOff} aria-label={off} title={off} className="grid size-11 shrink-0 place-items-center rounded-md hover:bg-surface/60 disabled:opacity-50">
-        <X className="size-4.5" aria-hidden />
-      </button>
-    </p>
+    <div className="@container">
+      {/* With large letters the cross goes below the name, which then has the whole width. */}
+      <p className="flex w-fit max-w-full items-center gap-2.5 rounded-md bg-brand-soft pl-3 font-semibold [overflow-wrap:anywhere] @max-[11rem]:flex-wrap @max-[11rem]:gap-y-0">
+        <Picture className="size-5 shrink-0 text-link @max-[11rem]:mt-2" strokeWidth={1.8} aria-hidden />
+        <span className="min-w-0 py-2 hyphens-auto @max-[11rem]:order-1 @max-[11rem]:basis-full @max-[11rem]:pt-0 @max-[11rem]:pr-3">{t("software.about", { name: software.name })}</span>
+        <button type="button" disabled={disabled} onClick={onOff} aria-label={off} title={off} className="grid size-11 @max-[11rem]:ml-auto shrink-0 place-items-center rounded-md hover:bg-surface/60 disabled:opacity-50">
+          <X className="size-4.5" aria-hidden />
+        </button>
+      </p>
+    </div>
   );
 }
 

@@ -1,11 +1,11 @@
-import { Alert, ApiError, Button, ConfirmDialog, Dialog, Field, Input, Select, Switch, cx, del, hasRole, intoSight, patch, post, refreshLive, setLive, useErrorText, useLive, useSaving, useSession } from "@rond/ui";
+import { Alert, ApiError, Button, ConfirmDialog, Dialog, Field, Input, Select, Switch, cx, del, get, hasRole, intoSight, patch, post, refreshLive, setLive, useErrorText, useLive, useSaving, useSession } from "@rond/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ICONS, MAX, type Software } from "../../shared/software/contract";
 import type { Category } from "../contract";
 import { addressOf } from "../handbook/links";
 import { useNameOf } from "../tickets/parts";
-import { SOFTWARE } from "./ideas";
+import { SOFTWARE, isAdded } from "./ideas";
 import { PICTURES } from "./parts";
 
 type Values = Pick<Software, "name" | "about" | "icon" | "url" | "categoryId" | "archived">;
@@ -38,7 +38,15 @@ export function SoftwareDialog({ software, onClose }: { software: Software | nul
     void save(async () => {
       const { archived: _, ...fresh } = now;
       const values = { ...(software ? changed : fresh), ...(changed.url !== undefined && { url: changed.url.trim() && addressOf(changed.url) }) };
-      if (!software || Object.keys(values).length) show(await (software ? patch(`${SOFTWARE}/${software.id}`, values) : post(SOFTWARE, values)));
+      if (software) return void (Object.keys(values).length && show(await patch(`${SOFTWARE}/${software.id}`, values)), onClose());
+      try {
+        show(await post(SOFTWARE, values));
+      } catch (error) {
+        // The press before this one can have worked, and only its answer got lost.
+        const list = error instanceof ApiError && error.code === "software_name_taken" ? await get<{ software: Software[] }>(SOFTWARE) : null;
+        if (!list || !isAdded(list.software, { ...fresh, ...values })) throw error;
+        show(list);
+      }
       onClose();
     });
   };

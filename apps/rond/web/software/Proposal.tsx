@@ -1,18 +1,19 @@
-import { Button, ConfirmDialog, Dialog, LoadFailed, Loading, Ring, cx, del, post } from "@rond/ui";
+import { Button, ConfirmDialog, Dialog, LoadFailed, Loading, Ring, Textarea, cx, del, post, useSending } from "@rond/ui";
 import { Lightbulb, PencilRuler } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatDay, today } from "../../shared/projects/days";
 import type { Proposal as Full, ProposalRow } from "../../shared/software/contract";
 import { OpenLink, Problems, useOpened } from "../projects/parts";
 import { change, useOne, useRun, type Step } from "../projects/store";
-import { Talk } from "../projects/Talk";
+import { EMPTY as NO_COMMENT, Talk } from "../projects/Talk";
 import { Gallery } from "../screenshots/Gallery";
+import { pictures } from "../screenshots/pictures";
 import { Text } from "../tickets/Thread";
-import { Approve, Decline } from "./Decide";
+import { Approve, Decline, EMPTY as NOTHING, draftOf } from "./Decide";
 import { PROPOSALS, followIdeas, proposalUrl } from "./ideas";
 import { SoftwareChip, Tile, Votes, useBy } from "./parts";
-import { ChangeProposal } from "./ProposalForm";
+import { ChangeProposal, EMPTY as UNCHANGED } from "./ProposalForm";
 
 const DAY = (iso: string, language: string) => formatDay(today(new Date(iso)), language);
 
@@ -48,7 +49,13 @@ interface Props {
 function Proposal({ proposal: p, full, failed, onRetry, talk, onClose }: Props) {
   const { t, i18n } = useTranslation();
   const by = useBy();
-  const [open, setOpen] = useState<"approve" | "decline" | "change" | "remove" | null>(null);
+  const [open, setOpen] = useState<"change" | "remove" | null>(null);
+  // In the address, so Back closes only that one and leaves this one open.
+  const [approve, decline] = [useOpened("approve"), useOpened("decline")];
+  // A moment later than this one, or it would lie below it when both open at once, such as after a reload.
+  const [up, setUp] = useState(false);
+  useEffect(() => setUp(true), []);
+  const deciding = !up || !p.can.decide ? null : approve.id === p.id ? "approve" : decline.id === p.id ? "decline" : null;
   const { run: start, problems, close: closeProblem } = useRun();
   const run = (step: Step<ProposalRow, Full>) => start(step, p.title, t("projects.notSaved", { name: p.title }));
   const close = () => setOpen(null);
@@ -56,12 +63,11 @@ function Proposal({ proposal: p, full, failed, onRetry, talk, onClose }: Props) 
   const waits = p.state === "open";
   // Decided from here, the buttons are gone and the news is at the top: the focus and the page go there.
   const news = useRef<HTMLDivElement>(null);
-  const before = useRef(p.state);
+  const before = useRef({ state: p.state, deciding });
   useEffect(() => {
-    if (before.current === p.state) return;
-    before.current = p.state;
-    if (open) requestAnimationFrame(() => (news.current?.focus({ preventScroll: true }), news.current?.scrollIntoView({ block: "nearest" })));
-  }, [p.state]);
+    if (before.current.deciding && !deciding && before.current.state !== p.state) requestAnimationFrame(() => (news.current?.focus({ preventScroll: true }), news.current?.scrollIntoView({ block: "nearest" })));
+    if (!before.current.deciding || !deciding) before.current = { state: p.state, deciding };
+  }, [deciding, p.state]);
   return (
     <Dialog
       wide="full"
@@ -78,8 +84,8 @@ function Proposal({ proposal: p, full, failed, onRetry, talk, onClose }: Props) 
       footer={
         <>
           <Button variant="secondary" onClick={onClose} className="mr-auto">{t("common.close")}</Button>
-          {p.can.decide && waits && <Button variant="secondary" onClick={() => setOpen("decline")}>{t("ideas.decline.button")}</Button>}
-          {p.can.decide && waits && <Button onClick={() => setOpen("approve")}>{t("ideas.approve.button")}</Button>}
+          {p.can.decide && waits && <Button variant="secondary" onClick={() => decline.open(p.id)}>{t("ideas.decline.button")}</Button>}
+          {p.can.decide && waits && <Button onClick={() => approve.open(p.id)}>{t("ideas.approve.button")}</Button>}
           {p.can.decide && p.state === "declined" && <Button variant="secondary" onClick={() => run({ on: PROPOSALS, call: () => post<Full>(`${proposalUrl(p.id)}/reopen`) })}>{t("ideas.reopen")}</Button>}
         </>
       }
@@ -115,8 +121,8 @@ function Proposal({ proposal: p, full, failed, onRetry, talk, onClose }: Props) 
         </div>
         <Talk about={{ on: PROPOSALS, url: proposalUrl(p.id), draft: `comment.proposal.${p.id}`, open: { idea: p.id }, title: p.title, erase: p.can.erase }} comments={full?.comments} failed={failed} onRetry={onRetry} here={talk} />
       </div>
-      {open === "approve" && <Approve proposal={p} onClose={close} />}
-      {open === "decline" && <Decline proposal={p} onClose={close} />}
+      {deciding === "approve" && <Approve proposal={p} onClose={approve.close} onDrop={approve.drop} />}
+      {deciding === "decline" && <Decline proposal={p} onClose={decline.close} onDrop={decline.drop} />}
       {open === "change" && full && <ChangeProposal proposal={{ ...full, can: p.can }} onClose={close} />}
       {open === "remove" && (
         <ConfirmDialog title={t("projects.form.deleteTitle", { name: p.title })} action={t("common.delete")} onClose={close} onConfirm={async () => (await change({ on: PROPOSALS, call: async () => (await del(proposalUrl(p.id)), { gone: p.id }) }), followIdeas(), onClose())}>
@@ -124,6 +130,24 @@ function Proposal({ proposal: p, full, failed, onRetry, talk, onClose }: Props) 
         </ConfirmDialog>
       )}
     </Dialog>
+  );
+}
+
+/** What somebody typed about something that was deleted meanwhile: to copy, because it cannot go anywhere any more. */
+function Unsent({ id }: { id: number }) {
+  const { t } = useTranslation();
+  const field = useId();
+  const comment = useSending(`comment.proposal.${id}`, NO_COMMENT, pictures).draft;
+  const changed = useSending(`proposal.${id}`, UNCHANGED, pictures).draft;
+  const approve = useSending(draftOf("approve", id), NOTHING, pictures).draft;
+  const decline = useSending(draftOf("decline", id), NOTHING, pictures).draft;
+  const words = [comment.body, ...(changed.began ? [changed.title, changed.why, changed.what] : []), approve.name, approve.about, approve.answer, decline.answer].filter((one) => one?.trim()).join("\n\n");
+  if (!words) return null;
+  return (
+    <div className="mt-5">
+      <label htmlFor={field} className="mb-1.5 block font-semibold">{t("ideas.unsent")}</label>
+      <Textarea id={field} readOnly value={words} onFocus={(e) => e.target.select()} />
+    </div>
   );
 }
 
@@ -138,7 +162,7 @@ export function OpenedProposal({ proposals }: { proposals: ProposalRow[] }) {
   if (!gone && !failed) return null; // on its way
   return (
     <Dialog title={t(gone ? "ideas.missing" : "say.title")} onClose={close} footer={<Button variant="secondary" onClick={close} data-autofocus>{t("common.close")}</Button>}>
-      {gone ? t("ideas.missingText") : <LoadFailed onRetry={refresh} />}
+      {gone ? <>{t("ideas.missingText")}{id > 0 && <Unsent id={id} />}</> : <LoadFailed onRetry={refresh} />}
     </Dialog>
   );
 }

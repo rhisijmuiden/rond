@@ -2,24 +2,17 @@ import { Alert, Button, Dialog, Field, Input, Reason, Ring, Textarea, intoSight,
 import { UsersRound } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { MAX, type Picture, type Proposal, type ProposalKind, type SoftwareName } from "../../shared/software/contract";
+import { MAX, type Proposal, type ProposalKind, type SoftwareName } from "../../shared/software/contract";
 import { change } from "../projects/store";
 import { Screenshots } from "../screenshots/Screenshots";
 import { pictures } from "../screenshots/pictures";
-import { PROPOSALS, followIdeas, proposalUrl } from "./ideas";
+import { PROPOSALS, followIdeas, goOn, proposalUrl, type Changing } from "./ideas";
 import { SoftwareField, useChoices } from "./parts";
 
-interface Draft {
-  title: string;
-  why: string;
-  what: string;
-  softwareId: number | null;
-  attachments: Picture[];
-  /** Only while something that is there already is being changed: how it was when that began. */
-  before: string | null;
-}
+/** A new one has nothing in `began`. */
+type Draft = Changing;
 type Values = Pick<Draft, "title" | "why" | "what" | "softwareId">;
-const EMPTY: Draft = { title: "", why: "", what: "", softwareId: null, attachments: [], before: null };
+export const EMPTY: Draft = { title: "", why: "", what: "", softwareId: null, attachments: [], began: null, meanwhile: false };
 
 interface FieldsProps {
   kind: ProposalKind;
@@ -72,6 +65,7 @@ function Fields({ kind, form, heading, action, software, tooLate, onClose, onSen
       }
     >
       <div ref={box} className="space-y-5">
+        {draft.meanwhile && !tooLate && <Alert tone="info">{t("ideas.meanwhile")}</Alert>}
         <Field label={t(`ideas.form.title.${kind}`)} error={tried && wrong.title}>
           {(f) => <Input {...f} readOnly={!!phase} autoComplete="off" value={draft.title} placeholder={t(`ideas.form.example.${kind}`)} onChange={(e) => set({ title: e.target.value })} />}
         </Field>
@@ -102,18 +96,23 @@ function Fields({ kind, form, heading, action, software, tooLate, onClose, onSen
 
 interface NewProps {
   kind: ProposalKind;
-  /** It begins with this one. */
+  /** It begins with this one: once, because after that it is up to them. */
   software: number | null;
+  onBegun: () => void;
   onClose: () => void;
   /** It is in, and they have read that. With `look` they want to see it. */
   onMade: (id: number, look: boolean) => void;
 }
 /** What somebody typed is there again when they come back, until it is sent. */
-export function NewProposal({ kind, software, onClose, onMade }: NewProps) {
+export function NewProposal({ kind, software, onBegun, onClose, onMade }: NewProps) {
   const { t } = useTranslation();
   const form = useSending<Draft, Proposal>(`proposal.${kind}`, EMPTY, pictures);
   const { sent } = form;
-  useEffect(() => void (software && form.change({ softwareId: software })), [software]);
+  useEffect(() => {
+    if (!software) return;
+    form.change({ softwareId: software });
+    onBegun();
+  }, [software]);
   if (sent) {
     const close = (look: boolean) => () => (form.seen(), onMade(sent.id, look));
     return (
@@ -153,23 +152,22 @@ export function NewProposal({ kind, software, onClose, onMade }: NewProps) {
 
 /** A picture that is in it already only goes when the change is saved, not when somebody takes it off here. */
 const kept = { ...pictures, remove: () => undefined };
-const valuesOf = (p: Proposal): Values => ({ title: p.title, why: p.why, what: p.what, softwareId: p.software?.id ?? null });
 
 export function ChangeProposal({ proposal: p, onClose }: { proposal: Proposal; onClose: () => void }) {
   const { t } = useTranslation();
   const form = useSending<Draft, Proposal>(`proposal.${p.id}`, EMPTY, kept);
-  const { draft, sent } = form;
+  const { draft, phase, sent } = form;
   // It can have been left halfway, such as by a phone that threw the page away. Then it goes on with that.
-  useEffect(() => void (draft.before === null && form.change({ ...valuesOf(p), attachments: p.pictures, before: JSON.stringify([valuesOf(p), p.pictures.map(({ id }) => id)]) })), []);
+  useEffect(() => void (!phase && !sent && form.change(goOn(draft, p, MAX.pictures))), [p.version, phase]);
   useEffect(() => void (sent && (form.seen(), onClose())), [sent]);
-  if (draft.before === null) return null;
-  const [was, had] = JSON.parse(draft.before) as [Values, string[]];
+  const { began } = draft;
+  if (!began) return null;
   const send = (values: Values) =>
     void form.send({
       // Only what is different, so nobody undoes what somebody else did meanwhile.
       post: (ids) => {
-        const fields = Object.fromEntries(Object.entries(values).filter(([key, value]) => was[key as keyof Values] !== value));
-        const all = { ...fields, ...(ids.join() !== had.join() && { attachmentIds: ids }) };
+        const fields = Object.fromEntries(Object.entries(values).filter(([key, value]) => began[key as keyof Values] !== value));
+        const all = { ...fields, ...(ids.join() !== began.pictures.join() && { attachmentIds: ids }) };
         return change({ on: PROPOSALS, call: async () => (Object.keys(all).length ? patch<Proposal>(proposalUrl(p.id), all) : p) });
       },
       onSent: followIdeas,

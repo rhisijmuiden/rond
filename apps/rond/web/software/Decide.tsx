@@ -1,26 +1,29 @@
-import { ApiError, Field, Input, LoadFailed, Loading, Pill, Textarea, get, post, setLive, useLive, useSession } from "@rond/ui";
-import { useEffect, useState, type ReactNode } from "react";
+import { ApiError, Alert, Button, Dialog, Field, Input, LoadFailed, Loading, Pill, Reason, Textarea, get, intoSight, post, setLive, useLive, useSending, useSession } from "@rond/ui";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { COLUMNS, type Column } from "../../shared/projects/places";
 import { MAX, type Proposal, type ProposalRow } from "../../shared/software/contract";
-import { ABOUT, Form, NAME } from "../projects/form";
+import type { Attachment } from "../contract";
+import { ABOUT, NAME } from "../projects/form";
+import { change } from "../projects/store";
 import { Gallery } from "../screenshots/Gallery";
+import { pictures } from "../screenshots/pictures";
 import { Text } from "../tickets/Thread";
-import { PROPOSALS, followIdeas, proposalUrl, shorten } from "./ideas";
+import { PROPOSALS, followIdeas, isRefusal, proposalUrl, shorten, standing, type Way } from "./ideas";
 import { SoftwareChip } from "./parts";
+
+/** What a lead typed is kept until it was sent or cancelled, as an answer in a ticket. There are no pictures in it. */
+export const EMPTY = { attachments: [] as Attachment[], /** null: not touched, so it is what the idea says. */ name: null as string | null, about: null as string | null, column: "later" as Column, answer: "", /** It was pressed, and the server did not refuse it. */ tried: false };
+export const draftOf = (way: Way, id: number) => `decide.${way}.${id}`;
 
 interface Props {
   proposal: ProposalRow;
   /** From the list, where nobody saw the pictures yet: then they stand here. */
   pictures?: boolean;
   onClose: () => void;
+  /** Away with it without going back: there is nothing to decide. */
+  onDrop: () => void;
   onDone?: () => void;
-}
-
-/** Somebody else can decide while the form is open. */
-function useTooLate({ state }: ProposalRow) {
-  const { t } = useTranslation();
-  return state === "open" ? undefined : t(`ideas.tooLate.${state}`);
 }
 
 /** Who hears it. null: nobody else, because it is your own or the account is gone. */
@@ -33,15 +36,47 @@ function useOther({ author }: ProposalRow) {
  * What they decide about, as it was when the form opened. When whoever sent it in changed it meanwhile nothing is
  * decided: then the new text is here (`changed`), and the next press is about that.
  */
-function useSeen(id: number) {
-  const url = proposalUrl(id);
-  const { data, error, refresh } = useLive<Proposal>(url);
+function useDecision(way: Way, { proposal: p, onClose, onDrop, onDone }: Props) {
+  const url = proposalUrl(p.id);
+  const { data, error: notLoaded, refresh } = useLive<Proposal>(url);
   const [seen, setSeen] = useState(data);
   const [changed, setChanged] = useState(false);
   useEffect(() => void (data && setSeen((now) => now ?? data)), [data]);
-  const decide = (way: "approve" | "decline", values: object) =>
-    seen &&
-    (async () => {
+  const form = useSending<typeof EMPTY, Proposal>(draftOf(way, p.id), EMPTY, pictures);
+  const { draft, phase, error, sent } = form;
+  const stands = phase || sent ? "open" : standing(p.state, way, { tried: draft.tried, error });
+
+  const forget = () => {
+    form.callOff();
+    form.change(EMPTY);
+  };
+  /** It closes only once: going back twice would leave the page. */
+  const closing = useRef(false);
+  const finished = !!sent || stands === "worked";
+  useEffect(() => {
+    if (!finished || closing.current) return;
+    closing.current = true;
+    if (sent) form.seen();
+    else forget();
+    followIdeas();
+    onDone?.();
+    onClose();
+  }, [finished]);
+  // Such as with Forward, after it was decided here: then there is nothing to read.
+  useEffect(() => {
+    if (stands !== "late" || draft.name !== null || draft.about !== null || draft.answer) return;
+    closing.current = true;
+    onDrop();
+  }, []);
+  // For who is signed out it stays: the line that tells them is kept along with it.
+  useEffect(() => {
+    if (isRefusal(error) && (error as ApiError).status !== 401) form.change({ tried: false });
+  }, [error]);
+
+  const decide = (values: object) => {
+    if (phase || !seen || stands !== "open") return;
+    form.change({ tried: true });
+    const call = async () => {
       try {
         return await post<Proposal>(`${url}/${way}`, { ...values, version: seen.version });
       } catch (error) {
@@ -53,9 +88,18 @@ function useSeen(id: number) {
         }
         throw error;
       }
+    };
+    void form.send({
+      post: () => change({ on: PROPOSALS, call }),
+      onSent: followIdeas,
+      outcome: () => ({ text: `ideas.${way}.done`, to: `/say?idea=${p.id}`, link: "projects.look" }),
+      title: p.title,
+      page: `/say?idea=${p.id}&${way}=${p.id}`,
+      failed: { text: "sending.notDone", link: "ideas.sent.back" },
     });
-  const waiting: ReactNode = !seen && (error ? <LoadFailed onRetry={refresh} /> : <Loading />);
-  return { seen, waiting, decide, now: changed && seen ? <Now proposal={seen} /> : null };
+  };
+  const waiting: ReactNode = !seen && (notLoaded ? <LoadFailed onRetry={refresh} /> : <Loading />);
+  return { form, seen, waiting, decide, forget, late: stands === "late" && !closing.current, now: changed && seen ? <Now proposal={seen} /> : null };
 }
 
 /** How it reads since it was changed. The line below it says that it was. */
@@ -73,64 +117,87 @@ function Now({ proposal: p }: { proposal: Proposal }) {
   );
 }
 
+/** The dialog around the fields. Only Cancel throws away what was typed. */
+function Frame({ way, state, decision, onSubmit, onClose, children }: { way: Way; state: ProposalRow["state"]; decision: ReturnType<typeof useDecision>; onSubmit: () => void; onClose: () => void; children: ReactNode }) {
+  const { t } = useTranslation();
+  const { form, late, now, waiting, forget } = decision;
+  const busy = !!form.phase;
+  return (
+    <Dialog
+      title={t(`ideas.${way}.title`)}
+      busy={busy}
+      onClose={onClose}
+      onSubmit={onSubmit}
+      footer={
+        <>
+          <Button variant="secondary" disabled={busy} onClick={() => (late || forget(), onClose())}>{t(late ? "common.close" : "common.cancel")}</Button>
+          {!late && <Button type="submit" loading={busy}>{t(`ideas.${way}.button`)}</Button>}
+        </>
+      }
+    >
+      <div className="space-y-5">
+        {children}
+        {now}
+        {waiting}
+        {late ? <Alert ref={intoSight} tone="warn">{t(`ideas.tooLate.${state}`)}</Alert> : !!form.error && <Reason form={form} />}
+      </div>
+    </Dialog>
+  );
+}
+
 /** It becomes a project that everybody sees, with the words that stand here. */
-export function Approve({ proposal: p, pictures, onClose, onDone }: Props) {
+export function Approve(props: Props) {
+  const { proposal: p, pictures, onClose } = props;
   const { t } = useTranslation();
   const other = useOther(p);
-  const { seen, waiting, decide, now } = useSeen(p.id);
-  /** null: not touched, so it is what the idea says. */
-  const [typedName, setName] = useState<string | null>(null);
-  const [typedAbout, setAbout] = useState<string | null>(null);
-  const [answer, setAnswer] = useState("");
-  const [column, setColumn] = useState<Column>("later");
+  const decision = useDecision("approve", props);
+  const { form, seen, now } = decision;
+  const { draft, change: set, phase } = form;
   const [missing, setMissing] = useState(false);
   const { title, why } = seen ?? p;
-  const name = typedName ?? title;
-  const about = typedAbout ?? shorten(why, ABOUT);
-  const work = () => {
+  const name = draft.name ?? title;
+  const about = draft.about ?? shorten(why, ABOUT);
+  const submit = () => {
     setMissing(!name.trim());
-    return (name.trim() && decide("approve", { name: name.trim(), about: about.trim(), column, answer: answer.trim() })) || null;
+    if (name.trim()) decision.decide({ name: name.trim(), about: about.trim(), column: draft.column, answer: draft.answer.trim() });
   };
   return (
-    <Form on={PROPOSALS} title={t("ideas.approve.title")} action={t("ideas.approve.button")} tooLate={useTooLate(p)} onClose={onClose} work={work} onDone={() => (followIdeas(), onDone?.())}>
+    <Frame way="approve" state={p.state} decision={decision} onSubmit={submit} onClose={onClose}>
       <p>{t("ideas.approve.text")}</p>
-      <Field label={t("projects.form.name")} error={missing && t("projects.needName")}>{(f) => <Input {...f} value={name} maxLength={NAME} onChange={(e) => (setName(e.target.value), setMissing(false))} />}</Field>
-      <Field label={t("projects.form.about")} hint={t(why.length > ABOUT ? "ideas.approve.cut" : "projects.form.aboutHint")} optional>{(f) => <Textarea {...f} value={about} maxLength={ABOUT} onChange={(e) => setAbout(e.target.value)} />}</Field>
+      <Field label={t("projects.form.name")} error={missing && t("projects.needName")}>{(f) => <Input {...f} readOnly={!!phase} value={name} maxLength={NAME} onChange={(e) => (set({ name: e.target.value }), setMissing(false))} />}</Field>
+      <Field label={t("projects.form.about")} hint={t(why.length > ABOUT ? "ideas.approve.cut" : "projects.form.aboutHint")} optional>{(f) => <Textarea {...f} readOnly={!!phase} value={about} maxLength={ABOUT} onChange={(e) => set({ about: e.target.value })} />}</Field>
       {pictures && !now && !!seen?.pictures.length && <Gallery attachments={seen.pictures} />}
       <div role="group" aria-label={t("ideas.approve.column")}>
         <p className="mb-1.5 font-semibold">{t("ideas.approve.column")}</p>
-        <div className="flex flex-wrap gap-1.5">{COLUMNS.map((c) => <Pill key={c} on={c === column} onClick={() => setColumn(c)} className="min-h-11">{t(`projects.column.${c}`)}</Pill>)}</div>
-        <p aria-live="polite" className="mt-1.5 text-small text-muted first-letter:uppercase">{t(`projects.hint.${column}`)}</p>
+        <div className="flex flex-wrap gap-1.5">{COLUMNS.map((c) => <Pill key={c} on={c === draft.column} onClick={() => set({ column: c })} className="min-h-11">{t(`projects.column.${c}`)}</Pill>)}</div>
+        <p aria-live="polite" className="mt-1.5 text-small text-muted first-letter:uppercase">{t(`projects.hint.${draft.column}`)}</p>
       </div>
       <Field label={other ? t("ideas.approve.word", { name: other.name }) : t("ideas.approve.wordAll")} hint={t("ideas.approve.wordHint")} optional>
-        {(f) => <Textarea {...f} value={answer} maxLength={MAX.answer} onChange={(e) => setAnswer(e.target.value)} />}
+        {(f) => <Textarea {...f} readOnly={!!phase} value={draft.answer} maxLength={MAX.answer} onChange={(e) => set({ answer: e.target.value })} />}
       </Field>
-      {now}
-      {waiting}
-    </Form>
+    </Frame>
   );
 }
 
 /** Never without a word to who sent it in. */
-export function Decline({ proposal: p, onClose, onDone }: Props) {
+export function Decline(props: Props) {
+  const { proposal: p, onClose } = props;
   const { t } = useTranslation();
   const other = useOther(p);
-  const { seen, waiting, decide, now } = useSeen(p.id);
-  const [answer, setAnswer] = useState("");
+  const decision = useDecision("decline", props);
+  const { draft, change: set, phase } = decision.form;
   const [missing, setMissing] = useState(false);
-  const words = answer.trim();
-  const work = () => {
+  const words = draft.answer.trim();
+  const submit = () => {
     setMissing(!words);
-    return (words && decide("decline", { answer: words })) || null;
+    if (words) decision.decide({ answer: words });
   };
   return (
-    <Form on={PROPOSALS} title={t("ideas.decline.title")} action={t("ideas.decline.button")} tooLate={useTooLate(p)} onClose={onClose} work={work} onDone={() => (followIdeas(), onDone?.())}>
-      <p className="font-semibold">{(seen ?? p).title}</p>
+    <Frame way="decline" state={p.state} decision={decision} onSubmit={submit} onClose={onClose}>
+      <p className="font-semibold">{(decision.seen ?? p).title}</p>
       <Field label={other ? t("ideas.decline.word", { name: other.name }) : t("ideas.decline.why")} hint={t("ideas.decline.hint")} error={missing && t("ideas.decline.empty")}>
-        {(f) => <Textarea {...f} value={answer} maxLength={MAX.answer} onChange={(e) => (setAnswer(e.target.value), setMissing(false))} />}
+        {(f) => <Textarea {...f} readOnly={!!phase} value={draft.answer} maxLength={MAX.answer} onChange={(e) => (set({ answer: e.target.value }), setMissing(false))} />}
       </Field>
-      {now}
-      {waiting}
-    </Form>
+    </Frame>
   );
 }

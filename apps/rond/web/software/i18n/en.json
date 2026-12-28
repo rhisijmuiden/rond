@@ -79,7 +79,8 @@
       "title": "Ideas from colleagues",
       "text": "Do you find it useful? Once approved, an idea becomes a project.",
       "none": "No idea is waiting right now. Do you have one? Send it in, so everyone can vote on it.",
-      "noneAbout": "No idea about {{name}} is waiting right now. Do you have one? Send it in."
+      "noneAbout": "No idea about {{name}} is waiting right now. Do you have one? Send it in.",
+      "noneOld": "No idea about {{name}} is waiting now."
     },
     "vote": {
       "up": "Useful",
@@ -148,13 +149,14 @@
       "word": "What do you want to say to {{name}}?",
       "why": "Why not?",
       "hint": "Keep it friendly: everyone can read this.",
-      "empty": "Write something with it. That is only kind."
+      "empty": "Write something with it. That is only kind.",
+      "done": "‘{{title}}’ is now under Decided."
     },
     "reopen": "Open again",
     "now": "This is what it says now",
     "tooLate": {
-      "approved": "Somebody else has just approved this. There is nothing left to do.",
-      "declined": "Somebody else has just decided not to do this. Do you want it anyway? Then open it again first.",
+      "approved": "This has just been approved. There is nothing left to do.",
+      "declined": "It has just been decided not to do this. Do you want it anyway? Then open it again first.",
       "change": "This has just been decided, so it cannot be changed any more. Your text is still here, in case you want to copy it."
     },
     "decided": {
@@ -164,18 +166,26 @@
       "approved": "This was approved",
       "project": "Approved. It is a project on the board now:",
       "declined": "We will not do this",
-      "became": "Now a project:"
+      "became": "Now a project:",
+      "news": {
+        "idea": "Your idea ‘{{title}}’ has been decided on",
+        "plan": "Your plan ‘{{title}}’ has been decided on"
+      }
     },
     "deleteText": "The text, the pictures, the votes and the comments will be gone. This cannot be undone.",
     "deleteProject": "The project just stays.",
     "missing": "This is not here any more",
-    "missingText": "This idea or plan was deleted."
+    "missingText": "This idea or plan was deleted.",
+    "new": "New",
+    "meanwhile": "This was changed meanwhile. What you typed is still here. The rest is as it is now.",
+    "unsent": "This is what you typed. You can still copy it."
   },
   "errors": {
     "software_name_taken": "This name is in the list already. Look under Not in use any more as well.",
     "software_unknown": "This software is not there any more. Take it off or choose another one.",
-    "proposal_decided": "Somebody else has just decided about this.",
+    "proposal_decided": "This has just been decided.",
     "too_many_ideas": "You have already sent in a lot of ideas. Your text stays here: try again later.",
-    "proposal_changed": "This was just changed, so nothing has been decided yet. The new text is above. Still right? Then press once more."
+    "proposal_changed": "This was just changed, so nothing has been decided yet. The new text is above. Still right? Then press once more.",
+    "vote_late": "Your vote does not count: this has just been decided."
   }
 }

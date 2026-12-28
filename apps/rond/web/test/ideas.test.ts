@@ -19,7 +19,7 @@ const asked: unknown[][] = [];
 const again: string[] = [];
 Object.assign(globalThis, { live, asked, again });
 const answerWith = (answer: () => Promise<unknown>) => Object.assign(globalThis, { answer });
-const { PROPOSALS, inOrderOf, shorten, stay, vote } = await import("../software/ideas");
+const { PROPOSALS, begin, goOn, inOrderOf, isAdded, shorten, standing, stay, vote } = await import("../software/ideas");
 const { change } = await import("../projects/store");
 
 const [noor, milan] = [{ id: 1, name: "Noor" }, { id: 2, name: "Milan" }];
@@ -77,4 +77,56 @@ test("a long text becomes shorter at a whole word", () => {
   assert.equal(shorten("One calendar for all", 13), "One calendar…");
   assert.equal(shorten("x".repeat(30), 10), `${"x".repeat(9)}…`, "without a space there is nothing better");
   for (let max = 2; max < 20; max++) assert.ok(shorten("One calendar for all", max).length <= max);
+});
+
+const refused = async (code: string, status = 409) => {
+  const { ApiError } = (await import("@rond/ui")) as unknown as { ApiError: new (status: number, code: string) => Error };
+  return new ApiError(status, code);
+};
+
+test("a vote that comes too late has words of its own, and another refusal keeps its own", async () => {
+  answerWith(async () => Promise.reject(await refused("proposal_decided")));
+  await assert.rejects(change(vote(idea(1), "up")), { code: "vote_late" });
+  answerWith(async () => Promise.reject(await refused("not_found", 404)));
+  await assert.rejects(change(vote(idea(1), "up")), { code: "not_found" });
+});
+
+test("a decision whose answer got lost worked, and nothing else counts as that", async () => {
+  const lost = { tried: true, error: await refused("no_answer", 0) };
+  assert.equal(standing("open", "approve", lost), "open");
+  assert.equal(standing("approved", "approve", lost), "worked");
+  assert.equal(standing("declined", "decline", lost), "worked");
+  assert.equal(standing("declined", "approve", lost), "late");
+  assert.equal(standing("approved", "approve", { tried: false, error: null }), "late", "nothing was pressed here");
+  assert.equal(standing("approved", "approve", { tried: true, error: await refused("proposal_changed") }), "late", "the server said no");
+  assert.equal(standing("approved", "approve", { tried: true, error: null }), "worked", "the page was loaded again meanwhile");
+});
+
+const picture = (id: string) => ({ id, name: id, width: 1, height: 1 });
+const ids = (all: { id: string }[]) => all.map(({ id }) => id).join();
+
+test("a change left halfway goes on with the newest version", () => {
+  const first: Proposal = { ...full(idea(1, { why: "Old" })), pictures: [picture("a"), picture("b")] };
+  const draft = { ...begin(first), title: "Mine", attachments: [picture("a"), picture("b"), picture("new")] };
+  assert.equal(goOn(draft, first, 6), draft, "the same version: nothing to do");
+  const now = goOn(draft, { ...first, version: "2", why: "Theirs", pictures: [picture("b"), picture("c")] }, 6);
+  assert.deepEqual([now.title, now.why, ids(now.attachments), now.meanwhile], ["Mine", "Theirs", "b,c,new", true]);
+  assert.deepEqual([now.began!.version, now.began!.why, now.began!.pictures], ["2", "Theirs", ["b", "c"]], "what is sent is what differs from now");
+  assert.equal(ids(goOn(draft, { ...first, version: "2", pictures: [picture("b"), picture("c")] }, 2).attachments), "b,c", "never more than fit");
+});
+
+test("after an answer that got lost, somebody hears nothing about their own change", () => {
+  const first: Proposal = { ...full(idea(1, { why: "Old" })), pictures: [picture("a")] };
+  const draft = { ...begin(first), why: "Mine", attachments: [picture("a"), picture("new")] };
+  const now = goOn(draft, { ...first, version: "2", why: "Mine", pictures: [picture("a"), picture("new")] }, 6);
+  assert.deepEqual([now.why, ids(now.attachments), now.meanwhile], ["Mine", "a,new", false]);
+});
+
+test("software is there already only when all of it is the same", () => {
+  const one = { id: 1, name: "Planner", about: "For tv", icon: "tv" as const, url: "https://planner.example.com/", archived: false, categoryId: 5, goesTo: [], bugs: 0, ideas: 0 };
+  const mine = { name: " Planner ", about: "For  tv", icon: "tv" as const, url: "https://planner.example.com", categoryId: 5 };
+  assert.ok(isAdded([one], mine));
+  assert.ok(!isAdded([one], { ...mine, about: "" }));
+  assert.ok(!isAdded([one], { ...mine, categoryId: null }));
+  assert.ok(!isAdded([{ ...one, archived: true }], mine));
 });

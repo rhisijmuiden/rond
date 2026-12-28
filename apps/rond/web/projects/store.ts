@@ -71,6 +71,8 @@ session.watch(() => {
 
 /** Whether it may have worked all the same. */
 export const isUnsure = (error: unknown) => error instanceof ApiError && error.code === "no_answer";
+/** Its own text says how it ended, so in front of that there is only what it is about. */
+export const saysItself = (error: unknown) => isUnsure(error) || (error instanceof ApiError && error.code === "vote_late");
 /** The answer, or an error when there is none in time: `giveUp` hears that first. What comes in after that is only a reason to look again. */
 function inTime<A>(url: string, call: () => Promise<A>, giveUp: () => void): Promise<A> {
   return new Promise((resolve, reject) => {
@@ -166,7 +168,7 @@ export function useRun() {
     void change(step).catch((error) => {
       keepLost(me, name, error);
       if (here.current) add({ name, text, error });
-      else if (session.get().user?.id === me) tell({ form: `project.${name}`, title: name, text: isUnsure(error) ? "sending.unsure" : "sending.notDone", error });
+      else if (session.get().user?.id === me) tell({ form: `project.${name}`, title: name, text: saysItself(error) ? "sending.unsure" : "sending.notDone", error });
     });
   };
   return { run, add, problems, close };
