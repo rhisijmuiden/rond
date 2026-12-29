@@ -19,7 +19,7 @@ const asked: unknown[][] = [];
 const again: string[] = [];
 Object.assign(globalThis, { live, asked, again });
 const answerWith = (answer: () => Promise<unknown>) => Object.assign(globalThis, { answer });
-const { PROPOSALS, begin, goOn, inOrderOf, isAdded, shorten, standing, stay, vote } = await import("../software/ideas");
+const { PROPOSALS, begin, goOn, hasBegun, inOrderOf, isAdded, isAnother, shorten, standing, stay, vote } = await import("../software/ideas");
 const { change } = await import("../projects/store");
 
 const [noor, milan] = [{ id: 1, name: "Noor" }, { id: 2, name: "Milan" }];
@@ -100,6 +100,15 @@ test("a decision whose answer got lost worked, and nothing else counts as that",
   assert.equal(standing("approved", "approve", { tried: false, error: null }), "late", "nothing was pressed here");
   assert.equal(standing("approved", "approve", { tried: true, error: await refused("proposal_changed") }), "late", "the server said no");
   assert.equal(standing("approved", "approve", { tried: true, error: null }), "worked", "the page was loaded again meanwhile");
+});
+
+test("words of a lead that were kept do not hide that the idea is another one by now", () => {
+  const none = { name: null, about: null, answer: "" };
+  assert.equal(hasBegun(none), false);
+  for (const some of [{ name: "" }, { about: "Mine" }, { answer: "No" }]) assert.equal(hasBegun({ ...none, ...some }), true, "also when they made it empty");
+  assert.equal(isAnother({ version: null }, { version: "1" }), false, "they did not begin yet");
+  assert.equal(isAnother({ version: "1" }, { version: "1" }), false);
+  assert.equal(isAnother({ version: "1" }, { version: "2" }), true);
 });
 
 const picture = (id: string) => ({ id, name: id, width: 1, height: 1 });

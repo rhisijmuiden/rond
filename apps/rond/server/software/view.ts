@@ -107,8 +107,9 @@ export const countNews = (db: Db, me: SessionUser) => [...openProposals(db, me),
 
 const findProposal = (db: Db, me: SessionUser, id: number): ProposalRow | undefined => view(db, me, "WHERE p.id = :id", { id })[0];
 
+/** All of it: whoever writes both texts could find two with the same start, and change one for the other while a lead reads. */
 export const versionOf = ({ title, why, what, software, pictures }: Pick<Proposal, "title" | "why" | "what" | "software" | "pictures">) =>
-  createHash("sha256").update(JSON.stringify([title, why, what, software?.id, pictures.map((one) => one.id)])).digest("hex").slice(0, 16);
+  createHash("sha256").update(JSON.stringify([title, why, what, software?.id, pictures.map((one) => one.id)])).digest("hex");
 
 export function readProposal(db: Db, me: SessionUser, id: number): Proposal | undefined {
   const proposal = findProposal(db, me, id);
