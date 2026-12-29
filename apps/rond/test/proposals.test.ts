@@ -167,6 +167,7 @@ test("a full board: nothing is decided, and it can be approved when there is roo
 test("nobody decides about words or pictures that they did not see", async () => {
   const { id } = await idea(jan);
   const { version } = await read(lead, id);
+  assert.match(version, /^[0-9a-f]{64}$/, "all of it, so nobody can find two texts with the same one");
   await vote(jan, id, "up");
   await say(jan, id, "Please");
   assert.equal((await read(lead, id)).version, version, "a vote and a comment change nothing about it");

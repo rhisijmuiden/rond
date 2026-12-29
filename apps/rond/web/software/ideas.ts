@@ -66,6 +66,11 @@ export function standing(state: Decision, way: Way, { tried, error }: { tried: b
 /** The server said no, so nothing was done. */
 export const isRefusal = (error: unknown) => error instanceof ApiError && error.status >= 400 && error.status < 500;
 
+/** Words of a lead, kept for when they come back to it. */
+export const hasBegun = ({ name, about, answer }: { name: string | null; about: string | null; answer: string }) => name !== null || about !== null || !!answer;
+/** The idea is no longer the one that they began to decide about. */
+export const isAnother = ({ version }: { version: string | null }, now: Pick<Proposal, "version">) => !!version && version !== now.version;
+
 /** What somebody can change in an idea or a plan, and which version of it they had when they began. */
 export interface Changing {
   title: string;

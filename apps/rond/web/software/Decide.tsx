@@ -9,11 +9,11 @@ import { change } from "../projects/store";
 import { Gallery } from "../screenshots/Gallery";
 import { pictures } from "../screenshots/pictures";
 import { Text } from "../tickets/Thread";
-import { PROPOSALS, followIdeas, isRefusal, proposalUrl, shorten, standing, type Way } from "./ideas";
+import { PROPOSALS, followIdeas, hasBegun, isAnother, isRefusal, proposalUrl, shorten, standing, type Way } from "./ideas";
 import { SoftwareChip } from "./parts";
 
 /** What a lead typed is kept until it was sent or cancelled, as an answer in a ticket. There are no pictures in it. */
-export const EMPTY = { attachments: [] as Attachment[], /** null: not touched, so it is what the idea says. */ name: null as string | null, about: null as string | null, column: "later" as Column, answer: "", /** It was pressed, and the server did not refuse it. */ tried: false };
+export const EMPTY = { attachments: [] as Attachment[], /** null: not touched, so it is what the idea says. */ name: null as string | null, about: null as string | null, column: "later" as Column, answer: "", /** It was pressed, and the server did not refuse it. */ tried: false, /** Which text the lead was looking at when they began. null: they did not begin yet. */ version: null as string | null };
 export const draftOf = (way: Way, id: number) => `decide.${way}.${id}`;
 
 interface Props {
@@ -34,16 +34,19 @@ function useOther({ author }: ProposalRow) {
 
 /**
  * What they decide about, as it was when the form opened. When whoever sent it in changed it meanwhile nothing is
- * decided: then the new text is here (`changed`), and the next press is about that.
+ * decided: then the new text is here (`now`), and the next press is about that. That also goes for what was typed
+ * earlier and kept: the words of the lead hide that the idea is another one by now.
  */
 function useDecision(way: Way, { proposal: p, onClose, onDrop, onDone }: Props) {
   const url = proposalUrl(p.id);
   const { data, error: notLoaded, refresh } = useLive<Proposal>(url);
   const [seen, setSeen] = useState(data);
-  const [changed, setChanged] = useState(false);
   useEffect(() => void (data && setSeen((now) => now ?? data)), [data]);
   const form = useSending<typeof EMPTY, Proposal>(draftOf(way, p.id), EMPTY, pictures);
   const { draft, phase, error, sent } = form;
+  useEffect(() => {
+    if (seen && !draft.version && hasBegun(draft)) form.change({ version: seen.version });
+  }, [seen, draft]);
   const stands = phase || sent ? "open" : standing(p.state, way, { tried: draft.tried, error });
 
   const forget = () => {
@@ -64,7 +67,7 @@ function useDecision(way: Way, { proposal: p, onClose, onDrop, onDone }: Props) 
   }, [finished]);
   // Such as with Forward, after it was decided here: then there is nothing to read.
   useEffect(() => {
-    if (stands !== "late" || draft.name !== null || draft.about !== null || draft.answer) return;
+    if (stands !== "late" || hasBegun(draft)) return;
     closing.current = true;
     onDrop();
   }, []);
@@ -75,7 +78,7 @@ function useDecision(way: Way, { proposal: p, onClose, onDrop, onDone }: Props) 
 
   const decide = (values: object) => {
     if (phase || !seen || stands !== "open") return;
-    form.change({ tried: true });
+    form.change({ tried: true, version: draft.version ?? seen.version });
     const call = async () => {
       try {
         return await post<Proposal>(`${url}/${way}`, { ...values, version: seen.version });
@@ -84,7 +87,6 @@ function useDecision(way: Way, { proposal: p, onClose, onDrop, onDone }: Props) 
           const now = await get<Proposal>(url);
           setLive(url, now);
           setSeen(now);
-          setChanged(true);
         }
         throw error;
       }
@@ -99,7 +101,7 @@ function useDecision(way: Way, { proposal: p, onClose, onDrop, onDone }: Props) 
     });
   };
   const waiting: ReactNode = !seen && (notLoaded ? <LoadFailed onRetry={refresh} /> : <Loading />);
-  return { form, seen, waiting, decide, forget, late: stands === "late" && !closing.current, now: changed && seen ? <Now proposal={seen} /> : null };
+  return { form, seen, waiting, decide, forget, late: stands === "late" && !closing.current, now: seen && (error || hasBegun(draft)) && isAnother(draft, seen) ? <Now proposal={seen} /> : null };
 }
 
 /** How it reads since it was changed. The line below it says that it was. */
@@ -139,7 +141,7 @@ function Frame({ way, state, decision, onSubmit, onClose, children }: { way: Way
         {children}
         {now}
         {waiting}
-        {late ? <Alert ref={intoSight} tone="warn">{t(`ideas.tooLate.${state}`)}</Alert> : !!form.error && <Reason form={form} />}
+        {late ? <Alert ref={intoSight} tone="warn">{t(`ideas.tooLate.${state}`)}</Alert> : form.error ? <Reason form={form} /> : now && !busy && <Alert ref={intoSight} tone="warn">{t("ideas.meanwhile")}</Alert>}
       </div>
     </Dialog>
   );
